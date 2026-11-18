@@ -1,0 +1,58 @@
+---
+deadlock_detection: false
+---
+# Two-phase commit for any number of resource managers.
+# cardinality.many(ResourceManager) stands for N >= 2 identical RMs.
+
+symmetric role ResourceManager:
+    action Init:
+        self.state = "working"
+
+    atomic action Prepare:
+        require (self.state == 'working')
+        self.state = 'prepared'
+        msgs.add(('Prepared', self))
+
+    atomic action ChooseToAbort:
+        require (self.state == 'working')
+        self.state = 'aborted'
+
+    atomic action RMRcvCommitMsg:
+        require ('Commit') in msgs
+        self.state = 'committed'
+
+    atomic action RMRcvAbortMsg:
+        require ('Abort') in msgs
+        self.state = 'aborted'
+
+role TransactionManager:
+    action Init:
+        self.state = "init"
+        self.prepared = set([])
+
+    atomic action RcvPrepared:
+        require (self.state == 'init')
+        rm = oneof rms if ('Prepared', rm) in msgs
+        self.prepared.add(rm)
+
+    atomic action Commit:
+        require (self.state == 'init' and all([rm in self.prepared for rm in rms]))
+        self.state = 'committed'
+        msgs.add(('Commit'))
+
+    atomic action Abort:
+        require (self.state == 'init')
+        self.state = 'aborted'
+        msgs.add(('Abort'))
+
+action Init:
+    msgs = set([])
+    tm = TransactionManager()
+    rms = cardinality.many(ResourceManager)
+
+always assertion ResMgrsConsistent:
+    for rm1 in rms:
+        for rm2 in rms:
+            if rm1.state == 'committed' and rm2.state == 'aborted':
+                return False
+    return True

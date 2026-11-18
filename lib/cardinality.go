@@ -192,7 +192,35 @@ var CardinalityModule = &starlarkstruct.Module{
 	Name: "cardinality",
 	Members: starlark.StringDict{
 		"counter": starlark.NewBuiltin("counter", makeCardinalityCounter),
+		"many":    starlark.NewBuiltin("many", makeCardinalityMany),
+		"ONE":     NewCardinalityCounter(1),
+		"MANY":    NewCardinalityCounter(2),
 	},
+}
+
+// makeCardinalityMany: cardinality.many(Role) creates one instance of a
+// symmetric role that stands for MANY identical members, and returns a bag
+// holding it. The role's Init runs as for any role created by a statement.
+// The engine splits a member off when one acts or is picked by oneof, and
+// merges members back when they are interchangeable.
+func makeCardinalityMany(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var ctor starlark.Callable
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &ctor); err != nil {
+		return nil, err
+	}
+	v, err := starlark.Call(t, ctor, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("cardinality.many: %w", err)
+	}
+	r, ok := v.(*Role)
+	if !ok {
+		return nil, fmt.Errorf("cardinality.many: argument must be a role, got %s", v.Type())
+	}
+	if !r.Symmetric {
+		return nil, fmt.Errorf("cardinality.many: role %s must be declared symmetric", r.Name)
+	}
+	r.Copies = NewCardinalityCounter(2)
+	return NewBag([]starlark.Value{r}), nil
 }
 
 // makeCardinalityCounter: cardinality.counter(n=0)

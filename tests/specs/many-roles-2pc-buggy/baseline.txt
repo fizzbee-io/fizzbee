@@ -1,0 +1,51 @@
+Model checking tests/specs/many-roles-2pc-buggy/TwoPhase.json
+configFileName: tests/specs/many-roles-2pc-buggy/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 67, queued: 29, elapsed: 7.241409ms
+Peak (new): queue=30 pendingActionStarts=11
+Time taken for model checking: 7.259735ms
+Writen graph dotfile: tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  ResMgrsConsistent
+------
+Init
+--
+state: {"msgs":[],"rms":["role ResourceManager#0"],"tm":"role TransactionManager#0"}
+TransactionManager#0: fields(prepared = set([]), state = "init")
+ResourceManager#0 ×MANY: fields(state = "working")
+------
+TransactionManager#0.Commit
+--
+state: {"msgs":["Commit"],"rms":["role ResourceManager#0"],"tm":"role TransactionManager#0"}
+TransactionManager#0: fields(prepared = set([]), state = "committed")
+ResourceManager#0 ×MANY: fields(state = "working")
+------
+ResourceManager#0.ChooseToAbort
+--
+state: {"msgs":["Commit"],"rms":["role ResourceManager#0"],"tm":"role TransactionManager#0"}
+TransactionManager#0: fields(prepared = set([]), state = "committed")
+ResourceManager#0 ×MANY: fields(state = "working")
+------
+Any:ResourceManager left=1
+--
+state: {"msgs":["Commit"],"rms":["role ResourceManager#0","role ResourceManager#11"],"tm":"role TransactionManager#0"}
+TransactionManager#0: fields(prepared = set([]), state = "committed")
+ResourceManager#0 ×1: fields(state = "working")
+ResourceManager#11 ×1: fields(state = "aborted")
+------
+ResourceManager#0.RMRcvCommitMsg
+--
+state: {"msgs":["Commit"],"rms":["role ResourceManager#0","role ResourceManager#11"],"tm":"role TransactionManager#0"}
+TransactionManager#0: fields(prepared = set([]), state = "committed")
+ResourceManager#0 ×1: fields(state = "committed")
+ResourceManager#11 ×1: fields(state = "aborted")
+------
+Writen graph json: tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/error-graph.json
+Writen graph dotfile: tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/error-states.html
+To open: 
+open tests/specs/many-roles-2pc-buggy/out/run_2026-11-18_20-35-40/error-states.html

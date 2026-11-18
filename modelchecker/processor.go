@@ -642,6 +642,10 @@ func (n *Node) appendState(p *Process, buf *strings.Builder) {
 		for _, role := range p.Roles {
 			buf.WriteString("\\n")
 			buf.WriteString(role.RefStringShort())
+			if role.Copies != nil {
+				buf.WriteString(" ×")
+				buf.WriteString(role.Copies.String())
+			}
 			buf.WriteString(": ")
 			fieldsStr := role.Fields.String()
 			escapedFields := strings.ReplaceAll(fieldsStr, "\"", "\\\"")
@@ -2833,6 +2837,15 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	}
 	if yield {
 		node.Process.mergeCopies()
+		if node.Process.hasRoleGroups() {
+			// Each split mints a fresh role ID; only canonical renaming
+			// makes equal groups reached by different paths the same
+			// state. Without it the state space never closes.
+			node.Process.PanicIfFalse(!p.disableSymmetryReduction || p.simulation, nil,
+				"cardinality.many needs symmetry reduction: without it every split creates a new role ID and the state space is unbounded. Remove --no-symmetry-reduction, or use a fixed number of roles.")
+			node.Process.mergeRoleGroups()
+			node.Process.checkGroupReferences()
+		}
 	}
 	if node.ThreadProgress {
 		node.Enable()

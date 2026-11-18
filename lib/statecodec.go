@@ -791,6 +791,12 @@ func (w *StateWriter) writeValue(v starlark.Value) error {
 		w.buf = append(w.buf, vtRole)
 		w.WriteString(x.Name)
 		w.WriteBool(x.Symmetric)
+		// 0 for an ordinary role, else the group's count code + 1.
+		if x.Copies == nil {
+			w.WriteVarint(0)
+		} else {
+			w.WriteVarint(int64(x.Copies.ValueCode()) + 1)
+		}
 		if err := w.WriteValue(x.ID); err != nil {
 			return err
 		}
@@ -1403,11 +1409,17 @@ func (r *StateReader) readValue() (starlark.Value, error) {
 	case vtRole:
 		name := r.ReadString()
 		symmetric := r.ReadBool()
+		copiesCode := r.ReadVarint()
 		id, err := r.ReadValue()
 		if err != nil {
 			return nil, err
 		}
 		role := &Role{ID: id, Name: name, Symmetric: symmetric}
+		if copiesCode > 0 {
+			if role.Copies, err = CardinalityCounterFromCode(uint8(copiesCode - 1)); err != nil {
+				return nil, err
+			}
+		}
 		r.register(role)
 		hasMethods := r.ReadBool()
 		initEnc := r.ReadString()

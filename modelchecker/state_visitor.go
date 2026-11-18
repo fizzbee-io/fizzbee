@@ -612,7 +612,11 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 				}
 				fields = cloned
 			}
-			fmt.Fprintf(w, "%s: %s\n", role.RefStringShort(), strip(fields.String()))
+			name := role.RefStringShort()
+			if role.Copies != nil {
+				name += " ×" + role.Copies.String()
+			}
+			fmt.Fprintf(w, "%s: %s\n", name, strip(fields.String()))
 		}
 	}
 	fmt.Fprintln(w, "------")

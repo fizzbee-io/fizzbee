@@ -418,4 +418,8 @@ func (e *StateEncoder) WriteRole(r *Role) {
 	e.WriteInt64(r.GetRef())
 	e.WriteValue(r.Params, 0)
 	e.WriteValue(r.Fields, 0)
+	if r.Copies != nil {
+		// Ordinary roles hash exactly as before; a group adds its count.
+		e.WriteUvarint(uint64(r.Copies.ValueCode()) + 1)
+	}
 }
