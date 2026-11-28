@@ -1,0 +1,26 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+action_options:
+  Worker:
+    max_concurrent_actions: -1
+---
+# count() has no exact answer when capped threads stand for MANY copies, and
+# must fail and point at cardinality(), never return a guess such as 2: a
+# guess would let a check like count() <= 2 pass with more threads inside.
+
+import threads
+
+action Init:
+    n = 0
+
+fair action Worker:
+    region:
+        atomic:
+            n = 1
+        atomic:
+            n = 2
+
+always assertion AtMostTwo:
+    return threads.inside("Worker.region").count() <= 2

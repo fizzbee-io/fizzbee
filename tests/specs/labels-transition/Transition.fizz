@@ -26,7 +26,7 @@ serial action Enter:
 transition assertion AfterState(before, after):
     if before.x == 0 and after.x == 1:
         # Entered txn in this step.
-        return (threads.inside("Enter.txn") and threads.count("Enter.txn") == 1
+        return (threads.inside("Enter.txn") and threads.inside("Enter.txn").count() == 1
                 and len(threads.all()) == 1)
     if before.x == 1 and after.x == 2:
         # Ran txn's last statement: still in Enter, no longer in txn.

@@ -6,10 +6,12 @@ package modelchecker
 // enclosing flow. The
 // threads module answers questions about where threads are paused:
 //
-//	threads.inside("Server.Pass.txn", role=None)  some thread is inside the block
-//	threads.inside("Server.Pass", role=None)      some thread is in that action or func
-//	threads.at("Server.Pass.txn", role=None)      some thread is about to enter it
-//	threads.count(path, role=None)                how many threads match
+//	threads.inside("Server.Pass.txn", role=None)  the threads inside the block
+//	threads.inside("Server.Pass", role=None)      the threads in that action or func
+//	threads.at("Server.Pass.txn", role=None)      the threads about to enter it
+//
+// Each returns a thread group; bool(g), g.count() and g.cardinality() ask
+// whether it has any threads, how many, and the same as 0/1/MANY.
 //
 // The answers are computed from each frame's program counter, which is
 // already part of the state, so labels add no state of their own.
@@ -45,6 +47,7 @@ import (
 	"github.com/fizzbee-io/fizzbee/lib"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
+	"go.starlark.net/syntax"
 )
 
 // labelTarget is what a query path names: an action or function, or a
@@ -471,25 +474,25 @@ func liveThreads(p *Process) []*Thread {
 // The threads module. Its functions read the running process from the
 // starlark thread (lib.ProcessKey), so one module value serves every process.
 //
-//	threads.inside(path, role=None)       some thread has a frame in the region
-//	threads.at(path, role=None)           some thread is about to enter the labeled block
-//	threads.count(path, role=None)        how many threads do (an int)
-//	threads.cardinality(path, role=None)  the same as a 0/1/MANY counter
+//	threads.inside(path, role=None)  the group of threads with a frame in the region
+//	threads.at(path, role=None)      the group of threads about to enter the labeled block
+//	threads.current()                a handle for the thread running this code
+//	threads.all()                    handles for every thread
 //
-// count and cardinality take at=True to count threads at the label rather
-// than inside it.
-//
-//	threads.current()                     a handle for the thread running this code
-//	threads.all()                         handles for every thread
+// A group answers three questions: bool(g) (is it non-empty), g.count()
+// (how many threads, an int), and g.cardinality() (the same as a 0/1/MANY
+// counter, which is exact even when capped threads stand for MANY copies).
+// Comparing two groups is an error. Comparing a group with a bool can't be
+// caught (Starlark compares values of different types as unequal without
+// asking either), so write bool(threads.inside(p)) == x, not
+// threads.inside(p) == x.
 var threadsModule = &starlarkstruct.Module{
 	Name: "threads",
 	Members: starlark.StringDict{
-		"inside":      starlark.NewBuiltin("threads.inside", threadsQuery),
-		"at":          starlark.NewBuiltin("threads.at", threadsQuery),
-		"count":       starlark.NewBuiltin("threads.count", threadsQuery),
-		"cardinality": starlark.NewBuiltin("threads.cardinality", threadsQuery),
-		"current":     starlark.NewBuiltin("threads.current", threadsCurrent),
-		"all":         starlark.NewBuiltin("threads.all", threadsAll),
+		"inside":  starlark.NewBuiltin("threads.inside", threadsQuery),
+		"at":      starlark.NewBuiltin("threads.at", threadsQuery),
+		"current": starlark.NewBuiltin("threads.current", threadsCurrent),
+		"all":     starlark.NewBuiltin("threads.all", threadsAll),
 	},
 }
 
@@ -547,24 +550,6 @@ func (lts labelTargets) requireLabels(name string) error {
 	return nil
 }
 
-// popAtKwarg removes an at= keyword argument, for count and cardinality.
-func popAtKwarg(name string, kwargs []starlark.Tuple) ([]starlark.Tuple, bool, error) {
-	rest := make([]starlark.Tuple, 0, len(kwargs))
-	at := false
-	for _, kv := range kwargs {
-		if k, ok := kv[0].(starlark.String); ok && string(k) == "at" {
-			b, ok := kv[1].(starlark.Bool)
-			if !ok {
-				return nil, false, fmt.Errorf("%s: at must be a bool, got %s", name, kv[1].Type())
-			}
-			at = bool(b)
-			continue
-		}
-		rest = append(rest, kv)
-	}
-	return rest, at, nil
-}
-
 // unpackPathRole reads (path, role=None) and resolves the path, which is a
 // string or a list or tuple of strings.
 func unpackPathRole(p *Process, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (labelTargets, *lib.Role, error) {
@@ -619,32 +604,85 @@ func threadsQuery(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, 
 	if err != nil {
 		return nil, err
 	}
-	at := b.Name() == "threads.at"
-	if b.Name() == "threads.count" || b.Name() == "threads.cardinality" {
-		if kwargs, at, err = popAtKwarg(b.Name(), kwargs); err != nil {
-			return nil, err
-		}
-	}
 	lt, role, err := unpackPathRole(p, b, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
+	at := b.Name() == "threads.at"
 	if at {
 		if err := lt.requireLabels(b.Name()); err != nil {
 			return nil, err
 		}
 	}
 	n, many, card := lt.tally(p, role, at)
-	switch b.Name() {
-	case "threads.inside", "threads.at":
-		return starlark.Bool(n > 0), nil
-	case "threads.cardinality":
-		return card, nil
+	query := b.Name() + "(...)"
+	if len(args) > 0 {
+		query = fmt.Sprintf("%s(%s)", b.Name(), args.Index(0).String())
 	}
-	if many > 0 {
-		return nil, fmt.Errorf("threads.count: %d matching thread group(s) stand for MANY capped copies, so the exact count is unknown; use threads.cardinality(path) instead", many)
+	return &threadGroup{query: query, n: n, many: many, card: card}, nil
+}
+
+// threadGroup is the result of threads.inside or threads.at: the threads
+// that matched, kept only as counts. Like a thread handle it is valid only
+// within the code that made it, and the clone at a yield or a oneof branch
+// rejects it (errThreadGroupKept): a stored group would describe a state
+// that has since moved on.
+type threadGroup struct {
+	query string                  // the call that made it, for messages
+	n     int                     // matching thread entries
+	many  int                     // of them, entries standing for MANY copies
+	card  *lib.CardinalityCounter // the exact 0/1/MANY size
+}
+
+var (
+	_ starlark.HasAttrs   = (*threadGroup)(nil)
+	_ starlark.Comparable = (*threadGroup)(nil)
+)
+
+var errThreadGroupKept = fmt.Errorf("threads: a thread group (from threads.inside or threads.at) " +
+	"is still held in a variable at a yield or a oneof branch, where the state is copied; " +
+	"groups can't be stored. Use one within a single statement, for example " +
+	"threads.inside(path).count(), or store the count")
+
+func (g *threadGroup) String() string {
+	return fmt.Sprintf("<thread group %s: %s>", g.query, g.card)
+}
+func (g *threadGroup) Type() string         { return "thread_group" }
+func (g *threadGroup) Freeze()              {}
+func (g *threadGroup) Truth() starlark.Bool { return g.n > 0 }
+func (g *threadGroup) Hash() (uint32, error) {
+	return 0, fmt.Errorf("unhashable: thread groups can't be stored")
+}
+
+// CompareSameType rejects comparing two groups. Identity, the default,
+// would make threads.inside(p) == threads.inside(p) false.
+func (g *threadGroup) CompareSameType(op syntax.Token, y starlark.Value, depth int) (bool, error) {
+	return false, fmt.Errorf("thread groups can't be compared; compare their .count() or .cardinality(), or use bool(group)")
+}
+
+func (g *threadGroup) AttrNames() []string { return []string{"cardinality", "count"} }
+
+func (g *threadGroup) Attr(name string) (starlark.Value, error) {
+	switch name {
+	case "count":
+		return starlark.NewBuiltin("thread_group.count", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+				return nil, err
+			}
+			if g.many > 0 {
+				return nil, fmt.Errorf("%s.count(): %d matching thread group(s) stand for MANY capped copies, so the exact count is unknown; use .cardinality() instead", g.query, g.many)
+			}
+			return starlark.MakeInt(g.n), nil
+		}), nil
+	case "cardinality":
+		return starlark.NewBuiltin("thread_group.cardinality", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+				return nil, err
+			}
+			return g.card, nil
+		}), nil
 	}
-	return starlark.MakeInt(n), nil
+	return nil, nil
 }
 
 // tally counts the threads matching lt (after the role filter): n entries,

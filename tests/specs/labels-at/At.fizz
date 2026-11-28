@@ -32,7 +32,7 @@ action_options:
 # done, also when a branch is a block of its own),
 # after a loop (never, since the loop may run again), a label first in its
 # action (never, since no thread exists before the action starts), and the
-# count, cardinality, role filter and handle forms.
+# count(), cardinality(), role filter and handle forms of the group.
 
 import threads
 
@@ -143,19 +143,19 @@ serial action First:
 
 always assertion Expected:
     for w in walkers:
-        if threads.at("Walker.Walk.gate", w) != (w.step == "A"):
+        if bool(threads.at("Walker.Walk.gate", w)) != (w.step == "A"):
             return False
-        if threads.inside("Walker.Walk.gate", w) != (w.step == "B"):
+        if bool(threads.inside("Walker.Walk.gate", w)) != (w.step == "B"):
             return False
-    if threads.at("Adjacent.gate") != (adj_step == "pre2"):
+    if bool(threads.at("Adjacent.gate")) != (adj_step == "pre2"):
         return False
-    if threads.at("If.gate") != (if_step in ["t", "f"]):
+    if bool(threads.at("If.gate")) != (if_step in ["t", "f"]):
         return False
-    if threads.at("One.gate") != (one_step in ["a", "b"]):
+    if bool(threads.at("One.gate")) != (one_step in ["a", "b"]):
         return False
-    if threads.at("Par.gate") != (par_a and par_b):
+    if bool(threads.at("Par.gate")) != (par_a and par_b):
         return False
-    if threads.at("Par2.gate") != (p2_a == 2 and p2_b):
+    if bool(threads.at("Par2.gate")) != (p2_a == 2 and p2_b):
         return False
     if threads.at("Loop.gate"):
         return False
@@ -163,25 +163,24 @@ always assertion Expected:
         return False
     return True
 
-# The count, cardinality and handle forms agree with the role-filtered ones.
+# count(), cardinality() and the handle form agree with the role-filtered
+# answers, and a list of paths is counted as a union.
 always assertion Forms:
     waiting = len([w for w in walkers if w.step == "A"])
-    if threads.count("Walker.Walk.gate", at=True) != waiting:
+    if threads.at("Walker.Walk.gate").count() != waiting:
         return False
-    if threads.cardinality("Walker.Walk.gate", at=True).is_many() != (waiting > 1):
-        return False
-    if threads.count("Walker.Walk.gate", at=False) != threads.count("Walker.Walk.gate"):
+    if threads.at("Walker.Walk.gate").cardinality().is_many() != (waiting > 1):
         return False
     handles = [t for t in threads.all() if t.at("Walker.Walk.gate")]
     if len(handles) != waiting:
         return False
-    if threads.count(["Walker.Walk.gate", "Adjacent.gate"], at=True) != waiting + (1 if adj_step == "pre2" else 0):
+    if threads.at(["Walker.Walk.gate", "Adjacent.gate"]).count() != waiting + (1 if adj_step == "pre2" else 0):
         return False
     return True
 
 # Each row of the table is reached, so none of the checks above is vacuous.
 exists assertion BothWalkersWaiting:
-    return threads.count("Walker.Walk.gate", at=True) == 2
+    return threads.at("Walker.Walk.gate").count() == 2
 
 exists assertion AdjacentAt:
     return threads.at("Adjacent.gate")

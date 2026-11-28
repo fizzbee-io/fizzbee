@@ -9,7 +9,7 @@ action_options:
 # The capped-threads lock with the critical section as a label, and no
 # in_cs variable. Any number of Worker threads run, grouped as ONE or MANY
 # copies, so the exact count is unknown: the invariant uses
-# threads.cardinality, which returns the 0/1/MANY counter. (threads.count
+# .cardinality() of the group, which is the 0/1/MANY counter. (.count()
 # raises an error when a MANY group matches.) BUGGY drops the lock check,
 # and MutualExclusion must then fail.
 
@@ -34,9 +34,9 @@ fair action Worker:
             locked = False
 
 always assertion MutualExclusion:
-    return not threads.cardinality("Worker.cs").is_many()
+    return not threads.inside("Worker.cs").cardinality().is_many()
 
 # Several workers have started, yet exactly one is in the critical section.
 exists assertion ManyStartedOneInside:
-    return (threads.cardinality("Worker").is_many()
-            and threads.cardinality("Worker.cs").is_one())
+    return (threads.inside("Worker").cardinality().is_many()
+            and threads.inside("Worker.cs").cardinality().is_one())

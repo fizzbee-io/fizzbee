@@ -33,16 +33,16 @@ fair action Worker:
             locked = False
 
 always assertion WaitersAgree:
-    return (threads.count("Worker.acquire", at=True) == waiting
-            and threads.at("Worker.acquire") == (waiting > 0)
+    return (threads.at("Worker.acquire").count() == waiting
+            and bool(threads.at("Worker.acquire")) == (waiting > 0)
             and not threads.inside("Worker.acquire"))
 
 exists assertion ThreeWaiting:
-    return threads.count("Worker.acquire", at=True) == 3
+    return threads.at("Worker.acquire").count() == 3
 
 # The lock holder sits at cs: its next step is the release.
 always assertion HolderAtCs:
-    return threads.count("Worker.cs", at=True) == (1 if locked else 0)
+    return threads.at("Worker.cs").count() == (1 if locked else 0)
 
 exists assertion TwoWaitOneHolds:
-    return threads.count("Worker.acquire", at=True) == 2 and locked
+    return threads.at("Worker.acquire").count() == 2 and locked

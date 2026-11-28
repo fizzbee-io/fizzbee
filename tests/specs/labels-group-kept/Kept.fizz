@@ -1,0 +1,20 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+---
+# A thread group can't be kept across a yield: it would describe a state
+# that has moved on. Holding one in a local at the end of an atomic step
+# must fail with the thread-group error, not a generic clone error.
+
+import threads
+
+action Init:
+    n = 0
+
+serial action Hold:
+    atomic:
+        g = threads.inside("Hold.region")
+    region:
+        atomic:
+            n = 1

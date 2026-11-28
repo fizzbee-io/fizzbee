@@ -44,10 +44,10 @@ serial action B:
                 locked = False
 
 always assertion MutualExclusion:
-    return threads.count(CS) <= 1
+    return threads.inside(CS).count() <= 1
 
 always assertion EachLabelAlone:
-    return threads.count("A.cs1") <= 1 and threads.count("B.cs2") <= 1
+    return threads.inside("A.cs1").count() <= 1 and threads.inside("B.cs2").count() <= 1
 
 exists assertion InsideCs1:
     return threads.inside("A.cs1")

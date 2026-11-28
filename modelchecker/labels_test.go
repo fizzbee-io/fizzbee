@@ -427,16 +427,89 @@ func TestFrameAt(t *testing.T) {
 	}
 }
 
-func TestPopAtKwarg(t *testing.T) {
-	kv := func(k string, v starlark.Value) starlark.Tuple { return starlark.Tuple{starlark.String(k), v} }
-	rest, at, err := popAtKwarg("threads.count", []starlark.Tuple{kv("role", starlark.None), kv("at", starlark.True)})
-	if err != nil || !at || len(rest) != 1 || rest[0][0] != starlark.String("role") {
-		t.Errorf("got rest=%v at=%v err=%v", rest, at, err)
+// A group from threads.inside or threads.at: bool, count() (an error for
+// MANY), cardinality(), no comparison, and no storing across a clone.
+func TestThreadGroup(t *testing.T) {
+	files := []*ast.File{labelsFile()}
+	s0, s1 := server(0), server(1)
+	query := func(threads []*Thread, fn string, path string) (*threadGroup, error) {
+		p := NewProcess("run", files, nil)
+		p.Threads = threads
+		th := &starlark.Thread{}
+		th.SetLocal(lib.ProcessKey, p)
+		v, err := starlark.Call(th, threadsModule.Members[fn], starlark.Tuple{starlark.String(path)}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return v.(*threadGroup), nil
 	}
-	if _, at, _ := popAtKwarg("threads.count", nil); at {
-		t.Error("at defaults to False")
+	call := func(g *threadGroup, method string) (starlark.Value, error) {
+		m, _ := g.Attr(method)
+		return starlark.Call(&starlark.Thread{}, m, nil, nil)
 	}
-	if _, _, err := popAtKwarg("threads.count", []starlark.Tuple{kv("at", starlark.MakeInt(1))}); err == nil {
-		t.Error("a non-bool at should be an error")
+
+	empty, err := query([]*Thread{thread(s0, nil, passBefore)}, "inside", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Truth() {
+		t.Error("an empty group should be falsy")
+	}
+	if n, err := call(empty, "count"); err != nil || n != starlark.MakeInt(0) {
+		t.Errorf("empty count: got %v, %v", n, err)
+	}
+
+	two, err := query([]*Thread{thread(s0, nil, passTxnMid), thread(s1, nil, passTxnMid)}, "inside", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !two.Truth() {
+		t.Error("a non-empty group should be truthy")
+	}
+	if n, err := call(two, "count"); err != nil || n != starlark.MakeInt(2) {
+		t.Errorf("count: got %v, %v", n, err)
+	}
+	if c, err := call(two, "cardinality"); err != nil || c.String() != "MANY" {
+		t.Errorf("cardinality: got %v, %v", c, err)
+	}
+
+	// A capped entry standing for MANY copies: bool and cardinality are
+	// exact, count is unknown.
+	many, err := query([]*Thread{thread(s0, lib.NewCardinalityCounter(2), passTxnMid)}, "inside", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !many.Truth() {
+		t.Error("a MANY group should be truthy")
+	}
+	if _, err := call(many, "count"); err == nil || !strings.Contains(err.Error(), "cardinality()") {
+		t.Errorf("count of a MANY group: got %v, want an error pointing at cardinality()", err)
+	}
+	if c, _ := call(many, "cardinality"); c.String() != "MANY" {
+		t.Errorf("cardinality of a MANY group: got %v", c)
+	}
+
+	// at selects the thread before the label, not the one inside.
+	at, err := query([]*Thread{thread(s0, nil, passBefore), thread(s1, nil, passTxnMid)}, "at", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := call(at, "count"); n != starlark.MakeInt(1) {
+		t.Errorf("at count: got %v, want 1", n)
+	}
+	if _, err := query(nil, "at", "Server.Pass"); err == nil || !strings.Contains(err.Error(), "labeled block") {
+		t.Errorf("at on a whole action: got %v", err)
+	}
+
+	// Two groups can't be compared, even a group with itself.
+	if _, err := starlark.Equal(two, two); err == nil {
+		t.Error("comparing two groups should be an error")
+	}
+	// Nor stored: the clone at a yield rejects a group, also inside a list.
+	for _, v := range []starlark.Value{two, starlark.NewList([]starlark.Value{two})} {
+		_, err := deepCloneStarlarkValueWithPermutations(v, map[starlark.Value]starlark.Value{}, nil, 0)
+		if !errors.Is(err, errThreadGroupKept) {
+			t.Errorf("clone of %s: got %v, want errThreadGroupKept", v.Type(), err)
+		}
 	}
 }

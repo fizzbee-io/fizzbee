@@ -89,7 +89,7 @@ always assertion Expected:
     # marker: (inside the label, inside the action)
     walk = {"idle": (False, False), "A": (False, True), "B": (True, True),
             "C": (False, True), "D": (False, False)}
-    if (threads.inside("Walk.txn"), threads.inside("Walk")) != walk[walk_step]:
+    if (bool(threads.inside("Walk.txn")), bool(threads.inside("Walk"))) != walk[walk_step]:
         return False
     # current() sees its own thread: inside txn at B, out of it at D
     if walk_step == "B" and walk_current_inside != True:
@@ -105,26 +105,26 @@ always assertion Expected:
             "callee1": (True, True, True, True),
             "callee2": (True, False, False, True),
             "after": (False, False, False, False)}
-    got = (threads.inside("Call.call_site"), threads.inside("Callee.callee_body"),
-           threads.inside("Callee"), threads.inside("Call"))
+    got = (bool(threads.inside("Call.call_site")), bool(threads.inside("Callee.callee_body")),
+           bool(threads.inside("Callee")), bool(threads.inside("Call")))
     if got != call[call_step]:
         return False
 
     # return from inside the label leaves it and the func
     ret = {"idle": (False, False, False), "r1": (False, False, True),
            "after": (False, False, False)}
-    if (threads.inside("RetF.ret_body"), threads.inside("RetF"), threads.inside("Ret")) != ret[ret_step]:
+    if (bool(threads.inside("RetF.ret_body")), bool(threads.inside("RetF")), bool(threads.inside("Ret"))) != ret[ret_step]:
         return False
 
     # break from inside the label leaves it, and the loop
     brk = {"idle": (False, False), "b1": (False, True), "after": (False, False)}
-    if (threads.inside("Brk.loop_body"), threads.inside("Brk")) != brk[brk_step]:
+    if (bool(threads.inside("Brk.loop_body")), bool(threads.inside("Brk"))) != brk[brk_step]:
         return False
 
     # nested labels; both at once, through one thread handle
     nest = {"idle": (False, False), "o1": (True, False), "i1": (True, True),
             "i2": (True, False), "o2": (False, False), "after": (False, False)}
-    if (threads.inside("Nest.outer"), threads.inside("Nest.inner")) != nest[nest_step]:
+    if (bool(threads.inside("Nest.outer")), bool(threads.inside("Nest.inner"))) != nest[nest_step]:
         return False
     both = len([t for t in threads.all() if t.inside("Nest.outer") and t.inside("Nest.inner")])
     if both != (1 if nest[nest_step] == (True, True) else 0):
