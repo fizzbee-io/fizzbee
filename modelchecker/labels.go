@@ -8,6 +8,7 @@ package modelchecker
 //
 //	threads.inside("Server.Pass.txn", role=None)  some thread is inside the block
 //	threads.inside("Server.Pass", role=None)      some thread is in that action or func
+//	threads.at("Server.Pass.txn", role=None)      some thread is about to enter it
 //	threads.count(path, role=None)                how many threads match
 //
 // The answers are computed from each frame's program counter, which is
@@ -16,12 +17,21 @@ package modelchecker
 // A frame is inside a labeled block when its pc is strictly within the
 // block's path: the block has been entered and its end has not been reached.
 // A thread paused just before the labeled statement has a pc equal to the
-// statement's path, not the block's, so it is outside; end-of-block pcs are
-// drained before a thread yields, so a thread paused after the block's last
-// statement is outside too.
+// statement's path, not the block's, so it is outside. A thread paused
+// after the block's last statement can be parked at the block's end marker
+// (pc ending in .Block.$); that is outside too.
 //
 // A path without a label names the whole body of the action or function,
 // so inside("Server.Pass") means a Pass is in progress.
+//
+// A frame is at a labeled block when its next step enters it: its pc is the
+// labeled statement, or an end-of-block marker that drains straight to it
+// (the statement before the label was itself a block, which ended). This is
+// how waiting threads are counted: a thread blocked on the label's first
+// require is at it. It is false when the next step is not fixed yet: after a
+// loop body (the loop may run again), at a parallel join with branches
+// left, and before an action or function starts. at needs a label: a whole
+// action or function has no statement to be at.
 
 import (
 	"fmt"
@@ -47,6 +57,7 @@ type labelTarget struct {
 	prefix    string // a frame matches when its pc has this prefix
 	exact     string // ... or equals this (the def itself, before its block)
 	block     string // the block whose end means the frame is no longer inside
+	stmt      string // the labeled statement (block minus .Block); "" without a label
 }
 
 // labelIndex maps every valid query path ("Server.Pass", "Server.Pass.txn",
@@ -104,7 +115,7 @@ func buildLabelIndex(files []*ast.File) *labelIndex {
 		}
 		collectBlockLabels(reflect.ValueOf(block), path+".Block", func(label, blockPath string) {
 			put(scope+"."+label, &labelTarget{fileIndex: fi, role: role, scope: scope, label: label,
-				prefix: blockPath + ".", block: blockPath})
+				prefix: blockPath + ".", block: blockPath, stmt: strings.TrimSuffix(blockPath, ".Block")})
 		})
 	}
 	for fi, file := range files {
@@ -197,7 +208,9 @@ func (idx *labelIndex) resolve(path string) (*labelTarget, error) {
 	return nil, fmt.Errorf("threads: no action, function or label %q: want [Role.]ActionOrFunc[.label]", path)
 }
 
-func (lt *labelTarget) frameMatches(files []*ast.File, f *CallFrame, role *lib.Role) bool {
+// frameInScope reports whether f runs in lt's file and role (and, when
+// role is given, that role instance).
+func (lt *labelTarget) frameInScope(f *CallFrame, role *lib.Role) bool {
 	if f == nil || f.FileIndex != lt.fileIndex {
 		return false
 	}
@@ -208,6 +221,13 @@ func (lt *labelTarget) frameMatches(files []*ast.File, f *CallFrame, role *lib.R
 		if role != nil && !sameRoleInstance(f.obj, role) {
 			return false
 		}
+	}
+	return true
+}
+
+func (lt *labelTarget) frameMatches(files []*ast.File, f *CallFrame, role *lib.Role) bool {
+	if !lt.frameInScope(f, role) {
+		return false
 	}
 	if lt.exact != "" && f.pc == lt.exact {
 		return true
@@ -330,6 +350,89 @@ func scopeOfBlock(f *CallFrame, blockPath string) *Scope {
 	return s
 }
 
+// frameAt reports whether f is paused at lt's labeled statement: about to
+// enter the block, not inside it yet. That is its pc, or an end-of-block
+// marker whose draining leads straight to it (the block before the label
+// ended with an atomic block, say).
+func (lt *labelTarget) frameAt(files []*ast.File, f *CallFrame, role *lib.Role) bool {
+	if lt.stmt == "" || !lt.frameInScope(f, role) {
+		return false
+	}
+	if f.pc == lt.stmt {
+		return true
+	}
+	next, ok := resumePc(files[f.FileIndex], f)
+	return ok && next == lt.stmt
+}
+
+// resumePc is the statement a frame paused at an end-of-block marker runs
+// next, found by draining the markers as the interpreter would. It is
+// unknown (false) when that depends on the run: a loop body's end (the loop
+// may go round again), a parallel block with statements left, or the end of
+// the action or function.
+func resumePc(file *ast.File, f *CallFrame) (string, bool) {
+	pc := f.pc
+	for strings.HasSuffix(pc, ".$") {
+		block := strings.TrimSuffix(pc, ".$")
+		if !strings.HasSuffix(block, ".Block") {
+			return "", false
+		}
+		container := strings.TrimSuffix(block, ".Block")
+		var stmt string
+		switch {
+		case stmtIndexSuffix.MatchString(container):
+			stmt = container
+		case strings.HasSuffix(container, ".ForStmt"), strings.HasSuffix(container, ".WhileStmt"):
+			return "", false
+		default:
+			// IfStmt.Branches[i], AnyStmt and the like end their statement.
+			i := strings.LastIndex(container, ".Stmts[")
+			if i < 0 {
+				return "", false
+			}
+			j := strings.Index(container[i+1:], ".")
+			if j < 0 {
+				return "", false
+			}
+			stmt = container[:i+1+j]
+		}
+		m := stmtIndexSuffix.FindStringSubmatch(stmt)
+		if m == nil {
+			return "", false
+		}
+		parent, _ := GetProtoFieldByPath(file, m[1]).(*ast.Block)
+		if parent == nil {
+			return "", false
+		}
+		k, _ := strconv.Atoi(m[2])
+		switch effectiveFlow(file, m[1], parent) {
+		case ast.Flow_FLOW_PARALLEL:
+			s := scopeOfBlock(f, m[1])
+			if s == nil || len(s.skipstmts) < len(parent.GetStmts()) {
+				return "", false
+			}
+		case ast.Flow_FLOW_ONEOF:
+			// One statement runs, then the block ends.
+		default:
+			if k < len(parent.GetStmts())-1 {
+				return fmt.Sprintf("%s.Stmts[%d]", m[1], k+1), true
+			}
+		}
+		pc = m[1] + ".$"
+	}
+	return "", false
+}
+
+// threadAt reports whether some frame of t is at lt's labeled statement.
+func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bool {
+	for _, f := range t.Stack.RawArray() {
+		if lt.frameAt(files, f, role) {
+			return true
+		}
+	}
+	return false
+}
+
 // threadMatches reports whether some frame of t matches lt.
 func (lt *labelTarget) threadMatches(files []*ast.File, t *Thread, role *lib.Role) bool {
 	for _, f := range t.Stack.RawArray() {
@@ -369,14 +472,20 @@ func liveThreads(p *Process) []*Thread {
 // starlark thread (lib.ProcessKey), so one module value serves every process.
 //
 //	threads.inside(path, role=None)       some thread has a frame in the region
+//	threads.at(path, role=None)           some thread is about to enter the labeled block
 //	threads.count(path, role=None)        how many threads do (an int)
 //	threads.cardinality(path, role=None)  the same as a 0/1/MANY counter
+//
+// count and cardinality take at=True to count threads at the label rather
+// than inside it.
+//
 //	threads.current()                     a handle for the thread running this code
 //	threads.all()                         handles for every thread
 var threadsModule = &starlarkstruct.Module{
 	Name: "threads",
 	Members: starlark.StringDict{
 		"inside":      starlark.NewBuiltin("threads.inside", threadsQuery),
+		"at":          starlark.NewBuiltin("threads.at", threadsQuery),
 		"count":       starlark.NewBuiltin("threads.count", threadsQuery),
 		"cardinality": starlark.NewBuiltin("threads.cardinality", threadsQuery),
 		"current":     starlark.NewBuiltin("threads.current", threadsCurrent),
@@ -407,6 +516,53 @@ func (lts labelTargets) threadMatches(files []*ast.File, t *Thread, role *lib.Ro
 		}
 	}
 	return false
+}
+
+// threadAt reports whether t is at any of the labeled statements.
+func (lts labelTargets) threadAt(files []*ast.File, t *Thread, role *lib.Role) bool {
+	for _, lt := range lts {
+		if lt.threadAt(files, t, role) {
+			return true
+		}
+	}
+	return false
+}
+
+// matches is threadAt when at is set, else threadMatches (inside).
+func (lts labelTargets) matches(files []*ast.File, t *Thread, role *lib.Role, at bool) bool {
+	if at {
+		return lts.threadAt(files, t, role)
+	}
+	return lts.threadMatches(files, t, role)
+}
+
+// requireLabels rejects a path without a label for an at query: an action
+// or function has no labeled statement to be at.
+func (lts labelTargets) requireLabels(name string) error {
+	for _, lt := range lts {
+		if lt.label == "" {
+			return fmt.Errorf("%s: %q names a whole action or function; at needs a labeled block, like %q", name, lt.scope, lt.scope+".label")
+		}
+	}
+	return nil
+}
+
+// popAtKwarg removes an at= keyword argument, for count and cardinality.
+func popAtKwarg(name string, kwargs []starlark.Tuple) ([]starlark.Tuple, bool, error) {
+	rest := make([]starlark.Tuple, 0, len(kwargs))
+	at := false
+	for _, kv := range kwargs {
+		if k, ok := kv[0].(starlark.String); ok && string(k) == "at" {
+			b, ok := kv[1].(starlark.Bool)
+			if !ok {
+				return nil, false, fmt.Errorf("%s: at must be a bool, got %s", name, kv[1].Type())
+			}
+			at = bool(b)
+			continue
+		}
+		rest = append(rest, kv)
+	}
+	return rest, at, nil
 }
 
 // unpackPathRole reads (path, role=None) and resolves the path, which is a
@@ -463,13 +619,24 @@ func threadsQuery(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, 
 	if err != nil {
 		return nil, err
 	}
+	at := b.Name() == "threads.at"
+	if b.Name() == "threads.count" || b.Name() == "threads.cardinality" {
+		if kwargs, at, err = popAtKwarg(b.Name(), kwargs); err != nil {
+			return nil, err
+		}
+	}
 	lt, role, err := unpackPathRole(p, b, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
-	n, many, card := lt.tally(p, role)
+	if at {
+		if err := lt.requireLabels(b.Name()); err != nil {
+			return nil, err
+		}
+	}
+	n, many, card := lt.tally(p, role, at)
 	switch b.Name() {
-	case "threads.inside":
+	case "threads.inside", "threads.at":
 		return starlark.Bool(n > 0), nil
 	case "threads.cardinality":
 		return card, nil
@@ -482,10 +649,10 @@ func threadsQuery(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, 
 
 // tally counts the threads matching lt (after the role filter): n entries,
 // many of them standing for MANY capped copies, and the exact cardinality.
-func (lt labelTargets) tally(p *Process, role *lib.Role) (n, many int, card *lib.CardinalityCounter) {
+func (lt labelTargets) tally(p *Process, role *lib.Role, at bool) (n, many int, card *lib.CardinalityCounter) {
 	card = lib.NewCardinalityCounter(0)
 	for _, th := range liveThreads(p) {
-		if !lt.threadMatches(p.Files, th, role) {
+		if !lt.matches(p.Files, th, role, at) {
 			continue
 		}
 		n++
@@ -564,7 +731,7 @@ func (h *threadHandle) Truth() starlark.Bool { return true }
 func (h *threadHandle) Hash() (uint32, error) {
 	return 0, fmt.Errorf("unhashable: thread handles can't be stored")
 }
-func (h *threadHandle) AttrNames() []string { return []string{"copies", "inside"} }
+func (h *threadHandle) AttrNames() []string { return []string{"at", "copies", "inside"} }
 
 func (h *threadHandle) Attr(name string) (starlark.Value, error) {
 	switch name {
@@ -575,6 +742,17 @@ func (h *threadHandle) Attr(name string) (starlark.Value, error) {
 				return nil, err
 			}
 			return starlark.Bool(lt.threadMatches(h.p.Files, h.t, role)), nil
+		}), nil
+	case "at":
+		return starlark.NewBuiltin("thread.at", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			lt, role, err := unpackPathRole(h.p, b, args, kwargs)
+			if err != nil {
+				return nil, err
+			}
+			if err := lt.requireLabels(b.Name()); err != nil {
+				return nil, err
+			}
+			return starlark.Bool(lt.threadAt(h.p.Files, h.t, role)), nil
 		}), nil
 	case "copies":
 		// ONE for an ordinary thread; ONE or MANY for a capped group.

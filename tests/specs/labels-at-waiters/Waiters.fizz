@@ -1,0 +1,48 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 3
+action_options:
+  Worker:
+    max_concurrent_actions: 3
+---
+# Counting the threads waiting for a lock with threads.at, checked against a
+# hand-kept shadow counter. A worker that finished its non-critical work and
+# has not taken the lock yet is at the acquire label: its next step is the
+# require that blocks until the lock is free. The waiting counter goes up at
+# the end of noncs and down when acquire runs.
+
+import threads
+
+action Init:
+    locked = False
+    waiting = 0
+
+fair action Worker:
+    noncs:
+        atomic:
+            waiting += 1
+    acquire:
+        atomic:
+            require not locked
+            locked = True
+            waiting -= 1
+    cs:
+        atomic:
+            locked = False
+
+always assertion WaitersAgree:
+    return (threads.count("Worker.acquire", at=True) == waiting
+            and threads.at("Worker.acquire") == (waiting > 0)
+            and not threads.inside("Worker.acquire"))
+
+exists assertion ThreeWaiting:
+    return threads.count("Worker.acquire", at=True) == 3
+
+# The lock holder sits at cs: its next step is the release.
+always assertion HolderAtCs:
+    return threads.count("Worker.cs", at=True) == (1 if locked else 0)
+
+exists assertion TwoWaitOneHolds:
+    return threads.count("Worker.acquire", at=True) == 2 and locked

@@ -1,0 +1,15 @@
+Model checking tests/specs/labels-at-waiters/Waiters.json
+configFileName: tests/specs/labels-at-waiters/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:3 crash_on_yield:false} action_options:{key:"Worker" value:{max_concurrent_actions:3}} deadlock_detection:false
+Nodes: 23, queued: 0, elapsed: 2.854401ms
+Peak (new): queue=5 pendingActionStarts=3
+Time taken for model checking: 2.958711ms
+Writen graph dotfile: tests/specs/labels-at-waiters/out/run_2026-11-28_15-07-45/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/labels-at-waiters/out/run_2026-11-28_15-07-45/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 23 Unique states: 23
+IsLive: true
+Time taken to check liveness: 568.876µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/labels-at-waiters/out/run_2026-11-28_15-07-45

@@ -211,7 +211,7 @@ func TestTallyCardinalityAndRoleFilter(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := &Process{Files: files, Threads: c.threads}
-		n, m, card := labelTargets{lt}.tally(p, c.role)
+		n, m, card := labelTargets{lt}.tally(p, c.role, false)
 		if n != c.wantN || m != c.wantMany || card.String() != c.wantCard {
 			t.Errorf("%s: got n=%d many=%d card=%s, want n=%d many=%d card=%s", c.name, n, m, card, c.wantN, c.wantMany, c.wantCard)
 		}
@@ -224,11 +224,11 @@ func TestTallyCardinalityAndRoleFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Process{Files: files, Threads: []*Thread{thread(s0, nil, passTxnMid), thread(s1, nil, passBefore)}}
-	if n, _, card := (labelTargets{lt, whole}).tally(p, nil); n != 2 || card.String() != "MANY" {
+	if n, _, card := (labelTargets{lt, whole}).tally(p, nil, false); n != 2 || card.String() != "MANY" {
 		t.Errorf("union: got n=%d card=%s, want n=2 card=MANY", n, card)
 	}
 	p = &Process{Files: files, Threads: []*Thread{thread(s0, nil, passTxnMid)}}
-	if n, _, card := (labelTargets{lt, whole}).tally(p, nil); n != 1 || card.String() != "1" {
+	if n, _, card := (labelTargets{lt, whole}).tally(p, nil, false); n != 1 || card.String() != "1" {
 		t.Errorf("union of overlapping paths: got n=%d card=%s, want n=1 card=1", n, card)
 	}
 }
@@ -334,5 +334,109 @@ func TestSameRoleInstance(t *testing.T) {
 		if got := sameRoleInstance(c.a, c.b); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// atFile is one serial action A:
+//
+//	0: x = 0
+//	1: pre:    serial: x = 1; x = 2
+//	2: gate:   atomic: x = 3
+//	3: oneof:  x = 4 | x = 5
+//	4: for ...: x = 6
+//	5: serial: serial: x = 7     (the action's last statement)
+func atFile() *ast.File {
+	py := func(code string) *ast.Statement { return &ast.Statement{PyStmt: &ast.PyStmt{Code: code}} }
+	block := func(flow ast.Flow, labels []string, stmts ...*ast.Statement) *ast.Statement {
+		return &ast.Statement{Block: &ast.Block{Flow: flow, Labels: labels, Stmts: stmts}}
+	}
+	return &ast.File{Actions: []*ast.Action{{Name: "A", Block: &ast.Block{Flow: ast.Flow_FLOW_SERIAL, Stmts: []*ast.Statement{
+		py("x = 0"),
+		block(ast.Flow_FLOW_SERIAL, []string{"pre"}, py("x = 1"), py("x = 2")),
+		block(ast.Flow_FLOW_ATOMIC, []string{"gate"}, py("x = 3")),
+		block(ast.Flow_FLOW_ONEOF, nil, py("x = 4"), py("x = 5")),
+		{ForStmt: &ast.ForStmt{Flow: ast.Flow_FLOW_SERIAL, Block: &ast.Block{Flow: ast.Flow_FLOW_SERIAL, Stmts: []*ast.Statement{py("x = 6")}}}},
+		block(ast.Flow_FLOW_SERIAL, nil, block(ast.Flow_FLOW_SERIAL, nil, py("x = 7"))),
+	}}}}}
+}
+
+func TestResumePc(t *testing.T) {
+	file := atFile()
+	const a = "Actions[0].Block"
+	cases := []struct {
+		pc     string
+		want   string
+		wantOk bool
+	}{
+		{a + ".Stmts[1].Block.$", a + ".Stmts[2]", true},    // end of pre, next sibling
+		{a + ".Stmts[1].Block.Stmts[1]", "", false},         // not at an end marker
+		{a + ".Stmts[3].Block.$", a + ".Stmts[4]", true},    // a oneof ends after one branch
+		{a + ".Stmts[4].ForStmt.Block.$", "", false},        // the loop may run again
+		{a + ".Stmts[5].Block.Stmts[0].Block.$", "", false}, // walks up to the action's end
+		{a + ".$", "", false},                               // the action's end
+		{"", "", false},                                     // a parallel join
+	}
+	for _, c := range cases {
+		got, ok := resumePc(file, &CallFrame{pc: c.pc})
+		if got != c.want || ok != c.wantOk {
+			t.Errorf("resumePc(%q) = %q, %v; want %q, %v", c.pc, got, ok, c.want, c.wantOk)
+		}
+	}
+}
+
+func TestFrameAt(t *testing.T) {
+	files := []*ast.File{atFile()}
+	idx := buildLabelIndex(files)
+	gate, err := idx.resolve("A.gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const a = "Actions[0].Block"
+	cases := []struct {
+		pc   string
+		want bool
+	}{
+		{a + ".Stmts[2]", true},                 // the next statement is the label
+		{a + ".Stmts[1].Block.$", true},         // parked at the end of pre
+		{a + ".Stmts[1].Block.Stmts[1]", false}, // inside pre, one step to go
+		{a + ".Stmts[2].Block.Stmts[0]", false}, // inside gate
+		{a + ".Stmts[3]", false},                // past gate
+	}
+	for _, c := range cases {
+		if got := gate.frameAt(files, &CallFrame{pc: c.pc}, nil); got != c.want {
+			t.Errorf("frameAt(%q) = %v, want %v", c.pc, got, c.want)
+		}
+	}
+	// A frame of another file is never at the label.
+	if gate.frameAt(files, &CallFrame{FileIndex: 1, pc: a + ".Stmts[2]"}, nil) {
+		t.Error("a frame of another file matched")
+	}
+	// at needs a label: a whole action has no statement to be at.
+	whole, err := idx.resolve("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (labelTargets{whole}).requireLabels("threads.at"); err == nil || !strings.Contains(err.Error(), "labeled block") {
+		t.Errorf("requireLabels on a whole action: got %v, want a labeled-block error", err)
+	}
+	if err := (labelTargets{gate, whole}).requireLabels("threads.at"); err == nil {
+		t.Error("requireLabels should reject a list that has a whole action")
+	}
+	if err := (labelTargets{gate}).requireLabels("threads.at"); err != nil {
+		t.Errorf("requireLabels on a label: %v", err)
+	}
+}
+
+func TestPopAtKwarg(t *testing.T) {
+	kv := func(k string, v starlark.Value) starlark.Tuple { return starlark.Tuple{starlark.String(k), v} }
+	rest, at, err := popAtKwarg("threads.count", []starlark.Tuple{kv("role", starlark.None), kv("at", starlark.True)})
+	if err != nil || !at || len(rest) != 1 || rest[0][0] != starlark.String("role") {
+		t.Errorf("got rest=%v at=%v err=%v", rest, at, err)
+	}
+	if _, at, _ := popAtKwarg("threads.count", nil); at {
+		t.Error("at defaults to False")
+	}
+	if _, _, err := popAtKwarg("threads.count", []starlark.Tuple{kv("at", starlark.MakeInt(1))}); err == nil {
+		t.Error("a non-bool at should be an error")
 	}
 }

@@ -1,0 +1,208 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 2
+action_options:
+  Adjacent:
+    max_concurrent_actions: 1
+  If:
+    max_concurrent_actions: 1
+  One:
+    max_concurrent_actions: 1
+  Par:
+    max_concurrent_actions: 1
+  Par2:
+    max_concurrent_actions: 1
+  Loop:
+    max_concurrent_actions: 1
+  First:
+    max_concurrent_actions: 1
+  Walker#.Walk:
+    max_concurrent_actions: 1
+---
+# The boundary table for threads.at, written out by hand. A thread is at a
+# label when its next step starts the labeled block: it has not entered the
+# block yet, and nothing else runs first. Each action records the last step
+# it ran in a marker variable, and the Expected assertion states, for every
+# marker, whether the thread must be at the gate label. Covers: the step
+# before the label, inside it, after it, a label right after another
+# labeled block (the thread is parked at that block's end), after an if,
+# after a oneof, after a parallel block (only once all its branches are
+# done, also when a branch is a block of its own),
+# after a loop (never, since the loop may run again), a label first in its
+# action (never, since no thread exists before the action starts), and the
+# count, cardinality, role filter and handle forms.
+
+import threads
+
+role Walker:
+    action Init:
+        self.step = "idle"
+
+    serial action Walk:
+        atomic:
+            self.step = "A"
+        gate:
+            atomic:
+                self.step = "B"
+            atomic:
+                self.step = "C"
+        atomic:
+            self.step = "D"
+
+action Init:
+    walkers = [Walker() for i in range(2)]
+    adj_step = "idle"
+    if_step = "idle"
+    one_step = "idle"
+    par_a = False
+    par_b = False
+    p2_a = 0
+    p2_b = False
+    loop_step = "idle"
+    first_step = "idle"
+
+serial action Adjacent:
+    pre:
+        atomic:
+            adj_step = "pre1"
+        atomic:
+            adj_step = "pre2"
+    gate:
+        atomic:
+            adj_step = "in"
+
+serial action If:
+    atomic:
+        c = oneof [True, False]
+        if_step = "c"
+    if c:
+        atomic:
+            if_step = "t"
+    else:
+        atomic:
+            if_step = "f"
+    gate:
+        atomic:
+            if_step = "in"
+
+serial action One:
+    oneof:
+        atomic:
+            one_step = "a"
+        atomic:
+            one_step = "b"
+    gate:
+        atomic:
+            one_step = "in"
+
+serial action Par:
+    parallel:
+        atomic:
+            par_a = True
+        atomic:
+            par_b = True
+    gate:
+        atomic:
+            par_a = False  # reset, so a rerun of Par starts clean
+            par_b = False
+
+# A parallel branch that is itself a block: once its last step ran, the
+# thread is parked at that branch's end, and is at gate only if the other
+# branch is done too.
+serial action Par2:
+    parallel:
+        serial:
+            atomic:
+                p2_a = 1
+            atomic:
+                p2_a = 2
+        atomic:
+            p2_b = True
+    gate:
+        atomic:
+            p2_a = 0
+            p2_b = False
+
+serial action Loop:
+    for i in range(2):
+        atomic:
+            loop_step = "i%d" % i
+    gate:
+        atomic:
+            loop_step = "in"
+
+serial action First:
+    gate:
+        atomic:
+            first_step = "g1"
+        atomic:
+            first_step = "g2"
+
+
+always assertion Expected:
+    for w in walkers:
+        if threads.at("Walker.Walk.gate", w) != (w.step == "A"):
+            return False
+        if threads.inside("Walker.Walk.gate", w) != (w.step == "B"):
+            return False
+    if threads.at("Adjacent.gate") != (adj_step == "pre2"):
+        return False
+    if threads.at("If.gate") != (if_step in ["t", "f"]):
+        return False
+    if threads.at("One.gate") != (one_step in ["a", "b"]):
+        return False
+    if threads.at("Par.gate") != (par_a and par_b):
+        return False
+    if threads.at("Par2.gate") != (p2_a == 2 and p2_b):
+        return False
+    if threads.at("Loop.gate"):
+        return False
+    if threads.at("First.gate"):
+        return False
+    return True
+
+# The count, cardinality and handle forms agree with the role-filtered ones.
+always assertion Forms:
+    waiting = len([w for w in walkers if w.step == "A"])
+    if threads.count("Walker.Walk.gate", at=True) != waiting:
+        return False
+    if threads.cardinality("Walker.Walk.gate", at=True).is_many() != (waiting > 1):
+        return False
+    if threads.count("Walker.Walk.gate", at=False) != threads.count("Walker.Walk.gate"):
+        return False
+    handles = [t for t in threads.all() if t.at("Walker.Walk.gate")]
+    if len(handles) != waiting:
+        return False
+    if threads.count(["Walker.Walk.gate", "Adjacent.gate"], at=True) != waiting + (1 if adj_step == "pre2" else 0):
+        return False
+    return True
+
+# Each row of the table is reached, so none of the checks above is vacuous.
+exists assertion BothWalkersWaiting:
+    return threads.count("Walker.Walk.gate", at=True) == 2
+
+exists assertion AdjacentAt:
+    return threads.at("Adjacent.gate")
+
+exists assertion IfAt:
+    return threads.at("If.gate")
+
+exists assertion OneAt:
+    return threads.at("One.gate")
+
+exists assertion ParHalfDone:
+    return par_a and not par_b
+
+exists assertion ParAt:
+    return threads.at("Par.gate")
+
+exists assertion Par2BranchDoneOtherNot:
+    return p2_a == 2 and not p2_b
+
+exists assertion Par2At:
+    return threads.at("Par2.gate")
+
+exists assertion LoopDone:
+    return loop_step == "i1"
