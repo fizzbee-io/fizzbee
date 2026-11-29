@@ -119,26 +119,39 @@ atomic action Go:
 }
 
 
+def read_varint(data, i):
+    n, shift = 0, 0
+    while True:
+        b = data[i]
+        i += 1
+        n |= (b & 0x7F) << shift
+        shift += 7
+        if b < 0x80:
+            return n, i
+
+
 def read_node_jsons(path):
-    """The node JSONs of a nodes_*.pb file: a proto with `repeated string
-    json = 1`, decoded by hand to avoid a protobuf dependency."""
+    """The node JSONs of a nodes_*.pb file (proto.Nodes, `repeated string
+    json = 1`), decoded by hand to avoid a protobuf dependency. Fields
+    other than json are skipped by wire type."""
     data = path.read_bytes()
     out, i = [], 0
     while i < len(data):
-        tag = data[i]
-        i += 1
-        if tag != 0x0A:
-            raise AssertionError(f"unexpected field tag {tag:#x} in {path}")
-        n, shift = 0, 0
-        while True:
-            b = data[i]
-            i += 1
-            n |= (b & 0x7F) << shift
-            shift += 7
-            if b < 0x80:
-                break
-        out.append(json.loads(data[i:i + n]))
-        i += n
+        key, i = read_varint(data, i)
+        field, wire = key >> 3, key & 7
+        if wire == 0:
+            _, i = read_varint(data, i)
+        elif wire == 1:
+            i += 8
+        elif wire == 5:
+            i += 4
+        elif wire == 2:
+            n, i = read_varint(data, i)
+            if field == 1:
+                out.append(json.loads(data[i:i + n]))
+            i += n
+        else:
+            raise AssertionError(f"unsupported wire type {wire} in {path}")
     return out
 
 
