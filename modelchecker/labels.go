@@ -28,7 +28,11 @@ package modelchecker
 //
 // A frame is at a labeled block when its next step enters it: its pc is the
 // labeled statement, or an end-of-block marker that drains straight to it
-// (the statement before the label was itself a block, which ended). This is
+// (the statement before the label was itself a block, which ended), or,
+// when the statement before the label is a call, the callee parked at the
+// end of its body (it returns next, and the caller goes on to the label). A
+// thread paused in a function called from the labeled block's first
+// statement is inside the block, not at it. This is
 // how waiting threads are counted: a thread blocked on the label's first
 // require is at it. It is false when the next step is not fixed yet: after a
 // loop body (the loop may run again), at a parallel join with branches
@@ -364,73 +368,114 @@ func (lt *labelTarget) frameAt(files []*ast.File, f *CallFrame, role *lib.Role) 
 	if f.pc == lt.stmt {
 		return true
 	}
-	next, ok := resumePc(files[f.FileIndex], f)
+	next, ok, _ := resumePc(files[f.FileIndex], f)
 	return ok && next == lt.stmt
 }
 
 // resumePc is the statement a frame paused at an end-of-block marker runs
-// next, found by draining the markers as the interpreter would. It is
-// unknown (false) when that depends on the run: a loop body's end (the loop
-// may go round again), a parallel block with statements left, or the end of
-// the action or function.
-func resumePc(file *ast.File, f *CallFrame) (string, bool) {
-	pc := f.pc
-	for strings.HasSuffix(pc, ".$") {
-		block := strings.TrimSuffix(pc, ".$")
-		if !strings.HasSuffix(block, ".Block") {
-			return "", false
-		}
-		container := strings.TrimSuffix(block, ".Block")
-		var stmt string
-		switch {
-		case stmtIndexSuffix.MatchString(container):
-			stmt = container
-		case strings.HasSuffix(container, ".ForStmt"), strings.HasSuffix(container, ".WhileStmt"):
-			return "", false
-		default:
-			// IfStmt.Branches[i], AnyStmt and the like end their statement.
-			i := strings.LastIndex(container, ".Stmts[")
-			if i < 0 {
-				return "", false
-			}
-			j := strings.Index(container[i+1:], ".")
-			if j < 0 {
-				return "", false
-			}
-			stmt = container[:i+1+j]
-		}
+// next, found by draining the markers as the interpreter would. ok is false
+// when that is unknown: a loop body's end (the loop may go round again) or
+// a parallel block with statements left. done reports that the marker
+// drains to the end of the action or function body instead, so the frame
+// finishes and its caller (if any) goes on.
+func resumePc(file *ast.File, f *CallFrame) (next string, ok, done bool) {
+	if !strings.HasSuffix(f.pc, ".$") {
+		return "", false, false
+	}
+	stmt, ok, done := blockEndStmt(strings.TrimSuffix(f.pc, ".$"))
+	if !ok {
+		return "", false, done
+	}
+	return resumeAfter(file, f, stmt)
+}
+
+// blockEndStmt is the statement that ends when block ends: the block's own
+// statement, or for an if branch and the like, the statement holding it.
+// It is not ok for a loop body (the loop decides what runs next) and done
+// for the body of an action or function.
+func blockEndStmt(block string) (stmt string, ok, done bool) {
+	if !strings.HasSuffix(block, ".Block") {
+		return "", false, false
+	}
+	container := strings.TrimSuffix(block, ".Block")
+	i := strings.LastIndex(container, ".Stmts[")
+	switch {
+	case i < 0:
+		return "", false, true // Actions[0], Roles[0].Functions[1], ...
+	case stmtIndexSuffix.MatchString(container):
+		return container, true, false
+	case strings.HasSuffix(container, ".ForStmt"), strings.HasSuffix(container, ".WhileStmt"):
+		return "", false, false
+	}
+	// IfStmt.Branches[i], AnyStmt and the like end their statement.
+	j := strings.Index(container[i+1:], ".")
+	if j < 0 {
+		return "", false, false
+	}
+	return container[:i+1+j], true, false
+}
+
+// resumeAfter is the statement f runs once stmt (a ...Stmts[k] path) has
+// finished, with the same ok and done as resumePc.
+func resumeAfter(file *ast.File, f *CallFrame, stmt string) (next string, ok, done bool) {
+	for {
 		m := stmtIndexSuffix.FindStringSubmatch(stmt)
 		if m == nil {
-			return "", false
+			return "", false, false
 		}
 		parent, _ := GetProtoFieldByPath(file, m[1]).(*ast.Block)
 		if parent == nil {
-			return "", false
+			return "", false, false
 		}
 		k, _ := strconv.Atoi(m[2])
 		switch effectiveFlow(file, m[1], parent) {
 		case ast.Flow_FLOW_PARALLEL:
 			s := scopeOfBlock(f, m[1])
 			if s == nil || len(s.skipstmts) < len(parent.GetStmts()) {
-				return "", false
+				return "", false, false
 			}
 		case ast.Flow_FLOW_ONEOF:
 			// One statement runs, then the block ends.
 		default:
 			if k < len(parent.GetStmts())-1 {
-				return fmt.Sprintf("%s.Stmts[%d]", m[1], k+1), true
+				return fmt.Sprintf("%s.Stmts[%d]", m[1], k+1), true, false
 			}
 		}
-		pc = m[1] + ".$"
+		if stmt, ok, done = blockEndStmt(m[1]); !ok {
+			return "", false, done
+		}
 	}
-	return "", false
 }
 
-// threadAt reports whether some frame of t is at lt's labeled statement.
+// threadAt reports whether t is at lt's labeled statement. Its top frame
+// decides, as that frame runs next; when the top frame is parked at the end
+// of a function body, the function returns and its caller goes on after the
+// call, so the caller decides, and so on down the stack.
 func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bool {
-	for _, f := range t.Stack.RawArray() {
-		if lt.frameAt(files, f, role) {
-			return true
+	frames := t.Stack.RawArray()
+	if len(frames) == 0 {
+		return false
+	}
+	top := frames[len(frames)-1]
+	if lt.frameAt(files, top, role) {
+		return true
+	}
+	_, ok, done := resumePc(files[top.FileIndex], top)
+	for i := len(frames) - 1; i > 0; i-- {
+		if ok || !done {
+			return false
+		}
+		// frames[i] returns. The caller paused on the call, which must be a
+		// whole statement: a call inside an if condition or a loop header
+		// leads where its result says, which isn't fixed yet.
+		caller := frames[i-1]
+		if !stmtIndexSuffix.MatchString(caller.pc) {
+			return false
+		}
+		var next string
+		next, ok, done = resumeAfter(files[caller.FileIndex], caller, caller.pc)
+		if ok {
+			return lt.stmt != "" && lt.frameInScope(caller, role) && next == lt.stmt
 		}
 	}
 	return false

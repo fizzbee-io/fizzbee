@@ -364,23 +364,32 @@ func TestResumePc(t *testing.T) {
 	file := atFile()
 	const a = "Actions[0].Block"
 	cases := []struct {
-		pc     string
-		want   string
-		wantOk bool
+		pc       string
+		want     string
+		wantOk   bool
+		wantDone bool
 	}{
-		{a + ".Stmts[1].Block.$", a + ".Stmts[2]", true},    // end of pre, next sibling
-		{a + ".Stmts[1].Block.Stmts[1]", "", false},         // not at an end marker
-		{a + ".Stmts[3].Block.$", a + ".Stmts[4]", true},    // a oneof ends after one branch
-		{a + ".Stmts[4].ForStmt.Block.$", "", false},        // the loop may run again
-		{a + ".Stmts[5].Block.Stmts[0].Block.$", "", false}, // walks up to the action's end
-		{a + ".$", "", false},                               // the action's end
-		{"", "", false},                                     // a parallel join
+		{a + ".Stmts[1].Block.$", a + ".Stmts[2]", true, false},   // end of pre, next sibling
+		{a + ".Stmts[1].Block.Stmts[1]", "", false, false},        // not at an end marker
+		{a + ".Stmts[3].Block.$", a + ".Stmts[4]", true, false},   // a oneof ends after one branch
+		{a + ".Stmts[4].ForStmt.Block.$", "", false, false},       // the loop may run again
+		{a + ".Stmts[5].Block.Stmts[0].Block.$", "", false, true}, // walks up to the action's end
+		{a + ".$", "", false, true},                               // the action's end
+		{"", "", false, false},                                    // a parallel join
 	}
 	for _, c := range cases {
-		got, ok := resumePc(file, &CallFrame{pc: c.pc})
-		if got != c.want || ok != c.wantOk {
-			t.Errorf("resumePc(%q) = %q, %v; want %q, %v", c.pc, got, ok, c.want, c.wantOk)
+		got, ok, done := resumePc(file, &CallFrame{pc: c.pc})
+		if got != c.want || ok != c.wantOk || done != c.wantDone {
+			t.Errorf("resumePc(%q) = %q, %v, %v; want %q, %v, %v", c.pc, got, ok, done, c.want, c.wantOk, c.wantDone)
 		}
+	}
+	// resumeAfter: a finished plain statement goes to its sibling, and the
+	// last one walks up to the action's end.
+	if got, ok, _ := resumeAfter(file, &CallFrame{}, a+".Stmts[0]"); !ok || got != a+".Stmts[1]" {
+		t.Errorf("resumeAfter(Stmts[0]) = %q, %v", got, ok)
+	}
+	if _, ok, done := resumeAfter(file, &CallFrame{}, a+".Stmts[5]"); ok || !done {
+		t.Errorf("resumeAfter(last) = ok %v done %v, want done", ok, done)
 	}
 }
 

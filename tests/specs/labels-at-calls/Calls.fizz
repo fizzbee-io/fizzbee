@@ -1,0 +1,121 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 1
+---
+# threads.at and threads.inside around function calls that yield.
+# - Enter: the labeled block's first statement calls a function. Once the
+#   call has started, the thread is inside the block, not at it, even while
+#   it is paused in the callee.
+# - After, Asg, Nest: the statement before the label is a call. When the
+#   callee is parked at the end of its body, it returns next and the caller
+#   goes on to the label, so the thread is at it. That holds for a call
+#   whose result is assigned, and through two levels of calls ending a block.
+# - Loop: a call as the last statement of a loop body. The loop decides what
+#   runs next, so the thread is never at the label after the loop.
+
+import threads
+
+action Init:
+    enter_step = "idle"
+    after_step = "idle"
+    asg_step = "idle"
+    nest_step = "idle"
+    loop_step = "idle"
+
+serial func EnterBody():
+    atomic:
+        enter_step = "f1"
+    atomic:
+        enter_step = "f2"
+
+serial action Enter:
+    atomic:
+        enter_step = "pre"
+    gate:
+        EnterBody()
+        atomic:
+            enter_step = "after"
+
+serial func Work():
+    atomic:
+        after_step = "f1"
+    atomic:
+        after_step = "f2"
+
+serial action After:
+    Work()
+    gate:
+        atomic:
+            after_step = "in"
+
+serial func Val():
+    atomic:
+        asg_step = "v1"
+    atomic:
+        asg_step = "v2"
+        return 1
+
+serial action Asg:
+    x = Val()
+    gate:
+        atomic:
+            asg_step = "in"
+
+serial func Inner():
+    atomic:
+        nest_step = "i1"
+    atomic:
+        nest_step = "i2"
+
+serial func Outer():
+    Inner()
+
+serial action Nest:
+    serial:
+        atomic:
+            nest_step = "pre"
+        Outer()
+    gate:
+        atomic:
+            nest_step = "in"
+
+serial func Body():
+    atomic:
+        loop_step = "b1"
+    atomic:
+        loop_step = "b2"
+
+serial action Loop:
+    for i in range(2):
+        Body()
+    gate:
+        atomic:
+            loop_step = "in"
+
+always assertion Expected:
+    if bool(threads.at("Enter.gate")) != (enter_step == "pre"):
+        return False
+    if bool(threads.inside("Enter.gate")) != (enter_step in ["f1", "f2"]):
+        return False
+    if bool(threads.at("After.gate")) != (after_step == "f2"):
+        return False
+    if bool(threads.at("Asg.gate")) != (asg_step == "v2"):
+        return False
+    if bool(threads.at("Nest.gate")) != (nest_step == "i2"):
+        return False
+    if threads.at("Loop.gate"):
+        return False
+    return True
+
+exists assertion InsideViaCall:
+    return enter_step == "f2" and bool(threads.inside("Enter.gate"))
+exists assertion AfterCallAt:
+    return bool(threads.at("After.gate"))
+exists assertion AsgAt:
+    return bool(threads.at("Asg.gate"))
+exists assertion NestAt:
+    return bool(threads.at("Nest.gate"))
+exists assertion LoopBodyDone:
+    return loop_step == "b2"
