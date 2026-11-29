@@ -1,0 +1,20 @@
+---
+deadlock_detection: false
+---
+# Regression: a oneof block's branch continues the transition, so after
+# the earlier write n = 1 the first branch, whose if enables nothing, still
+# ends Go in its own state {n: 1, x: 0}. It used to be dropped as disabled.
+action Init:
+    n = 0
+    x = 0
+
+atomic action Go:
+    require n == 0
+    n = 1
+    oneof:
+        if x == 5:
+            x = 1
+        x = 2
+
+exists assertion FirstBranch:
+    return n == 1 and x == 0

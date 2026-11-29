@@ -1,0 +1,21 @@
+---
+deadlock_detection: false
+---
+# Regression: parallel branches continue the transition, so after the
+# earlier write n = 1, branches whose ifs enable nothing still end Go in
+# the state {n: 1, x: 0}. Go used to be dropped entirely as disabled.
+action Init:
+    n = 0
+    x = 0
+
+atomic action Go:
+    require n == 0
+    n = 1
+    parallel:
+        if x == 5:
+            x = 1
+        if x == 6:
+            x = 2
+
+exists assertion Ends:
+    return n == 1 and x == 0

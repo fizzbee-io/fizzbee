@@ -467,7 +467,7 @@ func (t *Thread) Execute() ([]*Process, bool) {
 				// Checkpoint is enabled if there was already no checkpoint
 				// before or fork or yield before this.
 				t.Process.dirty = true
-				fork := t.Process.Fork()
+				fork := t.forkContinuation()
 				fork.Name = fmt.Sprintf("checkpoint")
 				return []*Process{fork}, false
 			}
@@ -505,6 +505,21 @@ func (t *Thread) Execute() ([]*Process, bool) {
 	return forks, yield
 }
 
+// forkContinuation forks the process for a branch of the transition that
+// is running: a oneof choice, a oneof or parallel block's statement, a
+// parallel loop iteration, a checkpoint. The fork goes on with the same
+// transition, so it starts as enabled as the process it forks from; a
+// fresh fork has Enabled false. Without this, a branch whose remaining
+// statements enabled nothing was dropped as disabled even after earlier
+// writes in the action, and one parked at an end-of-block marker skipped
+// the yield there. Forking adds no enabledness of its own, so a choice
+// that only feeds a guard still leaves an otherwise idle action disabled.
+func (t *Thread) forkContinuation() *Process {
+	fork := t.Process.Fork()
+	fork.Enabled = t.Process.Enabled
+	return fork
+}
+
 func (t *Thread) executeAction() {
 	t.currentFrame().pc = t.currentFrame().pc + ".Block"
 }
@@ -528,7 +543,7 @@ func (t *Thread) executeBlock() []*Process {
 	case ast.Flow_FLOW_ONEOF:
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
-			forks[i] = t.Process.Fork()
+			forks[i] = t.forkContinuation()
 			forks[i].Name = fmt.Sprintf("Stmt:%d", i)
 			forks[i].currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i)
 		}
@@ -536,7 +551,7 @@ func (t *Thread) executeBlock() []*Process {
 	case ast.Flow_FLOW_PARALLEL:
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
-			forks[i] = t.Process.Fork()
+			forks[i] = t.forkContinuation()
 			forks[i].Name = fmt.Sprintf("Stmt:%d", i)
 			forks[i].currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i)
 			forks[i].currentThread().currentFrame().scope.skipstmts = append(forks[i].currentThread().currentFrame().scope.skipstmts, i)
@@ -666,7 +681,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			if filterInParent && !t.Process.evalOneofCondition(t.getFileName(), stmt.AnyStmt, stmt.AnyStmt.ChoiceVar, x) {
 				continue
 			}
-			fork := t.Process.Fork()
+			fork := t.forkContinuation()
 			fork.Name = fmt.Sprintf("Any:%s=%s", stmt.AnyStmt.LoopVars[0], x.String())
 			fork.ChoiceFairness = stmt.AnyStmt.Fairness.GetLevel()
 			if r, ok := x.(*lib.Role); ok {
@@ -709,14 +724,6 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			} else {
 				fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
 			}
-			// A fork goes on with the same transition, so it starts as
-			// enabled as the process it was forked from. A fresh fork has
-			// Enabled false: a fork whose remaining statements enable nothing
-			// was then dropped as disabled even after earlier writes, and one
-			// parked at an end-of-block marker skipped the yield there. The
-			// choice itself enables nothing, so a oneof that only feeds a
-			// guard still disables the action as before.
-			fork.Enabled = t.Process.Enabled
 			forks = append(forks, fork)
 		}
 		if len(forks) > 0 {
@@ -1149,7 +1156,7 @@ func (t *Thread) executeForStatement() ([]*Process, bool) {
 		// should take only 1 second. Technically max time taken for each iteration.
 		// This is a subtle difference, but it will be important in the future for performance analysis. After all,
 		// if anyone uses parallel flow, it is to speed up.
-		fork := t.Process.Fork()
+		fork := t.forkContinuation()
 		if r, ok := x.(*lib.Role); ok {
 			for _, role := range fork.Roles {
 				if r.RefString() == role.RefString() {
@@ -1236,7 +1243,7 @@ func (t *Thread) executeEndOfStatement() ([]*Process, bool) {
 			if ContainsInt(skipstmts, i) {
 				continue
 			}
-			fork := t.Process.Fork()
+			fork := t.forkContinuation()
 			fork.Name = fmt.Sprintf("Stmt:%d", i)
 			fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", blockPath, i)
 			fork.currentThread().currentFrame().scope.skipstmts = append(fork.currentThread().currentFrame().scope.skipstmts, i)
