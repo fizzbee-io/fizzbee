@@ -709,6 +709,11 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			} else {
 				fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
 			}
+			// The choice is a statement that ran, as `c = 1` would be. A fresh
+			// fork starts with Enabled false; left so, a fork whose remaining
+			// statements enable nothing is dropped as disabled, and one parked
+			// at an end-of-block marker skips the yield there.
+			fork.Enabled = true
 			forks = append(forks, fork)
 		}
 		if len(forks) > 0 {
