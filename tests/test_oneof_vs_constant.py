@@ -2,14 +2,19 @@
 """A oneof with a single choice explores the same states as the constant.
 
 `c = oneof [True]` and `c = True` describe the same behaviors, so the
-model checker must report the same unique states and the same result for
-both. A oneof fork used to start not enabled, which lost the yield at the
-end of an enclosing atomic block and dropped branches that enabled nothing
+model checker must reach the same states for both: the same count of
+unique states, and the same set of states at yield points (variables,
+roles and thread frames), so a wrong state can't stand in for a right one.
+Every case is expected to pass, so its full graph is written.
+
+A oneof fork used to start not enabled, which lost the yield at the end
+of an enclosing atomic block and dropped branches that enabled nothing
 after the choice (issue #441). Each case below is one action shape.
 
     python3 tests/test_oneof_vs_constant.py    (FIZZ overrides the wrapper)
 """
 
+import json
 import os
 import re
 import subprocess
@@ -19,7 +24,7 @@ from pathlib import Path
 
 FIZZ = os.environ.get("FIZZ", str(Path(__file__).resolve().parent.parent / "fizz"))
 
-HEADER = """\
+INIT = """\
 ---
 deadlock_detection: false
 options:
@@ -30,7 +35,9 @@ action Init:
     x = 0
     done = 0
     flag = False
+"""
 
+HEADER = INIT + """
 exists assertion LostUpdate:
     return done == 2 and x == 1
 """
@@ -112,34 +119,83 @@ atomic action Go:
 }
 
 
+def read_node_jsons(path):
+    """The node JSONs of a nodes_*.pb file: a proto with `repeated string
+    json = 1`, decoded by hand to avoid a protobuf dependency."""
+    data = path.read_bytes()
+    out, i = [], 0
+    while i < len(data):
+        tag = data[i]
+        i += 1
+        if tag != 0x0A:
+            raise AssertionError(f"unexpected field tag {tag:#x} in {path}")
+        n, shift = 0, 0
+        while True:
+            b = data[i]
+            i += 1
+            n |= (b & 0x7F) << shift
+            shift += 7
+            if b < 0x80:
+                break
+        out.append(json.loads(data[i:i + n]))
+        i += n
+    return out
+
+
+def yield_states(out_dir):
+    """The set of states at yield points: the variables, roles and each
+    thread's frames (as a multiset, ignoring thread ids), which is what the
+    next step runs from."""
+    states = set()
+    files = sorted(Path(out_dir).rglob("nodes_0*.pb"))
+    if not files:
+        raise AssertionError(f"no node files under {out_dir}")
+    for f in files:
+        for node in read_node_jsons(f):
+            if node.get("name") not in ("yield", "init"):
+                continue
+            # Thread ids are allocation order, which the extra fork of a
+            # oneof shifts; the thread itself is its stack and fairness.
+            threads = sorted(
+                json.dumps({k: v for k, v in t.items() if k != "id"}, sort_keys=True)
+                for t in node.get("threads") or []
+            )
+            key = {"state": node.get("state"), "roles": node.get("roles"), "threads": threads}
+            states.add(json.dumps(key, sort_keys=True))
+    return states
+
+
 def run(spec_text):
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "Spec.fizz"
         path.write_text(spec_text)
         r = subprocess.run([FIZZ, str(path)], capture_output=True, text=True, timeout=300)
         out = r.stdout + r.stderr
-    states = re.search(r"Unique states: (\d+)", out)
-    result = re.search(r"^(PASSED|FAILED)", out, re.M)
-    if not states or not result:
-        raise AssertionError("unexpected output:\n" + out)
-    return int(states.group(1)), result.group(1)
+        states = re.search(r"Unique states: (\d+)", out)
+        result = re.search(r"^(PASSED|FAILED)", out, re.M)
+        if not states or not result:
+            raise AssertionError("unexpected output:\n" + out)
+        if result.group(1) != "PASSED":
+            raise AssertionError("expected PASSED:\n" + out)
+        return int(states.group(1)), yield_states(Path(d) / "out")
 
 
 class OneofVsConstant(unittest.TestCase):
-    def check(self, body):
-        one = run(HEADER + "\n" + body.replace("CHOICE", "oneof [True]"))
-        const = run(HEADER + "\n" + body.replace("CHOICE", "True"))
-        self.assertEqual(one, const, "oneof [True] vs True: (unique states, result)")
+    def check(self, header, body):
+        one_count, one_states = run(header + "\n" + body.replace("CHOICE", "oneof [True]"))
+        const_count, const_states = run(header + "\n" + body.replace("CHOICE", "True"))
+        self.assertEqual(one_count, const_count, "oneof [True] vs True: unique states")
+        self.assertEqual(one_states, const_states, "oneof [True] vs True: states at yield points")
 
     def test_cases(self):
         for name, body in CASES.items():
             with self.subTest(name):
-                self.check(body + TAIL)
+                self.check(HEADER, body + TAIL)
 
     def test_actions(self):
         for name, body in ACTIONS.items():
             with self.subTest(name):
-                self.check(body)
+                self.check(INIT, body)
 
 
 if __name__ == "__main__":
