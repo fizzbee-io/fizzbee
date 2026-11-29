@@ -709,11 +709,14 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			} else {
 				fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
 			}
-			// The choice is a statement that ran, as `c = 1` would be. A fresh
-			// fork starts with Enabled false; left so, a fork whose remaining
-			// statements enable nothing is dropped as disabled, and one parked
-			// at an end-of-block marker skips the yield there.
-			fork.Enabled = true
+			// A fork goes on with the same transition, so it starts as
+			// enabled as the process it was forked from. A fresh fork has
+			// Enabled false: a fork whose remaining statements enable nothing
+			// was then dropped as disabled even after earlier writes, and one
+			// parked at an end-of-block marker skipped the yield there. The
+			// choice itself enables nothing, so a oneof that only feeds a
+			// guard still disables the action as before.
+			fork.Enabled = t.Process.Enabled
 			forks = append(forks, fork)
 		}
 		if len(forks) > 0 {
