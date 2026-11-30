@@ -467,7 +467,7 @@ func (t *Thread) Execute() ([]*Process, bool) {
 				// Checkpoint is enabled if there was already no checkpoint
 				// before or fork or yield before this.
 				t.Process.dirty = true
-				fork := t.forkContinuation()
+				fork := t.Process.Fork()
 				fork.Name = fmt.Sprintf("checkpoint")
 				return []*Process{fork}, false
 			}
@@ -505,15 +505,15 @@ func (t *Thread) Execute() ([]*Process, bool) {
 	return forks, yield
 }
 
-// forkContinuation forks the process for a branch of the transition that
-// is running: a oneof choice, a oneof or parallel block's statement, a
-// parallel loop iteration, a checkpoint. The fork goes on with the same
-// transition, so it starts as enabled as the process it forks from; a
-// fresh fork has Enabled false. Without this, a branch whose remaining
-// statements enabled nothing was dropped as disabled even after earlier
-// writes in the action, and one parked at an end-of-block marker skipped
-// the yield there. Forking adds no enabledness of its own, so a choice
-// that only feeds a guard still leaves an otherwise idle action disabled.
+// forkContinuation forks the process for a oneof choice or a oneof
+// block's statement, made in the middle of a step. The fork's path
+// includes what ran before it in this step, so it starts as enabled as the
+// process it forks from; a fresh fork has Enabled false. Without this, a
+// branch that enabled nothing after the fork was dropped as disabled even
+// after earlier writes in the step, and one parked at an end-of-block
+// marker skipped the yield there. Forking adds no enabledness of its own,
+// so a choice that only feeds a false guard leaves an otherwise idle step
+// disabled.
 func (t *Thread) forkContinuation() *Process {
 	fork := t.Process.Fork()
 	fork.Enabled = t.Process.Enabled
@@ -551,7 +551,7 @@ func (t *Thread) executeBlock() []*Process {
 	case ast.Flow_FLOW_PARALLEL:
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
-			forks[i] = t.forkContinuation()
+			forks[i] = t.Process.Fork()
 			forks[i].Name = fmt.Sprintf("Stmt:%d", i)
 			forks[i].currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i)
 			forks[i].currentThread().currentFrame().scope.skipstmts = append(forks[i].currentThread().currentFrame().scope.skipstmts, i)
@@ -1156,7 +1156,7 @@ func (t *Thread) executeForStatement() ([]*Process, bool) {
 		// should take only 1 second. Technically max time taken for each iteration.
 		// This is a subtle difference, but it will be important in the future for performance analysis. After all,
 		// if anyone uses parallel flow, it is to speed up.
-		fork := t.forkContinuation()
+		fork := t.Process.Fork()
 		if r, ok := x.(*lib.Role); ok {
 			for _, role := range fork.Roles {
 				if r.RefString() == role.RefString() {
@@ -1243,7 +1243,7 @@ func (t *Thread) executeEndOfStatement() ([]*Process, bool) {
 			if ContainsInt(skipstmts, i) {
 				continue
 			}
-			fork := t.forkContinuation()
+			fork := t.Process.Fork()
 			fork.Name = fmt.Sprintf("Stmt:%d", i)
 			fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", blockPath, i)
 			fork.currentThread().currentFrame().scope.skipstmts = append(fork.currentThread().currentFrame().scope.skipstmts, i)
