@@ -41,6 +41,10 @@ jobs:
         run: |
           FIZZ=./fizzbee-test-linux_x86/fizz python3 test_references.py --skip-lovable
 
+      - name: Oneof vs constant differential test
+        run: |
+          FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/test_oneof_vs_constant.py
+
       # Only the maintained unit tests run here. The older tests in
       # //lib and //modelchecker have stale expectations and need their
       # own cleanup before they can join.
