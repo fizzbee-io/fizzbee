@@ -2325,6 +2325,45 @@ atomic action Ack:
 - `@assume(finite=[...])` on the assertion, naming the actions that increment the counter, and
 - `fair oneof c.dec()`, so MANY eventually becomes ONE.
 
+### Block Labels and the threads Module
+
+A block can be named with a label. The label inherits the enclosing flow and adds nothing to the state. The `threads` module asks where threads are paused, so properties about "who is in the critical section" or "who is waiting" need no shadow variables (see [19-01-labels](19-01-labels/)).
+
+```python
+import threads
+
+serial action Worker:
+    cs:
+        atomic:
+            require not locked
+            locked = True
+        atomic:
+            locked = False
+
+always assertion MutualExclusion:
+    return threads.inside("Worker.cs").count() <= 1
+```
+
+**Paths.** `"Action.label"` for a top-level action or function, `"Role.Action.label"` for a role's, and `"Action"` or `"Role.Action"` for the whole body. A list of paths is a union: each thread is counted once. For a role path, pass a role instance to look at that instance only: `threads.inside("Server.Pass.txn", s)`.
+
+| Call | Result |
+|:---|:---|
+| `threads.inside(path, role=None)` | The group of threads inside the region: entered and not yet finished |
+| `threads.at(path, role=None)` | The group of threads about to enter the labeled block: their next step starts it. Needs a label |
+| `bool(g)` | True if any thread is in the group |
+| `g.count()` | How many threads. An error when capped threads stand for MANY copies |
+| `g.cardinality()` | 0, 1 or MANY, exact even for capped threads |
+| `threads.current()` | A handle for the running thread (not in assertions) |
+| `threads.all()` | Handles for every thread |
+| `t.inside(path)`, `t.at(path)` | True or False for one thread |
+| `t.copies` | ONE, or for a capped group ONE or MANY |
+
+**Rules:**
+- `threads.at` is about where the thread is now, not where it will eventually be. A thread is at a label when its next step starts the block. That includes a thread blocked on the block's first `require`, so waiting threads are `threads.at(...)`. It is false right after a loop body (the loop may go round again) and at a parallel join with branches left.
+- A thread paused in a function called from inside the block is inside it.
+- Compare a group's answers, never the group: `threads.inside(p) == True` is always False, because Starlark compares values of different types as unequal. Write `bool(threads.inside(p)) == x`. Comparing two groups is an error.
+- Groups and handles are for use within one statement. Keeping one in a variable across a yield or a `oneof` is an error; store the count instead.
+
 ---
 
 ## Best Practices

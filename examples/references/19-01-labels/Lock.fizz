@@ -1,0 +1,65 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 3
+---
+# Example 19-01: Block labels and the threads module
+# A lock taken by up to three concurrent workers, with no in_cs or waiting
+# variables: the properties ask where the threads are instead.
+# Demonstrates: block labels, import threads, threads.inside, threads.at,
+# .count(), .cardinality(), bool(group)
+#
+# A label names a block (`cs:` below); it inherits the enclosing flow and
+# adds no state. A query path is "Action.label", "Role.Action.label" for
+# a role, or just "Action" for the whole action.
+#
+# threads.inside(path) is the group of threads inside the block: entered,
+# not yet finished. threads.at(path) is the group of threads about to enter
+# it: their next step starts the block. Here the block starts by taking the
+# lock, so the worker holding it is inside cs, and a worker waiting for it
+# is at cs: its next step is the require that is blocked.
+#
+# A group is not a bool or an int. Ask it:
+#   bool(g)          is any thread there
+#   g.count()        how many (an error if capped threads stand for MANY)
+#   g.cardinality()  0, 1 or MANY
+# Compare its answers, not the group: threads.inside(p) == True is always
+# False, because Starlark compares values of different types as unequal.
+# Write bool(threads.inside(p)) == x. Groups can't be kept in a variable
+# across a yield.
+
+import threads
+
+action Init:
+    locked = False
+
+serial action Worker:
+    atomic:
+        pass  # non-critical work
+    cs:
+        atomic:
+            require not locked
+            locked = True
+        atomic:
+            pass  # critical section
+        atomic:
+            locked = False
+
+# Safety without an in_cs counter.
+always assertion MutualExclusion:
+    return threads.inside("Worker.cs").count() <= 1
+
+# The lock variable and the thread positions agree. After the release the
+# worker has finished cs, so it is no longer inside.
+always assertion LockMatchesHolder:
+    return locked == bool(threads.inside("Worker.cs"))
+
+# Reached: two workers wait while one holds the lock.
+exists assertion TwoWaitOneHolds:
+    return threads.at("Worker.cs").count() == 2 and locked
+
+# cardinality() works with any number of threads; with capped threads
+# (max_concurrent_actions: -1) it is the only safe way to count.
+exists assertion ManyWaiting:
+    return threads.at("Worker.cs").cardinality().is_many()
