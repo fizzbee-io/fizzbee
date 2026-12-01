@@ -258,6 +258,7 @@ Cross-role function calls can also be lost (message loss simulation) — model c
 7. **`any` keyword vs Python `any()` function**: `x = any([cond for ...])` is a parse error — `any` is the deprecated nondeterministic choice keyword. Prefer `oneof` (no collision: `oneof` can't be an identifier). For boolean checks use `all([...])` or `len([x for x in xs if cond]) > 0`.
 8. **Function calls**: can only call fizz functions from atomic context or inside roles; extract to variable before using in expressions
 9. **`None` works**: use `== None`, not `is None` (no `is` operator)
+10. **A `oneof` choice does not enable an action by itself**: if nothing before the `oneof` in the same step enabled the action, and nothing after it does either (for example a false `if`), that path is treated as disabled, even when the choice assigned a state variable. In `require x == 0; x = oneof [1, 2]; if x == 99: y = 1`, `x = 1` and `x = 2` are never reached. Add `else: pass` to the `if` (or another statement that runs on every path) when such a path should still complete the action.
 
 ---
 
