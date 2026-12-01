@@ -2,6 +2,7 @@ package modelchecker
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -393,7 +394,7 @@ func TestResumePc(t *testing.T) {
 	}
 }
 
-func TestFrameAt(t *testing.T) {
+func TestThreadAt(t *testing.T) {
 	files := []*ast.File{atFile()}
 	idx := buildLabelIndex(files)
 	gate, err := idx.resolve("A.gate")
@@ -412,12 +413,14 @@ func TestFrameAt(t *testing.T) {
 		{a + ".Stmts[3]", false},                // past gate
 	}
 	for _, c := range cases {
-		if got := gate.frameAt(files, &CallFrame{pc: c.pc}, nil); got != c.want {
-			t.Errorf("frameAt(%q) = %v, want %v", c.pc, got, c.want)
+		if got := gate.threadAt(files, thread(nil, nil, c.pc), nil); got != c.want {
+			t.Errorf("threadAt(%q) = %v, want %v", c.pc, got, c.want)
 		}
 	}
 	// A frame of another file is never at the label.
-	if gate.frameAt(files, &CallFrame{FileIndex: 1, pc: a + ".Stmts[2]"}, nil) {
+	other := thread(nil, nil, a+".Stmts[2]")
+	other.Stack.RawArray()[0].FileIndex = 1
+	if gate.threadAt(files, other, nil) {
 		t.Error("a frame of another file matched")
 	}
 	// at needs a label: a whole action has no statement to be at.
@@ -519,6 +522,47 @@ func TestThreadGroup(t *testing.T) {
 		_, err := deepCloneStarlarkValueWithPermutations(v, map[starlark.Value]starlark.Value{}, nil, 0)
 		if !errors.Is(err, errThreadGroupKept) {
 			t.Errorf("clone of %s: got %v, want errThreadGroupKept", v.Type(), err)
+		}
+	}
+}
+
+// A group held in a state variable, directly or nested in a container, or
+// in a thread's local scope, stops Process.Fork with errThreadGroupKept: the
+// same path the model checker takes at a yield or a oneof branch.
+func TestThreadGroupKeptStopsFork(t *testing.T) {
+	g := &threadGroup{query: "threads.inside(\"A\")", card: lib.NewCardinalityCounter(0)}
+	nested := starlark.NewDict(1)
+	if err := nested.SetKey(starlark.String("k"), starlark.NewList([]starlark.Value{g})); err != nil {
+		t.Fatal(err)
+	}
+	forkErr := func(setup func(p *Process)) (err error) {
+		p := NewProcess("run", []*ast.File{labelsFile()}, nil)
+		setup(p)
+		defer func() {
+			if r := recover(); r != nil {
+				if e, ok := r.(error); ok {
+					err = e
+				} else {
+					err = fmt.Errorf("%v", r)
+				}
+			}
+		}()
+		p.Fork()
+		return nil
+	}
+	cases := map[string]func(p *Process){
+		"state":  func(p *Process) { p.Heap.state = starlark.StringDict{"g": g} },
+		"nested": func(p *Process) { p.Heap.state = starlark.StringDict{"d": nested} },
+		"local": func(p *Process) {
+			p.Threads = []*Thread{thread(nil, nil, "Actions[0].Block.Stmts[0]")}
+			p.Threads[0].Process = p
+			p.Threads[0].Stack.RawArray()[0].scope = &Scope{vars: starlark.StringDict{"g": g}}
+		},
+	}
+	for name, setup := range cases {
+		err := forkErr(setup)
+		if err == nil || !strings.Contains(err.Error(), errThreadGroupKept.Error()) {
+			t.Errorf("%s: Fork with a kept group: got %v, want errThreadGroupKept", name, err)
 		}
 	}
 }

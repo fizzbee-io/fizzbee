@@ -41,11 +41,13 @@ package modelchecker
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -357,21 +359,6 @@ func scopeOfBlock(f *CallFrame, blockPath string) *Scope {
 	return s
 }
 
-// frameAt reports whether f is paused at lt's labeled statement: about to
-// enter the block, not inside it yet. That is its pc, or an end-of-block
-// marker whose draining leads straight to it (the block before the label
-// ended with an atomic block, say).
-func (lt *labelTarget) frameAt(files []*ast.File, f *CallFrame, role *lib.Role) bool {
-	if lt.stmt == "" || !lt.frameInScope(f, role) {
-		return false
-	}
-	if f.pc == lt.stmt {
-		return true
-	}
-	next, ok, _ := resumePc(files[f.FileIndex], f)
-	return ok && next == lt.stmt
-}
-
 // resumePc is the statement a frame paused at an end-of-block marker runs
 // next, found by draining the markers as the interpreter would. ok is false
 // when that is unknown: a loop body's end (the loop may go round again) or
@@ -447,38 +434,62 @@ func resumeAfter(file *ast.File, f *CallFrame, stmt string) (next string, ok, do
 	}
 }
 
-// threadAt reports whether t is at lt's labeled statement. Its top frame
-// decides, as that frame runs next; when the top frame is parked at the end
-// of a function body, the function returns and its caller goes on after the
-// call, so the caller decides, and so on down the stack.
-func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bool {
+// nextStmt is the statement t runs next and the frame that runs it, when
+// that is fixed. The top frame decides, as it runs next: its pc when that
+// names a statement, else where its end-of-block marker drains to. When the
+// top frame is parked at the end of a function body, the function returns
+// and its caller goes on after the call, so the caller decides, and so on
+// down the stack. ok is false when the next step isn't fixed (see
+// resumePc) or t has no frames.
+func nextStmt(files []*ast.File, t *Thread) (frame *CallFrame, stmt string, ok bool) {
 	frames := t.Stack.RawArray()
 	if len(frames) == 0 {
-		return false
+		return nil, "", false
 	}
 	top := frames[len(frames)-1]
-	if lt.frameAt(files, top, role) {
-		return true
+	if stmtIndexSuffix.MatchString(top.pc) {
+		return top, top.pc, true
 	}
-	_, ok, done := resumePc(files[top.FileIndex], top)
-	for i := len(frames) - 1; i > 0; i-- {
-		if ok || !done {
-			return false
-		}
+	next, ok, done := resumePc(files[top.FileIndex], top)
+	if ok {
+		return top, next, true
+	}
+	for i := len(frames) - 1; i > 0 && done; i-- {
 		// frames[i] returns. The caller paused on the call, which must be a
 		// whole statement: a call inside an if condition or a loop header
 		// leads where its result says, which isn't fixed yet.
 		caller := frames[i-1]
 		if !stmtIndexSuffix.MatchString(caller.pc) {
-			return false
+			return nil, "", false
 		}
-		var next string
 		next, ok, done = resumeAfter(files[caller.FileIndex], caller, caller.pc)
 		if ok {
-			return lt.stmt != "" && lt.frameInScope(caller, role) && next == lt.stmt
+			return caller, next, true
 		}
 	}
-	return false
+	return nil, "", false
+}
+
+// checkNextStmt (FIZZ_CHECK_NEXT_STMT=1) makes every thread step verify
+// that the statement nextStmt predicted is the one the interpreter runs, a
+// differential test of threads.at against execution. nextStmtChecks counts
+// the predictions verified.
+var (
+	checkNextStmt  = os.Getenv("FIZZ_CHECK_NEXT_STMT") != ""
+	nextStmtChecks atomic.Int64
+)
+
+// NextStmtChecks reports how many next-statement predictions were verified,
+// and whether FIZZ_CHECK_NEXT_STMT is on.
+func NextStmtChecks() (int64, bool) { return nextStmtChecks.Load(), checkNextStmt }
+
+// threadAt reports whether t's next statement is lt's labeled statement.
+func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bool {
+	if lt.stmt == "" {
+		return false
+	}
+	f, next, ok := nextStmt(files, t)
+	return ok && next == lt.stmt && lt.frameInScope(f, role)
 }
 
 // threadMatches reports whether some frame of t matches lt.

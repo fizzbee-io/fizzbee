@@ -1352,6 +1352,9 @@ func startModelChecker(p1 *modelchecker.Processor) (*modelchecker.Node, *modelch
 	}
 	if !isTest {
 		fmt.Printf("Time taken for model checking: %v\n", endTime.Sub(startTime))
+		if n, on := modelchecker.NextStmtChecks(); on {
+			fmt.Printf("Next-statement checks passed: %d\n", n)
+		}
 	}
 	if internalProfile {
 		startHeapProfile()

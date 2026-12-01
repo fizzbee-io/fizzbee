@@ -14,6 +14,11 @@ options:
 #   whose result is assigned, and through two levels of calls ending a block.
 # - Loop: a call as the last statement of a loop body. The loop decides what
 #   runs next, so the thread is never at the label after the loop.
+# - InIf, InOneof, InPar: the call is the last statement of an if branch, a
+#   oneof branch (also as the last statement of a block inside the branch),
+#   or a parallel branch, and the label follows that construct. After the
+#   if and the oneof the thread is at the label as soon as the callee is
+#   done; after the parallel block only once the other branch is done too.
 
 import threads
 
@@ -23,6 +28,10 @@ action Init:
     asg_step = "idle"
     nest_step = "idle"
     loop_step = "idle"
+    if_step = "idle"
+    one_step = "idle"
+    par_call = "idle"
+    par_other = False
 
 serial func EnterBody():
     atomic:
@@ -94,6 +103,59 @@ serial action Loop:
         atomic:
             loop_step = "in"
 
+serial func IfWork():
+    atomic:
+        if_step = "w1"
+    atomic:
+        if_step = "w2"
+
+serial action InIf:
+    atomic:
+        c = oneof [True, False]
+        if_step = "c"
+    if c:
+        atomic:
+            if_step = "t"
+        IfWork()
+    else:
+        IfWork()
+    gate:
+        atomic:
+            if_step = "in"
+
+serial func OneWork():
+    atomic:
+        one_step = "w1"
+    atomic:
+        one_step = "w2"
+
+serial action InOneof:
+    oneof:
+        OneWork()
+        serial:
+            atomic:
+                one_step = "s1"
+            OneWork()
+    gate:
+        atomic:
+            one_step = "in"
+
+serial func ParWork():
+    atomic:
+        par_call = "w1"
+    atomic:
+        par_call = "w2"
+
+serial action InPar:
+    parallel:
+        ParWork()
+        atomic:
+            par_other = True
+    gate:
+        atomic:
+            par_call = "in"
+            par_other = False
+
 always assertion Expected:
     if bool(threads.at("Enter.gate")) != (enter_step == "pre"):
         return False
@@ -107,6 +169,12 @@ always assertion Expected:
         return False
     if threads.at("Loop.gate"):
         return False
+    if bool(threads.at("InIf.gate")) != (if_step == "w2"):
+        return False
+    if bool(threads.at("InOneof.gate")) != (one_step == "w2"):
+        return False
+    if bool(threads.at("InPar.gate")) != (par_call == "w2" and par_other):
+        return False
     return True
 
 exists assertion InsideViaCall:
@@ -117,5 +185,13 @@ exists assertion AsgAt:
     return bool(threads.at("Asg.gate"))
 exists assertion NestAt:
     return bool(threads.at("Nest.gate"))
+exists assertion IfAt:
+    return bool(threads.at("InIf.gate"))
+exists assertion OneofAt:
+    return bool(threads.at("InOneof.gate"))
+exists assertion ParCallDoneOtherNot:
+    return par_call == "w2" and not par_other
+exists assertion ParAt:
+    return bool(threads.at("InPar.gate"))
 exists assertion LoopBodyDone:
     return loop_step == "b2"
