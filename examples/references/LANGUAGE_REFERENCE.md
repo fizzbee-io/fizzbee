@@ -2333,16 +2333,24 @@ A block can be named with a label. The label inherits the enclosing flow and add
 import threads
 
 serial action Worker:
-    cs:
+    acquire:
         atomic:
             require not locked
             locked = True
+    cs:
+        atomic:
+            pass  # critical section
         atomic:
             locked = False
 
 always assertion MutualExclusion:
     return threads.inside("Worker.cs").count() <= 1
+
+exists assertion TwoWaitOneHolds:
+    return threads.at("Worker.acquire").count() == 2 and locked
 ```
+
+Workers blocked on the `require` are at `acquire`. A worker that has just taken the lock is at `cs` until its next step enters it, so the holder is `threads.at("Worker.cs")` or `threads.inside("Worker.cs")`.
 
 **Paths.** `"Action.label"` for a top-level action or function, `"Role.Action.label"` for a role's, and `"Action"` or `"Role.Action"` for the whole body. A list of paths is a union: each thread is counted once. For a role path, pass a role instance to look at that instance only: `threads.inside("Server.Pass.txn", s)`.
 

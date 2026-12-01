@@ -16,9 +16,9 @@ options:
 #
 # threads.inside(path) is the group of threads inside the block: entered,
 # not yet finished. threads.at(path) is the group of threads about to enter
-# it: their next step starts the block. Here the block starts by taking the
-# lock, so the worker holding it is inside cs, and a worker waiting for it
-# is at cs: its next step is the require that is blocked.
+# it: their next step starts the block. A worker waiting for the lock is at
+# acquire: its next step is the require that is blocked. A worker that has
+# just taken the lock is at cs until its next step enters it.
 #
 # A group is not a bool or an int. Ask it:
 #   bool(g)          is any thread there
@@ -37,29 +37,32 @@ action Init:
 serial action Worker:
     atomic:
         pass  # non-critical work
-    cs:
+    acquire:
         atomic:
             require not locked
             locked = True
+    cs:
         atomic:
             pass  # critical section
         atomic:
-            locked = False
+            locked = False  # release, the last step of cs
 
 # Safety without an in_cs counter.
 always assertion MutualExclusion:
     return threads.inside("Worker.cs").count() <= 1
 
-# The lock variable and the thread positions agree. After the release the
-# worker has finished cs, so it is no longer inside.
+# The lock variable and the thread positions agree. Taking the lock and
+# entering cs are separate steps, so the holder is either at cs or inside
+# it. After the release the worker has finished cs.
 always assertion LockMatchesHolder:
-    return locked == bool(threads.inside("Worker.cs"))
+    holder = bool(threads.at("Worker.cs")) or bool(threads.inside("Worker.cs"))
+    return locked == holder
 
 # Reached: two workers wait while one holds the lock.
 exists assertion TwoWaitOneHolds:
-    return threads.at("Worker.cs").count() == 2 and locked
+    return threads.at("Worker.acquire").count() == 2 and locked
 
 # cardinality() works with any number of threads; with capped threads
 # (max_concurrent_actions: -1) it is the only safe way to count.
 exists assertion ManyWaiting:
-    return threads.at("Worker.cs").cardinality().is_many()
+    return threads.at("Worker.acquire").cardinality().is_many()
