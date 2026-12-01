@@ -505,6 +505,21 @@ func (t *Thread) Execute() ([]*Process, bool) {
 	return forks, yield
 }
 
+// forkContinuation forks the process for a oneof choice or a oneof
+// block's statement, made in the middle of a step. The fork's path
+// includes what ran before it in this step, so it starts as enabled as the
+// process it forks from; a fresh fork has Enabled false. Without this, a
+// branch that enabled nothing after the fork was dropped as disabled even
+// after earlier writes in the step, and one parked at an end-of-block
+// marker skipped the yield there. Forking adds no enabledness of its own,
+// so a choice that only feeds a false guard leaves an otherwise idle step
+// disabled.
+func (t *Thread) forkContinuation() *Process {
+	fork := t.Process.Fork()
+	fork.Enabled = t.Process.Enabled
+	return fork
+}
+
 func (t *Thread) executeAction() {
 	t.currentFrame().pc = t.currentFrame().pc + ".Block"
 }
@@ -528,7 +543,7 @@ func (t *Thread) executeBlock() []*Process {
 	case ast.Flow_FLOW_ONEOF:
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
-			forks[i] = t.Process.Fork()
+			forks[i] = t.forkContinuation()
 			forks[i].Name = fmt.Sprintf("Stmt:%d", i)
 			forks[i].currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i)
 		}
@@ -666,7 +681,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			if filterInParent && !t.Process.evalOneofCondition(t.getFileName(), stmt.AnyStmt, stmt.AnyStmt.ChoiceVar, x) {
 				continue
 			}
-			fork := t.Process.Fork()
+			fork := t.forkContinuation()
 			fork.Name = fmt.Sprintf("Any:%s=%s", stmt.AnyStmt.LoopVars[0], x.String())
 			fork.ChoiceFairness = stmt.AnyStmt.Fairness.GetLevel()
 			if r, ok := x.(*lib.Role); ok {

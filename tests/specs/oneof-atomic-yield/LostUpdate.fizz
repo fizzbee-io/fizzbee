@@ -1,0 +1,26 @@
+---
+options:
+  max_actions: 2
+  crash_on_yield: false
+deadlock_detection: false
+---
+# Regression: a oneof that ends an atomic block must not drop the yield at
+# the end of that block. The fork used to start not enabled, so the drain
+# of the end-of-block marker skipped the yield and ran the next atomic
+# block in the same step, losing the interleaving below.
+
+action Init:
+    x = 0
+    done = 0
+
+serial action Inc:
+    atomic:
+        v = x
+        c = oneof [True, False]
+    atomic:
+        x = v + 1
+        done += 1
+
+# Two Incs both read x == 0 before either writes.
+exists assertion LostUpdate:
+    return done == 2 and x == 1

@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+---
+# A oneof fork continues the transition it forks from: it keeps the
+# enabledness of the writes before it, and the choice adds none. Here
+# n = 1 has already enabled Go, so the c = False branch, which the guard
+# stops from doing more, still ends Go in its own state {n: 1, flag: False}.
+# Compare oneof-guard-disables, where nothing before the choice enabled
+# the action and the false guard leaves it disabled.
+
+action Init:
+    n = 0
+    flag = False
+
+atomic action Go:
+    require n == 0
+    n = 1
+    c = oneof [False, True]
+    if c:
+        flag = True
+
+exists assertion FalseBranchEndsGo:
+    return n == 1 and not flag
+
+exists assertion TrueBranchEndsGo:
+    return n == 1 and flag
+
+transition assertion GoWritesN(before, after):
+    return after.n == before.n or (before.n == 0 and after.n == 1)
