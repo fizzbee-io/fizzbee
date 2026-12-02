@@ -4,8 +4,9 @@ options:
   crash_on_yield: false
   max_concurrent_actions: 1
 ---
-# Labels whose last statement is a nested block, so a thread can pause on an
-# end-of-block marker inside the label. Each label has a shadow counter, set
+# Labels whose last statement is a nested block. A thread that has run the
+# label's last step is past the label, not paused on an end-of-block marker
+# inside it (yields drain those markers). Each label has a shadow counter, set
 # by its first step and cleared by its last. Agrees checks them against
 # threads.inside(...).count() in every reachable state.
 

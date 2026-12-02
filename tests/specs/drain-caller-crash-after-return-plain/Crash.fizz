@@ -1,0 +1,41 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+action_options:
+  Caller.Run:
+    crash_on_yield: false
+---
+# drain-caller-crash-after-return with plain statements instead of atomic
+# blocks. Each plain statement is its own atomic step, so the two specs must
+# reach the same crash: the caller crashing after Work returned, before it
+# finishes.
+
+@state(ephemeral=['busy'])
+role Caller:
+    action Init:
+        self.busy = False
+        self.finished = False
+
+    serial action Run:
+        self.busy = True
+        callee.Work()
+        self.finished = True
+        self.busy = False
+
+role Callee:
+    action Init:
+        self.x = 0
+
+    serial func Work():
+        self.x = 1
+        self.x = 2
+
+action Init:
+    callee = Callee()
+    caller = Caller()
+
+# Only a crash of the caller after Work finished resets busy without
+# finishing.
+exists assertion CallerCrashedAfterReturn:
+    return callee.x == 2 and not caller.busy and not caller.finished
