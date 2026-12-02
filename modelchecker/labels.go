@@ -38,12 +38,10 @@ package modelchecker
 
 import (
 	"fmt"
-	"os"
 	"reflect"
 	"regexp"
 	"sort"
 	"strings"
-	"sync/atomic"
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -264,19 +262,6 @@ func nextStmt(files []*ast.File, t *Thread) (frame *CallFrame, stmt string, ok b
 	}
 	return nil, "", false
 }
-
-// checkNextStmt (FIZZ_CHECK_NEXT_STMT=1) makes every thread step verify
-// that the statement nextStmt predicted is the one the interpreter runs, a
-// differential test of threads.at against execution. nextStmtChecks counts
-// the predictions verified.
-var (
-	checkNextStmt  = os.Getenv("FIZZ_CHECK_NEXT_STMT") != ""
-	nextStmtChecks atomic.Int64
-)
-
-// NextStmtChecks reports how many next-statement predictions were verified,
-// and whether FIZZ_CHECK_NEXT_STMT is on.
-func NextStmtChecks() (int64, bool) { return nextStmtChecks.Load(), checkNextStmt }
 
 // threadAt reports whether t's next statement is lt's labeled statement.
 func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bool {

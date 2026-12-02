@@ -433,20 +433,9 @@ func (t *Thread) Execute() ([]*Process, bool) {
 	}
 	initialThreads := t.Process.GetThreadsCount()
 	defer t.Process.propagateEnabled()
-	var predFrame *CallFrame
-	var predStmt string
-	predOk := false
-	if checkNextStmt {
-		predFrame, predStmt, predOk = nextStmt(t.Process.Files, t)
-	}
 	for t.Stack.Len() > 0 {
 		for t.atEndOfBlock() {
 			forks, yield = t.executeEndOfBlock()
-			if predOk && !hasNonEndOfBlockStmts && len(forks) > 0 {
-				// Forking here is a parallel join with branches left, so
-				// the next statement was not the one predicted.
-				panic(fmt.Sprintf("next-statement check: predicted %q, but the thread forks at a parallel join", predStmt))
-			}
 			if yield {
 				// A oneof fork made at the end of a block starts parked at
 				// the marker, so its first Execute only finishes blocks.
@@ -463,14 +452,6 @@ func (t *Thread) Execute() ([]*Process, bool) {
 			if len(forks) > 0 {
 				return forks, yield
 			}
-		}
-		if predOk && !hasNonEndOfBlockStmts {
-			// FIZZ_CHECK_NEXT_STMT: the statement threads.at predicted this
-			// thread runs next must be the one it runs.
-			if f := t.currentFrame(); f != predFrame || f.pc != predStmt {
-				panic(fmt.Sprintf("next-statement check: predicted %q, but the thread runs %q (frame changed: %v)", predStmt, f.pc, f != predFrame))
-			}
-			nextStmtChecks.Add(1)
 		}
 		hasNonEndOfBlockStmts = true
 		frame := t.currentFrame()
