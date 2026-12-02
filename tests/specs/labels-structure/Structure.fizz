@@ -7,7 +7,7 @@ options:
 # Labels whose last statement is a nested block, so a thread can pause on an
 # end-of-block marker inside the label. Each label has a shadow counter, set
 # by its first step and cleared by its last. Agrees checks them against
-# threads.count in every reachable state.
+# threads.inside(...).count() in every reachable state.
 
 import threads
 
@@ -89,9 +89,9 @@ serial action OneofInLast:
                 oneof_in_last_count -= 1
 
 always assertion Agrees:
-    return (threads.count("IfLast.if_last") == if_last_count
-        and threads.count("LoopLast.loop_last") == loop_last_count
-        and threads.count("LabelInLoop.in_loop") == in_loop_count
-        and threads.count("OneofInside.oneof_inside") == oneof_inside_count
-        and threads.count("LabelInOneof.in_oneof") == in_oneof_count
-        and threads.count("OneofInLast.oneof_in_last") == oneof_in_last_count)
+    return (threads.inside("IfLast.if_last").count() == if_last_count
+        and threads.inside("LoopLast.loop_last").count() == loop_last_count
+        and threads.inside("LabelInLoop.in_loop").count() == in_loop_count
+        and threads.inside("OneofInside.oneof_inside").count() == oneof_inside_count
+        and threads.inside("LabelInOneof.in_oneof").count() == in_oneof_count
+        and threads.inside("OneofInLast.oneof_in_last").count() == oneof_in_last_count)

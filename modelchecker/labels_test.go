@@ -2,6 +2,7 @@ package modelchecker
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -211,7 +212,7 @@ func TestTallyCardinalityAndRoleFilter(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := &Process{Files: files, Threads: c.threads}
-		n, m, card := labelTargets{lt}.tally(p, c.role)
+		n, m, card := labelTargets{lt}.tally(p, c.role, false)
 		if n != c.wantN || m != c.wantMany || card.String() != c.wantCard {
 			t.Errorf("%s: got n=%d many=%d card=%s, want n=%d many=%d card=%s", c.name, n, m, card, c.wantN, c.wantMany, c.wantCard)
 		}
@@ -224,11 +225,11 @@ func TestTallyCardinalityAndRoleFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Process{Files: files, Threads: []*Thread{thread(s0, nil, passTxnMid), thread(s1, nil, passBefore)}}
-	if n, _, card := (labelTargets{lt, whole}).tally(p, nil); n != 2 || card.String() != "MANY" {
+	if n, _, card := (labelTargets{lt, whole}).tally(p, nil, false); n != 2 || card.String() != "MANY" {
 		t.Errorf("union: got n=%d card=%s, want n=2 card=MANY", n, card)
 	}
 	p = &Process{Files: files, Threads: []*Thread{thread(s0, nil, passTxnMid)}}
-	if n, _, card := (labelTargets{lt, whole}).tally(p, nil); n != 1 || card.String() != "1" {
+	if n, _, card := (labelTargets{lt, whole}).tally(p, nil, false); n != 1 || card.String() != "1" {
 		t.Errorf("union of overlapping paths: got n=%d card=%s, want n=1 card=1", n, card)
 	}
 }
@@ -333,6 +334,235 @@ func TestSameRoleInstance(t *testing.T) {
 	for _, c := range cases {
 		if got := sameRoleInstance(c.a, c.b); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// atFile is one serial action A:
+//
+//	0: x = 0
+//	1: pre:    serial: x = 1; x = 2
+//	2: gate:   atomic: x = 3
+//	3: oneof:  x = 4 | x = 5
+//	4: for ...: x = 6
+//	5: serial: serial: x = 7     (the action's last statement)
+func atFile() *ast.File {
+	py := func(code string) *ast.Statement { return &ast.Statement{PyStmt: &ast.PyStmt{Code: code}} }
+	block := func(flow ast.Flow, labels []string, stmts ...*ast.Statement) *ast.Statement {
+		return &ast.Statement{Block: &ast.Block{Flow: flow, Labels: labels, Stmts: stmts}}
+	}
+	return &ast.File{Actions: []*ast.Action{{Name: "A", Block: &ast.Block{Flow: ast.Flow_FLOW_SERIAL, Stmts: []*ast.Statement{
+		py("x = 0"),
+		block(ast.Flow_FLOW_SERIAL, []string{"pre"}, py("x = 1"), py("x = 2")),
+		block(ast.Flow_FLOW_ATOMIC, []string{"gate"}, py("x = 3")),
+		block(ast.Flow_FLOW_ONEOF, nil, py("x = 4"), py("x = 5")),
+		{ForStmt: &ast.ForStmt{Flow: ast.Flow_FLOW_SERIAL, Block: &ast.Block{Flow: ast.Flow_FLOW_SERIAL, Stmts: []*ast.Statement{py("x = 6")}}}},
+		block(ast.Flow_FLOW_SERIAL, nil, block(ast.Flow_FLOW_SERIAL, nil, py("x = 7"))),
+	}}}}}
+}
+
+func TestResumePc(t *testing.T) {
+	file := atFile()
+	const a = "Actions[0].Block"
+	cases := []struct {
+		pc       string
+		want     string
+		wantOk   bool
+		wantDone bool
+	}{
+		{a + ".Stmts[1].Block.$", a + ".Stmts[2]", true, false},   // end of pre, next sibling
+		{a + ".Stmts[1].Block.Stmts[1]", "", false, false},        // not at an end marker
+		{a + ".Stmts[3].Block.$", a + ".Stmts[4]", true, false},   // a oneof ends after one branch
+		{a + ".Stmts[4].ForStmt.Block.$", "", false, false},       // the loop may run again
+		{a + ".Stmts[5].Block.Stmts[0].Block.$", "", false, true}, // walks up to the action's end
+		{a + ".$", "", false, true},                               // the action's end
+		{"", "", false, false},                                    // a parallel join
+	}
+	for _, c := range cases {
+		got, ok, done := resumePc(file, &CallFrame{pc: c.pc})
+		if got != c.want || ok != c.wantOk || done != c.wantDone {
+			t.Errorf("resumePc(%q) = %q, %v, %v; want %q, %v, %v", c.pc, got, ok, done, c.want, c.wantOk, c.wantDone)
+		}
+	}
+	// resumeAfter: a finished plain statement goes to its sibling, and the
+	// last one walks up to the action's end.
+	if got, ok, _ := resumeAfter(file, &CallFrame{}, a+".Stmts[0]"); !ok || got != a+".Stmts[1]" {
+		t.Errorf("resumeAfter(Stmts[0]) = %q, %v", got, ok)
+	}
+	if _, ok, done := resumeAfter(file, &CallFrame{}, a+".Stmts[5]"); ok || !done {
+		t.Errorf("resumeAfter(last) = ok %v done %v, want done", ok, done)
+	}
+}
+
+func TestThreadAt(t *testing.T) {
+	files := []*ast.File{atFile()}
+	idx := buildLabelIndex(files)
+	gate, err := idx.resolve("A.gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const a = "Actions[0].Block"
+	cases := []struct {
+		pc   string
+		want bool
+	}{
+		{a + ".Stmts[2]", true},                 // the next statement is the label
+		{a + ".Stmts[1].Block.$", true},         // parked at the end of pre
+		{a + ".Stmts[1].Block.Stmts[1]", false}, // inside pre, one step to go
+		{a + ".Stmts[2].Block.Stmts[0]", false}, // inside gate
+		{a + ".Stmts[3]", false},                // past gate
+	}
+	for _, c := range cases {
+		if got := gate.threadAt(files, thread(nil, nil, c.pc), nil); got != c.want {
+			t.Errorf("threadAt(%q) = %v, want %v", c.pc, got, c.want)
+		}
+	}
+	// A frame of another file is never at the label.
+	other := thread(nil, nil, a+".Stmts[2]")
+	other.Stack.RawArray()[0].FileIndex = 1
+	if gate.threadAt(files, other, nil) {
+		t.Error("a frame of another file matched")
+	}
+	// at needs a label: a whole action has no statement to be at.
+	whole, err := idx.resolve("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := (labelTargets{whole}).requireLabels("threads.at"); err == nil || !strings.Contains(err.Error(), "labeled block") {
+		t.Errorf("requireLabels on a whole action: got %v, want a labeled-block error", err)
+	}
+	if err := (labelTargets{gate, whole}).requireLabels("threads.at"); err == nil {
+		t.Error("requireLabels should reject a list that has a whole action")
+	}
+	if err := (labelTargets{gate}).requireLabels("threads.at"); err != nil {
+		t.Errorf("requireLabels on a label: %v", err)
+	}
+}
+
+// A group from threads.inside or threads.at: bool, count() (an error for
+// MANY), cardinality(), no comparison, and no storing across a clone.
+func TestThreadGroup(t *testing.T) {
+	files := []*ast.File{labelsFile()}
+	s0, s1 := server(0), server(1)
+	query := func(threads []*Thread, fn string, path string) (*threadGroup, error) {
+		p := NewProcess("run", files, nil)
+		p.Threads = threads
+		th := &starlark.Thread{}
+		th.SetLocal(lib.ProcessKey, p)
+		v, err := starlark.Call(th, threadsModule.Members[fn], starlark.Tuple{starlark.String(path)}, nil)
+		if err != nil {
+			return nil, err
+		}
+		return v.(*threadGroup), nil
+	}
+	call := func(g *threadGroup, method string) (starlark.Value, error) {
+		m, _ := g.Attr(method)
+		return starlark.Call(&starlark.Thread{}, m, nil, nil)
+	}
+
+	empty, err := query([]*Thread{thread(s0, nil, passBefore)}, "inside", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Truth() {
+		t.Error("an empty group should be falsy")
+	}
+	if n, err := call(empty, "count"); err != nil || n != starlark.MakeInt(0) {
+		t.Errorf("empty count: got %v, %v", n, err)
+	}
+
+	two, err := query([]*Thread{thread(s0, nil, passTxnMid), thread(s1, nil, passTxnMid)}, "inside", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !two.Truth() {
+		t.Error("a non-empty group should be truthy")
+	}
+	if n, err := call(two, "count"); err != nil || n != starlark.MakeInt(2) {
+		t.Errorf("count: got %v, %v", n, err)
+	}
+	if c, err := call(two, "cardinality"); err != nil || c.String() != "MANY" {
+		t.Errorf("cardinality: got %v, %v", c, err)
+	}
+
+	// A capped entry standing for MANY copies: bool and cardinality are
+	// exact, count is unknown.
+	many, err := query([]*Thread{thread(s0, lib.NewCardinalityCounter(2), passTxnMid)}, "inside", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !many.Truth() {
+		t.Error("a MANY group should be truthy")
+	}
+	if _, err := call(many, "count"); err == nil || !strings.Contains(err.Error(), "cardinality()") {
+		t.Errorf("count of a MANY group: got %v, want an error pointing at cardinality()", err)
+	}
+	if c, _ := call(many, "cardinality"); c.String() != "MANY" {
+		t.Errorf("cardinality of a MANY group: got %v", c)
+	}
+
+	// at selects the thread before the label, not the one inside.
+	at, err := query([]*Thread{thread(s0, nil, passBefore), thread(s1, nil, passTxnMid)}, "at", "Server.Pass.txn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := call(at, "count"); n != starlark.MakeInt(1) {
+		t.Errorf("at count: got %v, want 1", n)
+	}
+	if _, err := query(nil, "at", "Server.Pass"); err == nil || !strings.Contains(err.Error(), "labeled block") {
+		t.Errorf("at on a whole action: got %v", err)
+	}
+
+	// Two groups can't be compared, even a group with itself.
+	if _, err := starlark.Equal(two, two); err == nil {
+		t.Error("comparing two groups should be an error")
+	}
+	// Nor stored: the clone at a yield rejects a group, also inside a list.
+	for _, v := range []starlark.Value{two, starlark.NewList([]starlark.Value{two})} {
+		_, err := deepCloneStarlarkValueWithPermutations(v, map[starlark.Value]starlark.Value{}, nil, 0)
+		if !errors.Is(err, errThreadGroupKept) {
+			t.Errorf("clone of %s: got %v, want errThreadGroupKept", v.Type(), err)
+		}
+	}
+}
+
+// A group held in a state variable, directly or nested in a container, or
+// in a thread's local scope, stops Process.Fork with errThreadGroupKept: the
+// same path the model checker takes at a yield or a oneof branch.
+func TestThreadGroupKeptStopsFork(t *testing.T) {
+	g := &threadGroup{query: "threads.inside(\"A\")", card: lib.NewCardinalityCounter(0)}
+	nested := starlark.NewDict(1)
+	if err := nested.SetKey(starlark.String("k"), starlark.NewList([]starlark.Value{g})); err != nil {
+		t.Fatal(err)
+	}
+	forkErr := func(setup func(p *Process)) (err error) {
+		p := NewProcess("run", []*ast.File{labelsFile()}, nil)
+		setup(p)
+		defer func() {
+			if r := recover(); r != nil {
+				if e, ok := r.(error); ok {
+					err = e
+				} else {
+					err = fmt.Errorf("%v", r)
+				}
+			}
+		}()
+		p.Fork()
+		return nil
+	}
+	cases := map[string]func(p *Process){
+		"state":  func(p *Process) { p.Heap.state = starlark.StringDict{"g": g} },
+		"nested": func(p *Process) { p.Heap.state = starlark.StringDict{"d": nested} },
+		"local": func(p *Process) {
+			p.Threads = []*Thread{thread(nil, nil, "Actions[0].Block.Stmts[0]")}
+			p.Threads[0].Process = p
+			p.Threads[0].Stack.RawArray()[0].scope = &Scope{vars: starlark.StringDict{"g": g}}
+		},
+	}
+	for name, setup := range cases {
+		err := forkErr(setup)
+		if err == nil || !strings.Contains(err.Error(), errThreadGroupKept.Error()) {
+			t.Errorf("%s: Fork with a kept group: got %v, want errThreadGroupKept", name, err)
 		}
 	}
 }

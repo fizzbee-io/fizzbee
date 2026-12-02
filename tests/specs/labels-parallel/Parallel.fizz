@@ -40,10 +40,10 @@ serial action Last:
                 last_steps += 1
 
 always assertion ThenInsideUntilLastBranch:
-    return threads.inside("Then.region") == (1 <= then_steps and then_steps <= 2)
+    return bool(threads.inside("Then.region")) == (1 <= then_steps and then_steps <= 2)
 
 always assertion LastInsideUntilLastBranch:
-    return threads.inside("Last.region") == (1 <= last_steps and last_steps <= 2)
+    return bool(threads.inside("Last.region")) == (1 <= last_steps and last_steps <= 2)
 
 # The thread is at `then_done = True`, outside the label, only once all
 # three branch steps have run.

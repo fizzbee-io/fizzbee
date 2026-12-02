@@ -34,8 +34,8 @@ action Init:
 
 always assertion Agrees:
     for s in servers:
-        if threads.count("Server.Pass.txn", s) > s.txn:
+        if threads.inside("Server.Pass.txn", s).count() > s.txn:
             return False
-        if threads.count("Server.Pass", s) > s.pass_:
+        if threads.inside("Server.Pass", s).count() > s.pass_:
             return False
     return True
