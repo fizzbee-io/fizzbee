@@ -78,7 +78,7 @@ def writeJsonToFile(input_filename, jsondata):
 # Define a function to extract YAML frontmatter
 def extract_yaml_frontmatter(text):
     # Regex pattern to capture the frontmatter
-    yaml_frontmatter_pattern = re.compile(r'^(\s*)---[^\n]*\n([\s\S]*?)---[^\n]*\n', re.MULTILINE)
+    yaml_frontmatter_pattern = re.compile(r'^(\s*)---[^\n]*\n([\s\S]*?)---[^\n]*(?:\n|\Z)', re.MULTILINE)
 
     match = yaml_frontmatter_pattern.search(text)
     if match:
