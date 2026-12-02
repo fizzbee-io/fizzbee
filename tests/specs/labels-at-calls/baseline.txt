@@ -1,13 +1,13 @@
 Model checking tests/specs/labels-at-calls/Calls.json
 configFileName: tests/specs/labels-at-calls/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:1  crash_on_yield:false}  deadlock_detection:false
-Nodes: 6528, queued: 0, elapsed: 1.298016677s
-Peak (new): queue=380 pendingActionStarts=8
-Time taken for model checking: 1.2985096s
-Skipping dotfile generation. Too many Nodes: 6528
-Valid Nodes: 6528 Unique states: 5632
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:1 crash_on_yield:false} deadlock_detection:false
+Nodes: 4992, queued: 0, elapsed: 596.441636ms
+Peak (new): queue=343 pendingActionStarts=8
+Time taken for model checking: 596.869383ms
+Skipping dotfile generation. Too many Nodes: 4992
+Valid Nodes: 4992 Unique states: 4224
 IsLive: true
-Time taken to check liveness: 26.179687ms
+Time taken to check liveness: 15.453094ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir tests/specs/labels-at-calls/out/run_2026-12-01_17-32-38
+Writen 1 node files and 1 link files to dir tests/specs/labels-at-calls/out/run_2026-12-02_02-50-40

@@ -2,18 +2,17 @@ Model checking tests/specs/labels-at/At.json
 configFileName: tests/specs/labels-at/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2 crash_on_yield:false} action_options:{key:"Adjacent" value:{max_concurrent_actions:1}} action_options:{key:"First" value:{max_concurrent_actions:1}} action_options:{key:"If" value:{max_concurrent_actions:1}} action_options:{key:"Loop" value:{max_concurrent_actions:1}} action_options:{key:"One" value:{max_concurrent_actions:1}} action_options:{key:"Par" value:{max_concurrent_actions:1}} action_options:{key:"Par2" value:{max_concurrent_actions:1}} action_options:{key:"Walker#.Walk" value:{max_concurrent_actions:1}} deadlock_detection:false
-Nodes: 20000, queued: 3846, elapsed: 5.182733132s
-Nodes: 40000, queued: 4799, elapsed: 10.221996814s
-Nodes: 60000, queued: 3756, elapsed: 15.969196537s
-Nodes: 78784, queued: 0, elapsed: 21.479862563s
-Peak (new): queue=4966 pendingActionStarts=9
-Time taken for model checking: 21.480296195s
-Skipping dotfile generation. Too many Nodes: 78784
-Writen communication diagram dotfile: tests/specs/labels-at/out/run_2026-11-28_23-43-04/communication.dot
+Nodes: 20000, queued: 3212, elapsed: 4.307577616s
+Nodes: 40000, queued: 521, elapsed: 9.035128254s
+Nodes: 40832, queued: 0, elapsed: 9.210631683s
+Peak (new): queue=3334 pendingActionStarts=9
+Time taken for model checking: 9.210971002s
+Skipping dotfile generation. Too many Nodes: 40832
+Writen communication diagram dotfile: tests/specs/labels-at/out/run_2026-12-02_02-50-29/communication.dot
 To generate svg, run: 
-dot -Tsvg tests/specs/labels-at/out/run_2026-11-28_23-43-04/communication.dot -o communication.svg && open communication.svg
-Valid Nodes: 78784 Unique states: 62720
+dot -Tsvg tests/specs/labels-at/out/run_2026-12-02_02-50-29/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 40832 Unique states: 31744
 IsLive: true
-Time taken to check liveness: 447.758633ms
+Time taken to check liveness: 230.652064ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir tests/specs/labels-at/out/run_2026-11-28_23-43-04
+Writen 1 node files and 1 link files to dir tests/specs/labels-at/out/run_2026-12-02_02-50-29
