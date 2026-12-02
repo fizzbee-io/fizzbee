@@ -5,7 +5,7 @@ options:
   max_concurrent_actions: 3
 ---
 # Example 19-01: Block labels and the threads module
-# A lock taken by up to three concurrent workers, with no in_cs or waiting
+# A lock taken by up to three concurrent threads, with no in_cs or waiting
 # variables: the properties ask where the threads are instead.
 # Demonstrates: block labels, import threads, threads.inside, threads.at,
 # .count(), .cardinality(), bool(group)
@@ -16,8 +16,8 @@ options:
 #
 # threads.inside(path) is the group of threads inside the block: entered,
 # not yet finished. threads.at(path) is the group of threads about to enter
-# it: their next step starts the block. A worker waiting for the lock is at
-# acquire: its next step is the require that is blocked. A worker that has
+# it: their next step starts the block. A thread waiting for the lock is at
+# acquire: its next step is the require that is blocked. A thread that has
 # just taken the lock is at cs until its next step enters it.
 #
 # A group is not a bool or an int. Ask it:
@@ -34,35 +34,47 @@ import threads
 action Init:
     locked = False
 
-serial action Worker:
+serial action UseResource:
     atomic:
-        pass  # non-critical work
+        pass  # remainder: work outside the critical section
     acquire:
         atomic:
             require not locked
             locked = True
+    # Two steps, so other threads can run while one is inside cs. A one-step
+    # block is never seen from inside: it is entered and finished at once.
     cs:
         atomic:
-            pass  # critical section
+            pass  # critical section, first step
         atomic:
-            locked = False  # release, the last step of cs
+            pass  # critical section, second step
+    release:
+        atomic:
+            locked = False
 
 # Safety without an in_cs counter.
 always assertion MutualExclusion:
-    return threads.inside("Worker.cs").count() <= 1
+    return threads.inside("UseResource.cs").count() <= 1
 
-# The lock variable and the thread positions agree. Taking the lock and
-# entering cs are separate steps, so the holder is either at cs or inside
-# it. After the release the worker has finished cs.
-always assertion LockMatchesHolder:
-    holder = bool(threads.at("Worker.cs")) or bool(threads.inside("Worker.cs"))
-    return locked == holder
+# A thread inside the critical section has taken the lock.
+always assertion InsideCsImpliesLocked:
+    return locked or not threads.inside("UseResource.cs")
 
-# Reached: two workers wait while one holds the lock.
-exists assertion TwoWaitOneHolds:
-    return threads.at("Worker.acquire").count() == 2 and locked
+# The converse too: locked is True exactly when some thread holds the lock.
+# The lock is held for longer than the critical section: a thread that has
+# just taken it is at cs, and a thread that has left cs is at release until
+# it runs it.
+always assertion LockedIffSomeThreadHoldsLock:
+    some_thread_holds_lock = (bool(threads.at("UseResource.cs")) or
+                              bool(threads.inside("UseResource.cs")) or
+                              bool(threads.at("UseResource.release")))
+    return locked == some_thread_holds_lock
+
+# Reached: two threads wait while one holds the lock.
+exists assertion TwoWaitingWhileLocked:
+    return threads.at("UseResource.acquire").count() == 2 and locked
 
 # cardinality() works with any number of threads; with capped threads
 # (max_concurrent_actions: -1) it is the only safe way to count.
 exists assertion ManyWaiting:
-    return threads.at("Worker.acquire").cardinality().is_many()
+    return threads.at("UseResource.acquire").cardinality().is_many()

@@ -911,7 +911,7 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Status**: ✅ PASSED
 
 ### 19-01-labels: Block Labels and the threads Module
-- **State space**: 33 nodes, 33 unique states
+- **State space**: 43 nodes, 43 unique states
 - **Purpose**: A lock checked by asking where threads are, with no in_cs or waiting variables
 - **Key concepts**: block labels, `threads.inside`, `threads.at`, `.count()`, `.cardinality()`, `bool(group)`
 - **Status**: ✅ PASSED
