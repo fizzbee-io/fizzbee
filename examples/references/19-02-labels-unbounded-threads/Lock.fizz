@@ -50,6 +50,7 @@ serial action UseResource:
 # passes while the lock works, but if two threads get into cs, their group
 # is MANY and count() stops the checker with an error instead of failing
 # this assertion with a trace.
+# Delete the require in acquire to see this assertion fail.
 always assertion MutualExclusion:
     return not threads.inside("UseResource.cs").cardinality().is_many()
 

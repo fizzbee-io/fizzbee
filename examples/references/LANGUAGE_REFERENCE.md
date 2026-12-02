@@ -2353,26 +2353,35 @@ exists assertion TwoWaitingWhileLocked:
 
 As in the textbook layout, the critical section includes neither the acquire nor the release. Threads blocked on the `require` are at `acquire`. A thread holds the lock while it is at `cs`, inside `cs`, or at `release`.
 
-**Paths.** `"Action.label"` for a top-level action or function, `"Role.Action.label"` for a role's, and `"Action"` or `"Role.Action"` for the whole body. A list of paths is a union: each thread is counted once. For a role path, pass a role instance to look at that instance only: `threads.inside("Server.Pass.txn", s)`.
+**Paths.** `"Action.label"` for a top-level action or function, `"Role.Action.label"` for a role's, and `"Action"` or `"Role.Action"` for the whole body. A list of paths is a union: each thread is counted once. For a role path, threads of every instance of the role count; pass a role instance to look at that instance only: `threads.inside("Server.Pass.txn", s)`. A path must name one place: a top-level action `Server` with a label `Pass` and role `Server`'s action `Pass` are both `"Server.Pass"`, and that clash is an error when the spec loads.
 
 | Call | Result |
 |:---|:---|
 | `threads.inside(path, role=None)` | The group of threads inside the region: entered and not yet finished |
 | `threads.at(path, role=None)` | The group of threads about to enter the labeled block: their next step starts it. Needs a label |
 | `bool(g)` | True if any thread is in the group |
-| `g.count()` | How many threads. An error when capped threads stand for MANY copies |
-| `g.cardinality()` | 0, 1 or MANY, exact even for capped threads |
+| `g.count()` | The exact number of threads. An error if any thread in the group is a capped group standing for MANY copies |
+| `g.cardinality()` | 0, 1 or MANY (two or more). Always right, even for capped threads, but MANY says nothing about how many |
 | `threads.current()` | A handle for the running thread (not in assertions) |
-| `threads.all()` | Handles for every thread |
+| `threads.all()` | Handles for every live thread: threads that have finished their action are left out |
 | `t.inside(path)`, `t.at(path)` | True or False for one thread |
 | `t.copies` | ONE, or for a capped group ONE or MANY |
 
 **Rules:**
 - `threads.at` is about where the thread is now, not where it will eventually be. A thread is at a label when its next step starts the block. That includes a thread blocked on the block's first `require`, so waiting threads are `threads.at(...)`. It is false right after a loop body (the loop may go round again) and at a parallel join with branches left.
-- A thread paused in a function called from inside the block is inside it.
+- A thread is inside a block while any frame on its call stack is in it, so a thread paused in a function called from inside the block is inside it. A thread whose call just returned is at a label when the labeled statement comes right after the call.
 - Compare a group's answers, never the group: `threads.inside(p) == True` is always False, because Starlark compares values of different types as unequal. Write `bool(threads.inside(p)) == x`. Comparing two groups is an error.
-- With `max_concurrent_actions: -1` for an action, there is no limit on how many of its threads run at once. Threads at the same point with the same locals are merged into a group standing for ONE or MANY copies, so the exact number is not tracked. Then use `.cardinality()`, not `.count()`: `not threads.inside("UseResource.cs").cardinality().is_many()` (see [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).
-- Groups and handles are for use within one statement. Keeping one in a variable across a yield or a `oneof` is an error; store the count instead.
+- With `max_concurrent_actions: -1` for an action, there is no limit on how many of its threads run at once. Threads at the same point with the same locals are merged into a group standing for ONE or MANY copies, so the exact number is not tracked above one. Then use `.cardinality()`, not `.count()`, and remember that MANY means two or more, not any particular number: `not threads.inside("UseResource.cs").cardinality().is_many()` (see [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).
+- Groups and handles are for use within one statement. Keeping one in a variable across a yield or a `oneof` is an error; store the count or the bool instead.
+
+To look at threads one by one in an assertion, use `threads.all()`. There is no current thread in an assertion, so `threads.current()` is an error there:
+
+```python
+always assertion AtMostOneInCs:
+    return len([t for t in threads.all() if t.inside("UseResource.cs")]) <= 1
+```
+
+`len` counts handles, not copies: with capped threads, use `t.copies` or a group's `.cardinality()`.
 
 ---
 
