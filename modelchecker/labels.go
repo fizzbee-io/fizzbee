@@ -19,25 +19,22 @@ package modelchecker
 // A frame is inside a labeled block when its pc is strictly within the
 // block's path: the block has been entered and its end has not been reached.
 // A thread paused just before the labeled statement has a pc equal to the
-// statement's path, not the block's, so it is outside. A thread paused
-// after the block's last statement can be parked at the block's end marker
-// (pc ending in .Block.$); that is outside too.
+// statement's path, not the block's, so it is outside. A thread that has run
+// the block's last statement has moved past the block: yields drain the
+// end-of-block markers, so a paused thread's pc is the statement it runs
+// next.
 //
 // A path without a label names the whole body of the action or function,
 // so inside("Server.Pass") means a Pass is in progress.
 //
 // A frame is at a labeled block when its next step enters it: its pc is the
-// labeled statement, or an end-of-block marker that drains straight to it
-// (the statement before the label was itself a block, which ended), or,
-// when the statement before the label is a call, the callee parked at the
-// end of its body (it returns next, and the caller goes on to the label). A
-// thread paused in a function called from the labeled block's first
-// statement is inside the block, not at it. This is
-// how waiting threads are counted: a thread blocked on the label's first
-// require is at it. It is false when the next step is not fixed yet: after a
-// loop body (the loop may run again), at a parallel join with branches
-// left, and before an action or function starts. at needs a label: a whole
-// action or function has no statement to be at.
+// labeled statement. A thread paused in a function called from the labeled
+// block's first statement is inside the block, not at it. This is how
+// waiting threads are counted: a thread blocked on the label's first require
+// is at it. It is false when the next step is not fixed yet: at a loop
+// statement (the loop may run again), at a parallel join with branches left,
+// and before an action or function starts. at needs a label: a whole action
+// or function has no statement to be at.
 
 import (
 	"fmt"
@@ -45,7 +42,6 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -65,7 +61,6 @@ type labelTarget struct {
 	label     string // "" when the path names the whole action or function
 	prefix    string // a frame matches when its pc has this prefix
 	exact     string // ... or equals this (the def itself, before its block)
-	block     string // the block whose end means the frame is no longer inside
 	stmt      string // the labeled statement (block minus .Block); "" without a label
 }
 
@@ -118,13 +113,13 @@ func buildLabelIndex(files []*ast.File) *labelIndex {
 			scope = role + "." + name
 		}
 		put(scope, &labelTarget{fileIndex: fi, role: role, scope: scope,
-			prefix: path + ".", exact: path, block: path + ".Block"})
+			prefix: path + ".", exact: path})
 		if block == nil {
 			return
 		}
 		collectBlockLabels(reflect.ValueOf(block), path+".Block", func(label, blockPath string) {
 			put(scope+"."+label, &labelTarget{fileIndex: fi, role: role, scope: scope, label: label,
-				prefix: blockPath + ".", block: blockPath, stmt: strings.TrimSuffix(blockPath, ".Block")})
+				prefix: blockPath + ".", stmt: strings.TrimSuffix(blockPath, ".Block")})
 		})
 	}
 	for fi, file := range files {
@@ -246,201 +241,18 @@ func (lt *labelTarget) frameMatches(files []*ast.File, f *CallFrame, role *lib.R
 		// still to run: inside every region that contains that block.
 		return f.joinBlock != "" && strings.HasPrefix(f.joinBlock+".", lt.prefix)
 	}
-	if !strings.HasPrefix(f.pc, lt.prefix) {
-		return false
-	}
-	return !pastEnd(files[f.FileIndex], f, lt.block)
-}
-
-// effectiveFlow is the flow a block runs with: its own, or for a block with
-// no flow word (FLOW_UNKNOWN), the flow of the nearest enclosing block that
-// has one, as Scope.SetFlow does at run time.
-func effectiveFlow(file *ast.File, path string, b *ast.Block) ast.Flow {
-	for b.GetFlow() == ast.Flow_FLOW_UNKNOWN {
-		i := strings.LastIndex(path, ".Block.")
-		if i < 0 {
-			return ast.Flow_FLOW_UNKNOWN
-		}
-		path = path[:i+len(".Block")]
-		parent, ok := GetProtoFieldByPath(file, path).(*ast.Block)
-		if !ok || parent == nil {
-			return ast.Flow_FLOW_UNKNOWN
-		}
-		b = parent
-	}
-	return b.GetFlow()
+	return strings.HasPrefix(f.pc, lt.prefix)
 }
 
 var stmtIndexSuffix = regexp.MustCompile(`^(.*)\.Stmts\[(\d+)\]$`)
 
-// pastEnd reports whether a frame paused at pc has already run the last
-// statement of the block at root. A thread can pause with its pc on an
-// end-of-block marker (`<block>.$`), for example right after an atomic
-// block that was the last statement of its parent. Such a pc is past the
-// end of root when draining the markers, which runs no spec code, would
-// leave root. A loop body's end is not past the end: the loop may run again.
-// A parallel block ends when all its statements have run, which the
-// block's scope records (skipstmts); if that scope can't be identified,
-// the block counts as not past the end.
-func pastEnd(file *ast.File, f *CallFrame, root string) bool {
-	pc := f.pc
-	for strings.HasSuffix(pc, ".$") {
-		block := strings.TrimSuffix(pc, ".$")
-		if block == root {
-			return true
-		}
-		if !strings.HasSuffix(block, ".Block") {
-			return false
-		}
-		container := strings.TrimSuffix(block, ".Block")
-		// The statement whose end this block's end implies.
-		var stmt string
-		switch {
-		case stmtIndexSuffix.MatchString(container):
-			stmt = container
-		case strings.HasSuffix(container, ".ForStmt"), strings.HasSuffix(container, ".WhileStmt"):
-			return false
-		default:
-			// IfStmt.Branches[i], AnyStmt and the like end their statement.
-			i := strings.LastIndex(container, ".Stmts[")
-			if i < 0 {
-				return false
-			}
-			j := strings.Index(container[i+1:], ".")
-			if j < 0 {
-				return false
-			}
-			stmt = container[:i+1+j]
-		}
-		m := stmtIndexSuffix.FindStringSubmatch(stmt)
-		if m == nil {
-			return false
-		}
-		parent, _ := GetProtoFieldByPath(file, m[1]).(*ast.Block)
-		if parent == nil {
-			return false
-		}
-		k, _ := strconv.Atoi(m[2])
-		switch effectiveFlow(file, m[1], parent) {
-		case ast.Flow_FLOW_PARALLEL:
-			s := scopeOfBlock(f, m[1])
-			if s == nil || len(s.skipstmts) < len(parent.GetStmts()) {
-				return false
-			}
-		case ast.Flow_FLOW_ONEOF:
-			// One statement runs, then the block ends.
-		default:
-			if k < len(parent.GetStmts())-1 {
-				return false
-			}
-		}
-		pc = m[1] + ".$"
-	}
-	return false
-}
-
-// scopeOfBlock returns the scope of the block at blockPath, an enclosing
-// block of a frame paused at an end-of-block marker. Each entered block
-// has one scope, so the scope chain lines up with the .Block segments of
-// the pc. Loops and any statements add scopes of their own; when the
-// counts differ, it returns nil rather than guess.
-func scopeOfBlock(f *CallFrame, blockPath string) *Scope {
-	depth := 0
-	for s := f.scope; s != nil; s = s.parent {
-		depth++
-	}
-	if depth != strings.Count(f.pc, ".Block.") {
-		return nil
-	}
-	s := f.scope
-	for up := depth - strings.Count(blockPath+".", ".Block."); up > 0 && s != nil; up-- {
-		s = s.parent
-	}
-	return s
-}
-
-// resumePc is the statement a frame paused at an end-of-block marker runs
-// next, found by draining the markers as the interpreter would. ok is false
-// when that is unknown: a loop body's end (the loop may go round again) or
-// a parallel block with statements left. done reports that the marker
-// drains to the end of the action or function body instead, so the frame
-// finishes and its caller (if any) goes on.
-func resumePc(file *ast.File, f *CallFrame) (next string, ok, done bool) {
-	if !strings.HasSuffix(f.pc, ".$") {
-		return "", false, false
-	}
-	stmt, ok, done := blockEndStmt(strings.TrimSuffix(f.pc, ".$"))
-	if !ok {
-		return "", false, done
-	}
-	return resumeAfter(file, f, stmt)
-}
-
-// blockEndStmt is the statement that ends when block ends: the block's own
-// statement, or for an if branch and the like, the statement holding it.
-// It is not ok for a loop body (the loop decides what runs next) and done
-// for the body of an action or function.
-func blockEndStmt(block string) (stmt string, ok, done bool) {
-	if !strings.HasSuffix(block, ".Block") {
-		return "", false, false
-	}
-	container := strings.TrimSuffix(block, ".Block")
-	i := strings.LastIndex(container, ".Stmts[")
-	switch {
-	case i < 0:
-		return "", false, true // Actions[0], Roles[0].Functions[1], ...
-	case stmtIndexSuffix.MatchString(container):
-		return container, true, false
-	case strings.HasSuffix(container, ".ForStmt"), strings.HasSuffix(container, ".WhileStmt"):
-		return "", false, false
-	}
-	// IfStmt.Branches[i], AnyStmt and the like end their statement.
-	j := strings.Index(container[i+1:], ".")
-	if j < 0 {
-		return "", false, false
-	}
-	return container[:i+1+j], true, false
-}
-
-// resumeAfter is the statement f runs once stmt (a ...Stmts[k] path) has
-// finished, with the same ok and done as resumePc.
-func resumeAfter(file *ast.File, f *CallFrame, stmt string) (next string, ok, done bool) {
-	for {
-		m := stmtIndexSuffix.FindStringSubmatch(stmt)
-		if m == nil {
-			return "", false, false
-		}
-		parent, _ := GetProtoFieldByPath(file, m[1]).(*ast.Block)
-		if parent == nil {
-			return "", false, false
-		}
-		k, _ := strconv.Atoi(m[2])
-		switch effectiveFlow(file, m[1], parent) {
-		case ast.Flow_FLOW_PARALLEL:
-			s := scopeOfBlock(f, m[1])
-			if s == nil || len(s.skipstmts) < len(parent.GetStmts()) {
-				return "", false, false
-			}
-		case ast.Flow_FLOW_ONEOF:
-			// One statement runs, then the block ends.
-		default:
-			if k < len(parent.GetStmts())-1 {
-				return fmt.Sprintf("%s.Stmts[%d]", m[1], k+1), true, false
-			}
-		}
-		if stmt, ok, done = blockEndStmt(m[1]); !ok {
-			return "", false, done
-		}
-	}
-}
-
 // nextStmt is the statement t runs next and the frame that runs it, when
-// that is fixed. The top frame decides, as it runs next: its pc when that
-// names a statement, else where its end-of-block marker drains to. When the
-// top frame is parked at the end of a function body, the function returns
-// and its caller goes on after the call, so the caller decides, and so on
-// down the stack. ok is false when the next step isn't fixed (see
-// resumePc) or t has no frames.
+// that is fixed: the top frame's pc, when it names a statement. A paused
+// thread is never parked on an end-of-block marker (yields drain them), so
+// its pc is the statement it runs next, or something whose next statement
+// isn't fixed yet: a loop statement (the loop may run again), a parallel
+// join with branches left (pc ""), or an action or function not yet
+// started. ok is false for those and when t has no frames.
 func nextStmt(files []*ast.File, t *Thread) (frame *CallFrame, stmt string, ok bool) {
 	frames := t.Stack.RawArray()
 	if len(frames) == 0 {
@@ -449,23 +261,6 @@ func nextStmt(files []*ast.File, t *Thread) (frame *CallFrame, stmt string, ok b
 	top := frames[len(frames)-1]
 	if stmtIndexSuffix.MatchString(top.pc) {
 		return top, top.pc, true
-	}
-	next, ok, done := resumePc(files[top.FileIndex], top)
-	if ok {
-		return top, next, true
-	}
-	for i := len(frames) - 1; i > 0 && done; i-- {
-		// frames[i] returns. The caller paused on the call, which must be a
-		// whole statement: a call inside an if condition or a loop header
-		// leads where its result says, which isn't fixed yet.
-		caller := frames[i-1]
-		if !stmtIndexSuffix.MatchString(caller.pc) {
-			return nil, "", false
-		}
-		next, ok, done = resumeAfter(files[caller.FileIndex], caller, caller.pc)
-		if ok {
-			return caller, next, true
-		}
 	}
 	return nil, "", false
 }
@@ -503,28 +298,33 @@ func (lt *labelTarget) threadMatches(files []*ast.File, t *Thread, role *lib.Rol
 }
 
 // liveThreads are the spec's threads: assertion bodies run on a thread of
-// their own in a cloned process, and that thread is left out. So is a
-// thread that has run its action's last statement and is parked at the
-// action's end marker: it is finished, and is removed when drained.
+// their own in a cloned process, and that thread is left out.
 func liveThreads(p *Process) []*Thread {
 	out := make([]*Thread, 0, len(p.Threads))
 	for _, t := range p.Threads {
 		if t == nil || t.Stack == nil || t.Stack.Len() == 0 {
 			continue
 		}
-		bottom := t.Stack.RawArray()[0]
-		if strings.HasPrefix(bottom.pc, "Invariants[") {
+		if strings.HasPrefix(t.Stack.RawArray()[0].pc, "Invariants[") {
 			continue
-		}
-		if t.Stack.Len() == 1 {
-			if i := strings.Index(bottom.pc, ".Block"); i >= 0 &&
-				pastEnd(p.Files[bottom.FileIndex], bottom, bottom.pc[:i+len(".Block")]) {
-				continue
-			}
 		}
 		out = append(out, t)
 	}
 	return out
+}
+
+// checkNoParkedThreads fails when a thread is parked on an end-of-block
+// marker. Yields drain the markers, so a query never sees one; the answers
+// above assume that (a parked frame's pc is inside blocks it has finished).
+func checkNoParkedThreads(p *Process) error {
+	for _, t := range liveThreads(p) {
+		for _, f := range t.Stack.RawArray() {
+			if strings.HasSuffix(f.pc, ".$") {
+				return fmt.Errorf("threads: internal error: a thread is paused at an end-of-block marker (%s)", f.pc)
+			}
+		}
+	}
+	return nil
 }
 
 // The threads module. Its functions read the running process from the
@@ -669,6 +469,9 @@ func threadsQuery(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, 
 		if err := lt.requireLabels(b.Name()); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkNoParkedThreads(p); err != nil {
+		return nil, err
 	}
 	n, many, card := lt.tally(p, role, at)
 	query := b.Name() + "(...)"
