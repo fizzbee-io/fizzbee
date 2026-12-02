@@ -2,14 +2,14 @@ Model checking examples/references/19-02-labels-unbounded-threads/Lock.json
 configFileName: examples/references/19-02-labels-unbounded-threads/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}  action_options:{key:"UseResource"  value:{max_concurrent_actions:-1}}  deadlock_detection:false
-Nodes: 101, queued: 0, elapsed: 6.308696ms
-Peak (new): queue=7 pendingActionStarts=4
-Time taken for model checking: 6.422499ms
-Writen graph dotfile: examples/references/19-02-labels-unbounded-threads/out/run_2026-12-02_03-36-45/graph.dot
+Nodes: 25, queued: 0, elapsed: 2.001438ms
+Peak (new): queue=6 pendingActionStarts=3
+Time taken for model checking: 2.109535ms
+Writen graph dotfile: examples/references/19-02-labels-unbounded-threads/out/run_2026-12-02_03-55-36/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/19-02-labels-unbounded-threads/out/run_2026-12-02_03-36-45/graph.dot -o graph.svg && open graph.svg
-Valid Nodes: 83 Unique states: 58
+dot -Tsvg examples/references/19-02-labels-unbounded-threads/out/run_2026-12-02_03-55-36/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 19 Unique states: 18
 IsLive: true
-Time taken to check liveness: 5.432164ms
+Time taken to check liveness: 445.848µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/19-02-labels-unbounded-threads/out/run_2026-12-02_03-36-45
+Writen 1 node files and 1 link files to dir examples/references/19-02-labels-unbounded-threads/out/run_2026-12-02_03-55-36

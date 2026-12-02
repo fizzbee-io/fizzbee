@@ -911,13 +911,13 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Status**: ✅ PASSED
 
 ### 19-01-labels: Block Labels and the threads Module
-- **State space**: 43 nodes, 43 unique states
+- **State space**: 19 nodes, 19 unique states
 - **Purpose**: A lock checked by asking where threads are, with no in_cs or waiting variables
 - **Key concepts**: block labels, `threads.inside`, `threads.at`, `.count()`, `.cardinality()`, `bool(group)`
 - **Status**: ✅ PASSED
 
 ### 19-02-labels-unbounded-threads: Labels with Any Number of Threads
-- **State space**: 101 nodes, 58 unique states
+- **State space**: 25 nodes, 18 unique states
 - **Purpose**: The 19-01 lock with no limit on concurrent threads, checked with `.cardinality()` because the exact count is not tracked
 - **Key concepts**: `max_concurrent_actions: -1`, `.cardinality()`, `is_zero()`/`is_one()`/`is_many()`, why `.count()` errors on MANY
 - **Status**: ✅ PASSED

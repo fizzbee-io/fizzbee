@@ -2334,17 +2334,15 @@ import threads
 
 serial action UseResource:
     acquire:
-        atomic:
-            require not locked
-            locked = True
+        require not locked  # a guard, not a yield point: the next line runs in the same step
+        locked = True
     cs:
         atomic:
             pass  # critical section, first step
         atomic:
             pass  # critical section, second step
     release:
-        atomic:
-            locked = False
+        locked = False
 
 always assertion MutualExclusion:
     return threads.inside("UseResource.cs").count() <= 1

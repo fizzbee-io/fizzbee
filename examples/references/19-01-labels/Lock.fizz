@@ -35,12 +35,13 @@ action Init:
     locked = False
 
 serial action UseResource:
+    # pass alone is not a yield point, so each placeholder step is wrapped in
+    # atomic: to make it one.
     atomic:
         pass  # remainder: work outside the critical section
     acquire:
-        atomic:
-            require not locked
-            locked = True
+        require not locked  # a guard, not a yield point: the next line runs in the same step
+        locked = True
     # Two steps, so other threads can run while one is inside cs. A one-step
     # block is never seen from inside: it is entered and finished at once.
     cs:
@@ -49,8 +50,7 @@ serial action UseResource:
         atomic:
             pass  # critical section, second step
     release:
-        atomic:
-            locked = False
+        locked = False
 
 # Safety without an in_cs counter.
 always assertion MutualExclusion:

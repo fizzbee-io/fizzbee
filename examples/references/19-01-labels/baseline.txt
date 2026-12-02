@@ -2,14 +2,14 @@ Model checking examples/references/19-01-labels/Lock.json
 configFileName: examples/references/19-01-labels/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:3  crash_on_yield:false}  deadlock_detection:false
-Nodes: 43, queued: 0, elapsed: 4.355653ms
-Peak (new): queue=7 pendingActionStarts=3
-Time taken for model checking: 4.50245ms
-Writen graph dotfile: examples/references/19-01-labels/out/run_2026-12-02_03-15-44/graph.dot
+Nodes: 19, queued: 0, elapsed: 2.063363ms
+Peak (new): queue=6 pendingActionStarts=3
+Time taken for model checking: 2.172617ms
+Writen graph dotfile: examples/references/19-01-labels/out/run_2026-12-02_03-55-36/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/19-01-labels/out/run_2026-12-02_03-15-44/graph.dot -o graph.svg && open graph.svg
-Valid Nodes: 43 Unique states: 43
+dot -Tsvg examples/references/19-01-labels/out/run_2026-12-02_03-55-36/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 19 Unique states: 19
 IsLive: true
-Time taken to check liveness: 1.346147ms
+Time taken to check liveness: 330.668µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/19-01-labels/out/run_2026-12-02_03-15-44
+Writen 1 node files and 1 link files to dir examples/references/19-01-labels/out/run_2026-12-02_03-55-36
