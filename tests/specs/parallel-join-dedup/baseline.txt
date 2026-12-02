@@ -2,14 +2,14 @@ Model checking tests/specs/parallel-join-dedup/Join.json
 configFileName: tests/specs/parallel-join-dedup/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:1 max_concurrent_actions:2} deadlock_detection:false
-Nodes: 17, queued: 0, elapsed: 995.495µs
-Peak (new): queue=8 pendingActionStarts=1
-Time taken for model checking: 1.01348ms
-Writen graph dotfile: tests/specs/parallel-join-dedup/out/run_2026-11-27_23-33-40/graph.dot
+Nodes: 14, queued: 0, elapsed: 567.861µs
+Peak (new): queue=7 pendingActionStarts=1
+Time taken for model checking: 655.833µs
+Writen graph dotfile: tests/specs/parallel-join-dedup/out/run_2026-12-01_18-26-27/graph.dot
 To generate svg, run: 
-dot -Tsvg tests/specs/parallel-join-dedup/out/run_2026-11-27_23-33-40/graph.dot -o graph.svg && open graph.svg
-Valid Nodes: 17 Unique states: 11
+dot -Tsvg tests/specs/parallel-join-dedup/out/run_2026-12-01_18-26-27/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 14 Unique states: 8
 IsLive: true
-Time taken to check liveness: 389.762µs
+Time taken to check liveness: 243.473µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir tests/specs/parallel-join-dedup/out/run_2026-11-27_23-33-40
+Writen 1 node files and 1 link files to dir tests/specs/parallel-join-dedup/out/run_2026-12-01_18-26-27

@@ -1,0 +1,15 @@
+Model checking tests/specs/return-assign-step/Return.json
+configFileName: tests/specs/return-assign-step/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:1 max_concurrent_actions:2 crash_on_yield:false} deadlock_detection:false
+Nodes: 8, queued: 0, elapsed: 914.41µs
+Peak (new): queue=3 pendingActionStarts=3
+Time taken for model checking: 1.069846ms
+Writen graph dotfile: tests/specs/return-assign-step/out/run_2026-12-02_03-59-26/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/return-assign-step/out/run_2026-12-02_03-59-26/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 8 Unique states: 8
+IsLive: true
+Time taken to check liveness: 206.969µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/return-assign-step/out/run_2026-12-02_03-59-26

@@ -433,39 +433,25 @@ func (t *Thread) Execute() ([]*Process, bool) {
 	}
 	initialThreads := t.Process.GetThreadsCount()
 	defer t.Process.propagateEnabled()
-	var predFrame *CallFrame
-	var predStmt string
-	predOk := false
-	if checkNextStmt {
-		predFrame, predStmt, predOk = nextStmt(t.Process.Files, t)
-	}
 	for t.Stack.Len() > 0 {
-		for t.currentFrame().pc == "" || strings.HasSuffix(t.currentFrame().pc, ".Block.$") {
+		for t.atEndOfBlock() {
 			forks, yield = t.executeEndOfBlock()
-			if predOk && !hasNonEndOfBlockStmts && len(forks) > 0 {
-				// Forking here is a parallel join with branches left, so
-				// the next statement was not the one predicted.
-				panic(fmt.Sprintf("next-statement check: predicted %q, but the thread forks at a parallel join", predStmt))
-			}
 			if yield {
+				// A oneof fork made at the end of a block starts parked at
+				// the marker, so its first Execute only finishes blocks.
+				// It continues the step that forked it: keep it enabled
+				// if that step was. Yields drain markers, so a step the
+				// processor starts never begins at one.
 				if !hasNonEndOfBlockStmts && t.Process.GetThreadsCount() < initialThreads && t.Process.Parent != nil && t.Process.Parent.Enabled {
 					t.Process.Fairness = t.Fairness
 					t.Process.Action = t.actionName()
 					t.Process.Enable()
 				}
-				return forks, yield
+				return t.drainEndOfBlocks(forks), yield
 			}
 			if len(forks) > 0 {
 				return forks, yield
 			}
-		}
-		if predOk && !hasNonEndOfBlockStmts {
-			// FIZZ_CHECK_NEXT_STMT: the statement threads.at predicted this
-			// thread runs next must be the one it runs.
-			if f := t.currentFrame(); f != predFrame || f.pc != predStmt {
-				panic(fmt.Sprintf("next-statement check: predicted %q, but the thread runs %q (frame changed: %v)", predStmt, f.pc, f != predFrame))
-			}
-			nextStmtChecks.Add(1)
 		}
 		hasNonEndOfBlockStmts = true
 		frame := t.currentFrame()
@@ -510,15 +496,7 @@ func (t *Thread) Execute() ([]*Process, bool) {
 				t.Process.removeCurrentThread()
 				return forks, true
 			}
-			for t.Stack.Len() > 0 && (t.currentFrame().pc == "" || strings.HasSuffix(t.currentFrame().pc, ".Block.$")) {
-				moreForks, _ := t.executeEndOfBlock()
-				if len(moreForks) > 0 {
-					forks = append(forks, moreForks...)
-					break
-				}
-			}
-
-			return forks, true
+			return t.drainEndOfBlocks(forks), true
 		}
 	}
 	return forks, yield
@@ -537,6 +515,37 @@ func (t *Thread) forkContinuation() *Process {
 	fork := t.Process.Fork()
 	fork.Enabled = t.Process.Enabled
 	return fork
+}
+
+// atEndOfBlock reports whether the thread is parked on an end-of-block
+// marker (".Block.$") or at a parallel join (pc ""), rather than at a
+// statement it will run next.
+func (t *Thread) atEndOfBlock() bool {
+	pc := t.currentFrame().pc
+	return pc == "" || strings.HasSuffix(pc, ".Block.$")
+}
+
+// drainEndOfBlocks runs the end-of-block markers and finished frames left
+// after a yield, so a paused thread's pc names the statement it runs next,
+// and a thread that finished its last statement is removed in the same step.
+// Without this, the next step of the thread would only drain the markers and
+// add a state and transition that change nothing. The yields the markers
+// would report are part of the yield that ended this step. Draining stops at
+// a fork (a function return or block end that lands in a parallel scope),
+// and the forks are returned.
+func (t *Thread) drainEndOfBlocks(forks []*Process) []*Process {
+	if len(forks) > 0 {
+		// The step ended at a parallel join; the forks run the remaining
+		// statements and this thread is parked with pc "".
+		return forks
+	}
+	for t.Stack.Len() > 0 && t.atEndOfBlock() {
+		moreForks, _ := t.executeEndOfBlock()
+		if len(moreForks) > 0 {
+			return moreForks
+		}
+	}
+	return forks
 }
 
 func (t *Thread) executeAction() {

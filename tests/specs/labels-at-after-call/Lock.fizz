@@ -1,0 +1,40 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_actions: 1
+---
+# acquire ends with a call to take, whose last step is an atomic block.
+# The step that runs that block also returns from take and leaves acquire,
+# so the thread is at cs and no longer inside acquire. Before yields drained
+# end-of-block markers, the thread paused at the end of take: at cs and
+# inside acquire at once.
+
+import threads
+
+action Init:
+    locked = False
+
+serial func take():
+    atomic:
+        require not locked
+    atomic:
+        locked = True
+
+serial action Worker:
+    acquire:
+        take()
+    cs:
+        atomic:
+            locked = False
+
+# A thread is never inside a block and at the block after it.
+always assertion NotInsideAcquireAndAtCs:
+    return not (bool(threads.inside("Worker.acquire")) and bool(threads.at("Worker.cs")))
+
+# The lock is held only by a thread past acquire, waiting at cs.
+always assertion LockedMeansAtCs:
+    return not locked or (bool(threads.at("Worker.cs")) and not bool(threads.inside("Worker.acquire")))
+
+exists assertion ReachesCs:
+    return locked

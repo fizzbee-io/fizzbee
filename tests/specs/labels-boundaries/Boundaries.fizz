@@ -97,13 +97,14 @@ always assertion Expected:
     if walk_step == "D" and walk_current_inside != False:
         return False
 
-    # (caller label, callee label, callee func, caller action). At callee2
-    # the callee has run its last step but has not returned yet, so the
-    # caller is still inside call_site, at the call.
+    # (caller label, callee label, callee func, caller action). The step
+    # that runs callee2, the callee's last step, also returns, and the call
+    # was call_site's last statement, so the caller has left call_site and
+    # is at the step after it.
     call = {"idle": (False, False, False, False),
             "caller1": (True, False, False, True),
             "callee1": (True, True, True, True),
-            "callee2": (True, False, False, True),
+            "callee2": (False, False, False, True),
             "after": (False, False, False, False)}
     got = (bool(threads.inside("Call.call_site")), bool(threads.inside("Callee.callee_body")),
            bool(threads.inside("Callee")), bool(threads.inside("Call")))

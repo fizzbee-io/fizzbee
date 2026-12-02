@@ -67,9 +67,9 @@ func TestLabelPathsResolveLikePcs(t *testing.T) {
 			continue
 		}
 		n++
-		b, ok := GetProtoFieldByPath(files[lt.fileIndex], lt.block).(*ast.Block)
+		b, ok := GetProtoFieldByPath(files[lt.fileIndex], lt.stmt+".Block").(*ast.Block)
 		if !ok || b == nil || !slices.Contains(b.GetLabels(), lt.label) {
-			t.Errorf("%s: path %s does not resolve to a block labeled %q", key, lt.block, lt.label)
+			t.Errorf("%s: path %s does not resolve to a block labeled %q", key, lt.stmt+".Block", lt.label)
 		}
 	}
 	if n == 0 {
@@ -361,39 +361,6 @@ func atFile() *ast.File {
 	}}}}}
 }
 
-func TestResumePc(t *testing.T) {
-	file := atFile()
-	const a = "Actions[0].Block"
-	cases := []struct {
-		pc       string
-		want     string
-		wantOk   bool
-		wantDone bool
-	}{
-		{a + ".Stmts[1].Block.$", a + ".Stmts[2]", true, false},   // end of pre, next sibling
-		{a + ".Stmts[1].Block.Stmts[1]", "", false, false},        // not at an end marker
-		{a + ".Stmts[3].Block.$", a + ".Stmts[4]", true, false},   // a oneof ends after one branch
-		{a + ".Stmts[4].ForStmt.Block.$", "", false, false},       // the loop may run again
-		{a + ".Stmts[5].Block.Stmts[0].Block.$", "", false, true}, // walks up to the action's end
-		{a + ".$", "", false, true},                               // the action's end
-		{"", "", false, false},                                    // a parallel join
-	}
-	for _, c := range cases {
-		got, ok, done := resumePc(file, &CallFrame{pc: c.pc})
-		if got != c.want || ok != c.wantOk || done != c.wantDone {
-			t.Errorf("resumePc(%q) = %q, %v, %v; want %q, %v, %v", c.pc, got, ok, done, c.want, c.wantOk, c.wantDone)
-		}
-	}
-	// resumeAfter: a finished plain statement goes to its sibling, and the
-	// last one walks up to the action's end.
-	if got, ok, _ := resumeAfter(file, &CallFrame{}, a+".Stmts[0]"); !ok || got != a+".Stmts[1]" {
-		t.Errorf("resumeAfter(Stmts[0]) = %q, %v", got, ok)
-	}
-	if _, ok, done := resumeAfter(file, &CallFrame{}, a+".Stmts[5]"); ok || !done {
-		t.Errorf("resumeAfter(last) = ok %v done %v, want done", ok, done)
-	}
-}
-
 func TestThreadAt(t *testing.T) {
 	files := []*ast.File{atFile()}
 	idx := buildLabelIndex(files)
@@ -407,7 +374,6 @@ func TestThreadAt(t *testing.T) {
 		want bool
 	}{
 		{a + ".Stmts[2]", true},                 // the next statement is the label
-		{a + ".Stmts[1].Block.$", true},         // parked at the end of pre
 		{a + ".Stmts[1].Block.Stmts[1]", false}, // inside pre, one step to go
 		{a + ".Stmts[2].Block.Stmts[0]", false}, // inside gate
 		{a + ".Stmts[3]", false},                // past gate
