@@ -1,0 +1,15 @@
+Model checking tests/specs/labels-parallel-join/Join.json
+configFileName: tests/specs/labels-parallel-join/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:1 max_concurrent_actions:2 crash_on_yield:false} deadlock_detection:false
+Nodes: 14, queued: 0, elapsed: 2.17294ms
+Peak (new): queue=2 pendingActionStarts=1
+Time taken for model checking: 2.419879ms
+Writen graph dotfile: tests/specs/labels-parallel-join/out/run_2026-12-02_03-59-02/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/labels-parallel-join/out/run_2026-12-02_03-59-02/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 14 Unique states: 9
+IsLive: true
+Time taken to check liveness: 293.974µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/labels-parallel-join/out/run_2026-12-02_03-59-02

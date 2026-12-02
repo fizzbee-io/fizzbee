@@ -1,0 +1,59 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_actions: 1
+---
+# A call that ends one branch of a parallel block. Run's left branch calls
+# Work, whose last step is an atomic block; the right branch has two steps.
+# Once a branch finishes and the other hasn't started, the thread waits at
+# the parallel join (its pc is "" and it remembers the parallel block), so
+# it is still inside region and Run, but no longer inside left or Work.
+# Labeled blocks inherit the enclosing flow, so right nests a serial block
+# to keep b = 1 before b = 2.
+
+import threads
+
+action Init:
+    a = 0
+    b = 0
+    c = 0
+
+serial func Work():
+    atomic:
+        a = 1
+    atomic:
+        a = 2
+
+serial action Run:
+    region:
+        parallel:
+            left:
+                Work()
+            right:
+                serial:
+                    atomic:
+                        b = 1
+                    atomic:
+                        b = 2
+    after:
+        atomic:
+            c = 1
+
+always assertion Boundaries:
+    started = a > 0 or b > 0
+    joined = a == 2 and b == 2
+    return (bool(threads.inside("Run.region")) == (started and not joined) and
+            bool(threads.inside("Run.left")) == (a == 1) and
+            bool(threads.inside("Work")) == (a == 1) and
+            bool(threads.inside("Run.right")) == (b == 1) and
+            bool(threads.at("Run.after")) == (joined and c == 0) and
+            bool(threads.inside("Run")) == (started and c == 0))
+
+# Every order of the two branches is explored, and the join is reached.
+exists assertion LeftDoneRightPending:
+    return a == 2 and b == 0
+exists assertion RightDoneLeftPending:
+    return b == 2 and a == 0
+exists assertion Joined:
+    return a == 2 and b == 2 and c == 0
