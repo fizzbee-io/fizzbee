@@ -2373,6 +2373,7 @@ As in the textbook layout, the critical section includes neither the acquire nor
 - `threads.at` is about where the thread is now, not where it will eventually be. A thread is at a label when its next step starts the block. That includes a thread blocked on the block's first `require`, so waiting threads are `threads.at(...)`. It is false right after a loop body (the loop may go round again) and at a parallel join with branches left.
 - A thread paused in a function called from inside the block is inside it.
 - Compare a group's answers, never the group: `threads.inside(p) == True` is always False, because Starlark compares values of different types as unequal. Write `bool(threads.inside(p)) == x`. Comparing two groups is an error.
+- With `max_concurrent_actions: -1` for an action, there is no limit on how many of its threads run at once. Threads at the same point with the same locals are merged into a group standing for ONE or MANY copies, so the exact number is not tracked. Then use `.cardinality()`, not `.count()`: `not threads.inside("UseResource.cs").cardinality().is_many()` (see [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).
 - Groups and handles are for use within one statement. Keeping one in a variable across a yield or a `oneof` is an error; store the count instead.
 
 ---
