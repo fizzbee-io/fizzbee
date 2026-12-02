@@ -1,0 +1,64 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 1
+---
+# The same four steps, written inline in a labeled block, and extracted into
+# function calls (ending in atomic blocks, and plain). In every form a
+# thread is inside region after A, B and C, and outside once D, the
+# region's last step, has run: extracting steps into functions doesn't move
+# the boundary.
+
+import threads
+
+action Init:
+    x = "idle"
+    y = "idle"
+    z = "idle"
+
+serial action Inline:
+    region:
+        x = "A"
+        x = "B"
+        x = "C"
+        x = "D"
+    x = "E"
+
+serial func AB():
+    atomic:
+        y = "A"
+    atomic:
+        y = "B"
+
+serial func CD():
+    atomic:
+        y = "C"
+    atomic:
+        y = "D"
+
+serial action Calls:
+    region:
+        AB()
+        CD()
+    y = "E"
+
+serial func ABp():
+    z = "A"
+    z = "B"
+
+serial func CDp():
+    z = "C"
+    z = "D"
+
+serial action CallsPlain:
+    region:
+        ABp()
+        CDp()
+    z = "E"
+
+always assertion Rule:
+    want = {"idle": False, "A": True, "B": True, "C": True, "D": False, "E": False}
+    return (bool(threads.inside("Inline.region")) == want[x] and
+            bool(threads.inside("Calls.region")) == want[y] and
+            bool(threads.inside("CallsPlain.region")) == want[z])
