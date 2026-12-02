@@ -2374,14 +2374,14 @@ As in the textbook layout, the critical section includes neither the acquire nor
 - With `max_concurrent_actions: -1` for an action, there is no limit on how many of its threads run at once. Threads at the same point with the same locals are merged into a group standing for ONE or MANY copies, so the exact number is not tracked above one. Then use `.cardinality()`, not `.count()`, and remember that MANY means two or more, not any particular number: `not threads.inside("UseResource.cs").cardinality().is_many()` (see [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).
 - Groups and handles are for use within one statement. Keeping one in a variable across a yield or a `oneof` is an error; store the count or the bool instead.
 
-To look at threads one by one in an assertion, use `threads.all()`. There is no current thread in an assertion, so `threads.current()` is an error there:
+For how many threads are in a region, use a group: `.count()`, or `.cardinality()` with capped threads. `threads.all()` is for a property of each thread. There is no current thread in an assertion, so `threads.current()` is an error there:
 
 ```python
-always assertion AtMostOneInCs:
-    return len([t for t in threads.all() if t.inside("UseResource.cs")]) <= 1
+always assertion EveryThreadInCsHasTheLock:
+    return all([locked or not t.inside("UseResource.cs") for t in threads.all()])
 ```
 
-`len` counts handles, not copies: with capped threads, use `t.copies` or a group's `.cardinality()`.
+Don't count threads with `len([t for t in threads.all() if ...])`. It counts handles, and with capped threads one handle can stand for MANY copies, so the count can be too low. Adding up `t.copies` doesn't work either.
 
 ---
 
