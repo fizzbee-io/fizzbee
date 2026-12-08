@@ -43,6 +43,11 @@ type Role struct {
 	RoleMethods map[string]*starlark.Builtin
 	InitValues  *Struct
 
+	// Deleted is what self.__deleted__ reads. Only the private copy of a
+	// deleted instance's snapshot, made to evaluate a role assertion after
+	// the deletion, sets it. A role in the state never has it set.
+	Deleted bool
+
 	// Ref field is removed. Use GetRef() to retrieve the integer ID from the ID field.
 }
 
@@ -66,6 +71,9 @@ func AddSelfParamBuiltin(role *Role, val *starlark.Function) func(thread *starla
 func (r *Role) SetField(name string, val starlark.Value) error {
 	// If name is found in Params or BuiltinAttrNames, then fail
 	// Otherwise call Fields.SetField
+	if name == "__deleted__" {
+		return fmt.Errorf("cannot set reserved field __deleted__ on role %s", r.Name)
+	}
 	if _, err := r.Params.Attr(name); err == nil {
 		return fmt.Errorf("cannot set immutable field %s on role %s", name, r.Name)
 	} else if _, ok := err.(starlark.NoSuchAttrError); !ok {
@@ -79,6 +87,9 @@ func (r *Role) SetField(name string, val starlark.Value) error {
 func (r *Role) Attr(name string) (starlark.Value, error) {
 	if name == "__id__" {
 		return r.GetId(), nil
+	}
+	if name == "__deleted__" {
+		return starlark.Bool(r.Deleted), nil
 	}
 	if v, err := r.Fields.Attr(name); err == nil {
 		return v, nil
