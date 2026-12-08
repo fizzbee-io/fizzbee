@@ -239,6 +239,11 @@ type Process struct {
 	// assertionBindings holds, for each assertion instance a `for` header
 	// expanded to, the values its clause names are bound to.
 	assertionBindings map[string]starlark.StringDict
+
+	// stateSides maps a transition assertion's before and after structs to
+	// the process each one describes, for threads.of. It is set only on the
+	// clone a transition assertion runs on.
+	stateSides map[starlark.Value]*Process
 }
 
 func NewProcess(name string, files []*ast.File, parent *Process) *Process {

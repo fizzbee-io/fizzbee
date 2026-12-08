@@ -58,7 +58,7 @@ always assertion MutualExclusion:
 
 # A thread inside the critical section has taken the lock.
 always assertion InsideCsImpliesLocked:
-    return locked or not threads.inside("UseResource.cs")
+    return locked or (not threads.inside("UseResource.cs"))
 
 # The converse too: locked is True exactly when some thread holds the lock.
 # The lock is held for longer than the critical section: a thread that has
@@ -72,7 +72,7 @@ always assertion LockedIffSomeThreadHoldsLock:
 
 # Reached: two threads wait while one holds the lock.
 exists assertion TwoWaitingWhileLocked:
-    return threads.at("UseResource.acquire").count() == 2 and locked
+    return (threads.at("UseResource.acquire").count() == 2) and locked
 
 # cardinality() works with any number of threads; with capped threads
 # (max_concurrent_actions: -1) it is the only safe way to count.

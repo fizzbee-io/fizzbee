@@ -287,8 +287,11 @@ func CheckTransitionAssertion(process, before *Process, invariant *ast.Invariant
 	}
 	cloned := process.CloneForAssert(nil, 0)
 	cloned.enablePredicateCalls()
-	cloned.Heap.state[afterParam] = starlarkstruct.FromStringDict(starlark.String(afterParam), cloned.Heap.state)
-	cloned.Heap.state[beforeParam] = starlarkstruct.FromStringDict(starlark.String(beforeParam), before.Heap.state)
+	afterStruct := starlarkstruct.FromStringDict(starlark.String(afterParam), cloned.Heap.state)
+	beforeStruct := starlarkstruct.FromStringDict(starlark.String(beforeParam), before.Heap.state)
+	cloned.Heap.state[afterParam] = afterStruct
+	cloned.Heap.state[beforeParam] = beforeStruct
+	cloned.stateSides = map[starlark.Value]*Process{afterStruct: cloned, beforeStruct: before}
 
 	return execAssertionFunction(cloned, index, invariant)
 }
