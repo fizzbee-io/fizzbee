@@ -223,7 +223,10 @@ func (p *Process) HashCode() string {
 	}
 
 	if !excludeReturnsFromState {
+		// A role an action returned is part of the state (visitStateRoots).
+		e.CollectRoles(referenced)
 		e.WriteStringDict(p.Returns)
+		e.CollectRoles(nil)
 	}
 
 	// Include each role's state to distinguish processes with different

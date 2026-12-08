@@ -16,11 +16,15 @@ import (
 // (writeReachableRoles).
 
 // visitStateRoots walks what the state holds apart from its role list: the
-// state variables, every thread's frames and the pending channel messages.
-// These are the roots a clone copies from (CloneWithRefs).
+// state variables, every thread's frames, the pending channel messages and,
+// while they are part of the state, the values actions returned. These are
+// the roots a clone copies from (CloneWithRefs).
 func (p *Process) visitStateRoots(visitor StateVisitor) {
 	visited := make(map[starlark.Value]bool)
 	visitStringDict(p.Heap.state, visitor, visited)
+	if !excludeReturnsFromState {
+		visitStringDict(p.Returns, visitor, visited)
+	}
 	visitFrame := func(frame *CallFrame) {
 		if frame == nil {
 			return

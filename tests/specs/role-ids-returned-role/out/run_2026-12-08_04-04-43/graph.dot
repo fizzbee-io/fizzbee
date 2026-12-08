@@ -1,0 +1,24 @@
+digraph G {
+  "0x3363ea5a8000" [label="yield
+Actions: 0, Forks: 0
+State: {\"count\":0}
+", color="black" penwidth="2" ];
+  "0x3363ea5a8000" -> "0x3363ea5a81e0" [label="Make", color="black" penwidth="1" ];
+  "0x3363ea5a81e0" [label="Make
+Actions: 1, Forks: 1
+State: {\"count\":1}\nW#0: fields(v = 0)
+Threads: 0/1
+", color="black" penwidth="1" ];
+  "0x3363ea5a81e0" -> "0x3363ea5a88c0" [label="Any:w.v=1
+ returns: {\"Make\":\"role W#0\"}", color="black" penwidth="1" ];
+  "0x3363ea5a88c0" [label="yield
+Actions: 1, Forks: 2
+State: {\"count\":1}Returns: {\"Make\":\"role W#0\"}\nW#0: fields(v = 1)
+", color="black" penwidth="2" ];
+  "0x3363ea5a81e0" -> "0x3363ea5a8960" [label="Any:w.v=2
+ returns: {\"Make\":\"role W#0\"}", color="black" penwidth="1" ];
+  "0x3363ea5a8960" [label="yield
+Actions: 1, Forks: 2
+State: {\"count\":1}Returns: {\"Make\":\"role W#0\"}\nW#0: fields(v = 2)
+", color="black" penwidth="2" ];
+}

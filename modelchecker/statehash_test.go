@@ -108,6 +108,23 @@ func TestProcessHashCoversEveryPart(t *testing.T) {
 		p.Roles[1].Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt(9)})
 	}), "a held role's values are not part of the state")
 
+	// A role an action returned is part of the state, fields included,
+	// even when nothing else refers to it.
+	returned := func(n int64) func(p *Process) {
+		return func(p *Process) {
+			r := testRole("Node", 2)
+			r.Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt64(n)})
+			p.Roles = append(p.Roles, r)
+			p.Returns = starlark.StringDict{"Make": r}
+		}
+	}
+	assert.NotEqual(t, build(returned(1)), build(returned(2)), "returned role's field")
+	pruned := func(p *Process) {
+		returned(1)(p)
+		p.pruneDeadRoles()
+	}
+	assert.Equal(t, build(returned(1)), build(pruned), "a returned role is not pruned")
+
 	// A role the state reaches only through another role's fields counts;
 	// so does a change to it.
 	throughField := func(n int64) func(p *Process) {

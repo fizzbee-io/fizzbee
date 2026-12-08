@@ -446,15 +446,6 @@ func (p *Process) CloneForAssert(permutations map[*lib.SymmetricValue][]*lib.Sym
 }
 
 func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, refs map[starlark.Value]starlark.Value) *Process {
-	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
-	// hashing) sees the same action-return data as the original. A fresh
-	// empty map here would silently strip per-action returns from the
-	// dedup key and collapse states that differ only in what an action
-	// returned.
-	returnsCopy := make(starlark.StringDict, len(p.Returns))
-	for k, v := range p.Returns {
-		returnsCopy[k] = v
-	}
 	p2 := &Process{
 		Name:      p.Name,
 		Heap:      p.Heap.Clone(refs, permutations, alt),
@@ -467,7 +458,6 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 
 		Children:    []*Process{},
 		Files:       p.Files,
-		Returns:     returnsCopy,
 		SymbolTable: p.SymbolTable,
 		Modules:     p.Modules,
 		Labels:      make([]string, 0),
@@ -490,7 +480,6 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
-	p2.Roles = rolesForFork(refs, p.Roles)
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -499,6 +488,16 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 			p2.ChannelMessages[i][j] = msg.Clone(refs, permutations, alt)
 		}
 	}
+	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
+	// hashing) sees the same action-return data as the original. A fresh
+	// empty map here would silently strip per-action returns from the
+	// dedup key and collapse states that differ only in what an action
+	// returned. A returned role is part of the state, so it is cloned with
+	// the rest, after the state variables and threads so that a role they
+	// share keeps its clone.
+	p2.Returns = CopyDict(p.Returns, make(starlark.StringDict, len(p.Returns)), refs, nil, 0)
+	// The role list last: every root above has cloned the roles it refers to.
+	p2.Roles = rolesForFork(refs, p.Roles)
 	return p2
 }
 
