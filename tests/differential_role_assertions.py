@@ -2,7 +2,9 @@
 """Differential test for per-instance role assertions (ghost encoding).
 
 The generator writes small bounded specs with a TaskRunner role that is
-created, finished and deleted in different ways, and one temporal assertion
+created, finished and deleted in different ways (in Init, by a Start
+action, by Kill or FinishAndRemove, within one atomic action, or held only
+by a local across a yield), and one temporal assertion
 about a runner. Each spec is written twice:
 
   role:   the assertion declared inside the role, over self. This needs a
@@ -91,9 +93,10 @@ class Shape:
     kill: str            # "none", "once" or "any": Kill pops the oldest runner
     finish_remove: bool  # FinishAndRemove: status = "done", then pop
     temp: bool           # Temp creates and drops a runner in one atomic action
+    hold: bool = False   # Hold keeps a runner only in a local across a yield
 
     def generations(self):
-        return self.init_runners + self.starts
+        return self.init_runners + self.starts + (1 if self.hold else 0)
 
 
 @dataclass(frozen=True)
@@ -123,6 +126,9 @@ def frontmatter(shape):
         opts.append("        max_actions: 1")
     if shape.temp:
         opts.append('    "Temp":')
+        opts.append("        max_actions: 1")
+    if shape.hold:
+        opts.append('    "Hold":')
         opts.append("        max_actions: 1")
     return "---\n" + "\n".join(opts) + "\n---\n"
 
@@ -156,7 +162,7 @@ def actions_block(shape, ghost):
 
     init = ["action Init:", "    runners = []"]
     if ghost:
-        init += ["    next_gen = 0", "    snap = {}"]
+        init += ["    next_gen = 0", "    snap = {}", "    held = {}"]
     for _ in range(shape.init_runners):
         init.append(f"    runners.append({new_runner()})")
         if ghost:
@@ -192,6 +198,27 @@ def actions_block(shape, ghost):
         # would fail on its frozen status.
         temp += ["    t = None"]
         out.append("\n".join(temp))
+    if shape.hold:
+        # A plain action: the runner is reachable only through the local h
+        # at the state between the two steps, so it is born there, and it
+        # dies when h is dropped. The ghost keeps it in held while the
+        # local holds it, so the assertion can read it.
+        if ghost:
+            out.append("\n".join([
+                "action Hold:",
+                "    atomic:",
+                "        h = TaskRunner(gen=next_gen)",
+                "        next_gen += 1",
+                "        held[h.gen] = h",
+                "    atomic:",
+                "        snap[h.gen] = record(status=h.status)",
+                "        held.pop(h.gen)",
+                "        h = None"]))
+        else:
+            out.append("\n".join([
+                "action Hold:",
+                "    h = TaskRunner()",
+                "    h = None"]))
     return "\n\n".join(out) + "\n"
 
 
@@ -202,6 +229,8 @@ def ghost_assertion(shape, assertion):
             for r in runners:
                 if r.gen == g:
                     return record(born=True, dead=False, status=r.status)
+            if g in held:
+                return record(born=True, dead=False, status=held[g].status)
             if g in snap:
                 return record(born=True, dead=True, status=snap[g].status)
             return record(born=False, dead=False, status="")
@@ -220,12 +249,10 @@ def spec(shape, assertion, ghost):
 
 
 def shapes():
-    for finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp in itertools.product(
+    for finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp, hold in itertools.product(
             ["fair", "strong", "unfair"], [1, 2], [0, 1], [1, 2], [True, False],
-            ["none", "once", "any"], [False, True], [False, True]):
-        if init_runners + starts == 0:
-            continue
-        yield Shape(finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp)
+            ["none", "once", "any"], [False, True], [False, True], [False, True]):
+        yield Shape(finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp, hold)
 
 
 def assertions():
@@ -277,6 +304,9 @@ EXAMPLES = [
     (Shape("fair", 1, 0, 1, False, "none", False, True), "PASS", "PASS"),
     # Finish unfair: a runner can stay running forever.
     (Shape("unfair", 1, 0, 1, True, "none", False, False), "FAIL", "FAIL"),
+    # Hold's runner, held only by a local across a yield, is observed while
+    # running and dropped before Finish must run.
+    (Shape("fair", 1, 0, 1, True, "none", True, False, hold=True), "FAIL", "PASS"),
 ]
 
 
