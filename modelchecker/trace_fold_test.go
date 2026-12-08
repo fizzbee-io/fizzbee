@@ -55,6 +55,7 @@ func TestFoldChoiceStepsShapes(t *testing.T) {
 		{"oneof blocks and parallel for fold too", []string{"A", "Stmt:1", "For:2", "Any:x=1"}, []string{"A [Stmt:1; For:2; x=1]"}},
 		{"brackets in a value", []string{"A", "Any:x=[1, 2]", "Any:y=[3]"}, []string{"A [x=[1, 2]; y=[3]]"}},
 		{"crash is a step", []string{"A", "crash", "Any:x=1"}, []string{"A", "crash [x=1]"}},
+		{"a checkpoint stays a step", []string{"A", "Any:x=1", "checkpoint", "Any:y=2"}, []string{"A [x=1]", "checkpoint [y=2]"}},
 	} {
 		var path []*Link
 		for i, n := range tc.path {

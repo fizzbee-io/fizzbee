@@ -45,6 +45,11 @@ func FoldChoiceStepsLines(path []*Link) []*Link {
 	})
 }
 
+// isChoiceLink reports whether a link is a choice to fold into its step.
+// A "checkpoint" link is a fork inside a step too, but it is not folded:
+// the spec writer puts a checkpoint where they want the trace to show the
+// state, so it stays a step of its own, and the choices after it fold
+// into it.
 func isChoiceLink(name string) bool {
 	return strings.HasPrefix(name, "Any:") || strings.HasPrefix(name, "Stmt:") || strings.HasPrefix(name, "For:")
 }
