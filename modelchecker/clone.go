@@ -352,6 +352,9 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 		if _, ok := value.(*threadGroup); ok {
 			return nil, errThreadGroupKept
 		}
+		if _, ok := value.(*threadsView); ok {
+			return nil, errThreadsViewKept
+		}
 		return nil, fmt.Errorf("unsupported type: %T, %s", value, value.Type())
 	}
 }

@@ -10,6 +10,7 @@ import (
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
 )
 
 func cappedThread(pcs ...string) *Thread {
@@ -529,6 +530,79 @@ func TestThreadGroupKeptStopsFork(t *testing.T) {
 		err := forkErr(setup)
 		if err == nil || !strings.Contains(err.Error(), errThreadGroupKept.Error()) {
 			t.Errorf("%s: Fork with a kept group: got %v, want errThreadGroupKept", name, err)
+		}
+	}
+}
+
+// threads.of(side): each side reads its own process; it is an error outside
+// a transition assertion or with any value but the before/after argument;
+// and a view can't be stored across a clone.
+func TestThreadsOf(t *testing.T) {
+	files := []*ast.File{labelsFile()}
+	s0 := server(0)
+	before := NewProcess("before", files, nil)
+	before.Threads = []*Thread{thread(s0, nil, passBefore)}
+	after := NewProcess("after", files, nil)
+	after.Threads = []*Thread{thread(s0, nil, passTxnMid)}
+	// The real arguments are structs, as CheckTransitionAssertion builds them.
+	// beforeArg and afterArg have the same fields, so they are equal as
+	// Starlark values: threads.of must tell them apart by identity.
+	fields := starlark.StringDict{"x": starlark.MakeInt(1)}
+	beforeArg := starlarkstruct.FromStringDict(starlark.String("state"), fields)
+	afterArg := starlarkstruct.FromStringDict(starlark.String("state"), fields)
+	lookalike := starlarkstruct.FromStringDict(starlark.String("state"), fields)
+	if eq, err := starlark.Equal(beforeArg, lookalike); err != nil || !eq {
+		t.Fatalf("test setup: want equal structs, got %v, %v", eq, err)
+	}
+	after.stateSides = map[starlark.Value]*Process{beforeArg: before, afterArg: after}
+	th := &starlark.Thread{}
+	th.SetLocal(lib.ProcessKey, after)
+	of := func(side starlark.Value) (starlark.Value, error) {
+		return starlark.Call(th, threadsModule.Members["of"], starlark.Tuple{side}, nil)
+	}
+	ask := func(view starlark.Value, fn string) bool {
+		m, err := view.(*threadsView).Attr(fn)
+		if err != nil || m == nil {
+			t.Fatalf("view.%s: %v", fn, err)
+		}
+		g, err := starlark.Call(th, m, starlark.Tuple{starlark.String("Server.Pass.txn")}, nil)
+		if err != nil {
+			t.Fatalf("view.%s: %v", fn, err)
+		}
+		return bool(g.Truth())
+	}
+
+	bv, err := of(beforeArg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	av, err := of(afterArg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ask(bv, "inside") || !ask(bv, "at") {
+		t.Error("before: want at txn, not inside")
+	}
+	if !ask(av, "inside") || ask(av, "at") {
+		t.Error("after: want inside txn, not at")
+	}
+
+	if _, err := of(starlark.MakeInt(1)); err == nil || !strings.Contains(err.Error(), "before or after argument") {
+		t.Errorf("of(1): got %v", err)
+	}
+	// A struct equal to an argument but not the argument itself is rejected.
+	if _, err := of(lookalike); err == nil || !strings.Contains(err.Error(), "before or after argument") {
+		t.Errorf("of(an equal but distinct struct): got %v", err)
+	}
+	after.stateSides = nil
+	if _, err := of(beforeArg); err == nil || !strings.Contains(err.Error(), "only in a transition assertion") {
+		t.Errorf("of outside a transition assertion: got %v", err)
+	}
+
+	for _, v := range []starlark.Value{bv, starlark.NewList([]starlark.Value{bv})} {
+		_, err := deepCloneStarlarkValueWithPermutations(v, map[starlark.Value]starlark.Value{}, nil, 0)
+		if !errors.Is(err, errThreadsViewKept) {
+			t.Errorf("clone of %s: got %v, want errThreadsViewKept", v.Type(), err)
 		}
 	}
 }

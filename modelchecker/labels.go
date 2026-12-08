@@ -319,6 +319,14 @@ func checkNoParkedThreads(p *Process) error {
 //	threads.at(path, role=None)      the group of threads about to enter the labeled block
 //	threads.current()                a handle for the thread running this code
 //	threads.all()                    handles for every thread
+//	threads.of(state)                the same queries (inside, at, all) on one
+//	                                 side of a transition assertion
+//
+// In a transition assertion the bare queries read the after state, as bare
+// state variables do. threads.of(before) reads the before state: it takes the
+// assertion's before or after argument, whatever it is named, and returns a
+// view with inside, at and all. It is an error anywhere else, where there is
+// only one state.
 //
 // A group answers three questions: bool(g) (is it non-empty), g.count()
 // (how many threads, an int), and g.cardinality() (the same as a 0/1/MANY
@@ -334,6 +342,7 @@ var threadsModule = &starlarkstruct.Module{
 		"at":      starlark.NewBuiltin("threads.at", threadsQuery),
 		"current": starlark.NewBuiltin("threads.current", threadsCurrent),
 		"all":     starlark.NewBuiltin("threads.all", threadsAll),
+		"of":      starlark.NewBuiltin("threads.of", threadsOf),
 	},
 }
 
@@ -445,11 +454,15 @@ func threadsQuery(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, 
 	if err != nil {
 		return nil, err
 	}
+	return queryOn(p, b, args, kwargs, b.Name() == "threads.at")
+}
+
+// queryOn runs an inside or at query on the process p.
+func queryOn(p *Process, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple, at bool) (starlark.Value, error) {
 	lt, role, err := unpackPathRole(p, b, args, kwargs)
 	if err != nil {
 		return nil, err
 	}
-	at := b.Name() == "threads.at"
 	if at {
 		if err := lt.requireLabels(b.Name()); err != nil {
 			return nil, err
@@ -580,12 +593,81 @@ func threadsAll(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kw
 	if err != nil {
 		return nil, err
 	}
+	return allOn(p), nil
+}
+
+// allOn returns handles for every live thread of p.
+func allOn(p *Process) starlark.Value {
 	threads := liveThreads(p)
 	out := make([]starlark.Value, len(threads))
 	for i, th := range threads {
 		out[i] = &threadHandle{p: p, t: th}
 	}
-	return starlark.NewList(out), nil
+	return starlark.NewList(out)
+}
+
+func threadsOf(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var state starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &state); err != nil {
+		return nil, err
+	}
+	p, err := processOf(t, b.Name())
+	if err != nil {
+		return nil, err
+	}
+	if p.stateSides == nil {
+		return nil, fmt.Errorf("threads.of: only in a transition assertion, which has a before and an after state; elsewhere use threads.inside, threads.at and threads.all")
+	}
+	side, ok := p.stateSides[state]
+	if !ok {
+		return nil, fmt.Errorf("threads.of: pass the transition assertion's before or after argument, got %s", state.Type())
+	}
+	name := "threads.of(...)"
+	if s, ok := state.(*starlarkstruct.Struct); ok {
+		name = fmt.Sprintf("threads.of(%s)", s.Constructor())
+	}
+	return &threadsView{p: side, name: name}, nil
+}
+
+// threadsView is threads.of(state): the inside, at and all queries bound to
+// one side of a transition assertion. Like groups and handles it is valid
+// only within the code that made it; the clone at a yield or a oneof branch
+// rejects it (errThreadsViewKept).
+type threadsView struct {
+	p    *Process
+	name string // threads.of(before), for messages
+}
+
+var _ starlark.HasAttrs = (*threadsView)(nil)
+
+var errThreadsViewKept = fmt.Errorf("threads: a threads.of(...) view is still held in a variable " +
+	"at a yield or a oneof branch, where the state is copied; views can't be stored")
+
+func (v *threadsView) String() string       { return "<" + v.name + ">" }
+func (v *threadsView) Type() string         { return "threads_view" }
+func (v *threadsView) Freeze()              {}
+func (v *threadsView) Truth() starlark.Bool { return true }
+func (v *threadsView) Hash() (uint32, error) {
+	return 0, fmt.Errorf("unhashable: threads views can't be stored")
+}
+func (v *threadsView) AttrNames() []string { return []string{"all", "at", "inside"} }
+
+func (v *threadsView) Attr(name string) (starlark.Value, error) {
+	switch name {
+	case "inside", "at":
+		at := name == "at"
+		return starlark.NewBuiltin(v.name+"."+name, func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			return queryOn(v.p, b, args, kwargs, at)
+		}), nil
+	case "all":
+		return starlark.NewBuiltin(v.name+".all", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+				return nil, err
+			}
+			return allOn(v.p), nil
+		}), nil
+	}
+	return nil, nil
 }
 
 // threadHandle is a thread seen from spec code. It is valid only while the
