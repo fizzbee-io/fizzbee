@@ -121,6 +121,9 @@ func (o *aliasOracle) eq(a, b starlark.Value) bool {
 	case *Segment, *Channel, *ModelValue, *SymmetricValue:
 		return reflect.DeepEqual(a, b)
 	default:
+		if a.Type() == "range" {
+			return a.String() == b.String()
+		}
 		same, err := starlark.Equal(a, b)
 		return err == nil && same
 	}
@@ -569,6 +572,21 @@ func TestSnapshotKeyLeavesAreExact(t *testing.T) {
 			FromStringDict(starlark.String("A"), starlark.StringDict{"f": starlark.MakeInt(1)}),
 			FromStringDict(starlark.String("B"), starlark.StringDict{"f": starlark.MakeInt(1)})},
 	}
+	ranges := func(src string) (starlark.Value, starlark.Value) {
+		v, err := starlark.Eval(&starlark.Thread{}, "range.star", src, starlark.Universe)
+		require.NoError(t, err)
+		tup := v.(starlark.Tuple)
+		return tup[0], tup[1]
+	}
+	r1, r2 := ranges("(range(0, 4, 2), range(0, 3, 2))")
+	require.NotEqual(t, r1.String(), r2.String())
+	if same, _ := starlark.Equal(r1, r2); !same {
+		t.Fatal("the two ranges should be equal sequences")
+	}
+	pairs = append(pairs, struct {
+		name string
+		a, b starlark.Value
+	}{"equal ranges with different parameters", r1, r2})
 	for _, p := range pairs {
 		a := testRole("Worker", 0, starlark.StringDict{"v": p.a})
 		b := testRole("Worker", 0, starlark.StringDict{"v": p.b})

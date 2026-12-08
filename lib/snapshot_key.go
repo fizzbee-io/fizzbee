@@ -235,10 +235,22 @@ func (w *snapshotWalker) leaf(v starlark.Value) {
 		w.buf = append(w.buf, boolByte(x.IsHead), boolByte(x.IsTail), boolByte(x.IsPoint), boolByte(x.Resolved))
 		w.buf = binary.AppendVarint(w.buf, x.ResolvedID)
 	default:
-		// Anything else (functions, ranges, domains, ...): its type and
-		// state encoding, the best available.
+		if v.Type() == "range" {
+			// By its parameters, not its elements: range(0, 4, 2) and
+			// range(0, 3, 2) are equal sequences but repr() tells them apart.
+			if start, stop, step, err := rangeBounds(v); err == nil {
+				w.tag('a')
+				w.buf = binary.AppendVarint(w.buf, start)
+				w.buf = binary.AppendVarint(w.buf, stop)
+				w.buf = binary.AppendVarint(w.buf, step)
+				return
+			}
+		}
+		// Anything else (functions, domains, ...): its type, its text and
+		// its state encoding.
 		w.tag(snapLeaf)
 		w.str(v.Type())
+		w.str(v.String())
 		w.bytesOf(plainEncoding(v))
 	}
 }
