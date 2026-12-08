@@ -84,7 +84,7 @@ func (o *aliasOracle) eq(a, b starlark.Value) bool {
 			return ok
 		}
 		xn, yn := x.AttrNames(), y.AttrNames()
-		if !reflect.DeepEqual(xn, yn) {
+		if x.Constructor().String() != y.Constructor().String() || !reflect.DeepEqual(xn, yn) {
 			return false
 		}
 		for _, n := range xn {
@@ -118,6 +118,8 @@ func (o *aliasOracle) eq(a, b starlark.Value) bool {
 			}
 		}
 		return true
+	case *Segment, *Channel, *ModelValue, *SymmetricValue:
+		return reflect.DeepEqual(a, b)
 	default:
 		same, err := starlark.Equal(a, b)
 		return err == nil && same
@@ -252,6 +254,14 @@ func (g *snapGen) value(depth int) starlark.Value {
 	case 0:
 		return starlark.MakeInt(g.r.Intn(2))
 	case 1:
+		switch g.r.Intn(4) {
+		case 0:
+			return starlark.Bytes("x")
+		case 1:
+			return NewModelValue("x", 0)
+		case 2:
+			return NewSymmetricValue("x", 0)
+		}
 		return starlark.String([]string{"x", "y"}[g.r.Intn(2)])
 	case 2:
 		if len(g.pool) > 0 {
@@ -524,4 +534,87 @@ func TestRoleDeletedField(t *testing.T) {
 	v, err = r.Attr("__deleted__")
 	require.NoError(t, err)
 	assert.Equal(t, starlark.True, v)
+}
+
+func testRole(name string, id int64, fields starlark.StringDict) *Role {
+	return &Role{
+		ID:     NewModelValue(name, id),
+		Name:   name,
+		Params: FromStringDict(starlark.None, starlark.StringDict{}),
+		Fields: FromStringDict(starlark.None, fields),
+	}
+}
+
+// TestSnapshotKeyLeavesAreExact: values the state encoding merges on
+// purpose must get different keys here, since an assertion can tell them
+// apart.
+func TestSnapshotKeyLeavesAreExact(t *testing.T) {
+	domain := &SymmetryDomain{Name: "ts", Kind: SymmetryKindOrdinal}
+	unresolved := &Segment{Domain: domain, Left: 1, Right: 9}
+	resolved := &Segment{Domain: domain, Left: 1, Right: 9, Resolved: true, ResolvedID: 5}
+	resolvedOther := &Segment{Domain: domain, Left: 1, Right: 9, Resolved: true, ResolvedID: 6}
+	point := &Segment{Domain: domain, Left: 1, Right: 9, IsPoint: true}
+	pairs := []struct {
+		name string
+		a, b starlark.Value
+	}{
+		{"string and bytes", starlark.String("x"), starlark.Bytes("x")},
+		{"model and symmetric value", NewModelValue("x", 0), NewSymmetricValue("x", 0)},
+		{"symmetric kinds", NewSymmetricValue("x", 0), NewSymmetricValueWithKind("x", 0, SymmetryKindOrdinal)},
+		{"int and float", starlark.MakeInt(1), starlark.Float(1)},
+		{"unresolved and resolved segment", unresolved, resolved},
+		{"resolved segments", resolved, resolvedOther},
+		{"point segment", unresolved, point},
+		{"record constructors",
+			FromStringDict(starlark.String("A"), starlark.StringDict{"f": starlark.MakeInt(1)}),
+			FromStringDict(starlark.String("B"), starlark.StringDict{"f": starlark.MakeInt(1)})},
+	}
+	for _, p := range pairs {
+		a := testRole("Worker", 0, starlark.StringDict{"v": p.a})
+		b := testRole("Worker", 0, starlark.StringDict{"v": p.b})
+		assert.NotEqual(t, SnapshotKey(a), SnapshotKey(b), p.name)
+		assert.False(t, equalWithAliasing(a, b), p.name)
+	}
+}
+
+// TestSnapshotKeyAliasingAcrossTypes: sharing through a RoleStub, a generic
+// map's key and value, and a bag element counts like any other sharing.
+func TestSnapshotKeyAliasingAcrossTypes(t *testing.T) {
+	// A role reached directly and through a RoleStub is one role.
+	peer := testRole("Peer", 0, starlark.StringDict{"n": starlark.MakeInt(1)})
+	ch := &Channel{Id: 1, Name: "ch"}
+	viaStub := testRole("Worker", 0, starlark.StringDict{"p": peer, "s": &RoleStub{Role: peer, Channel: ch}})
+	other := testRole("Peer", 1, starlark.StringDict{"n": starlark.MakeInt(1)})
+	stubToOther := testRole("Worker", 0, starlark.StringDict{"p": peer, "s": &RoleStub{Role: other, Channel: ch}})
+	assert.NotEqual(t, SnapshotKey(viaStub), SnapshotKey(stubToOther))
+	// Roles are identified by name and id, as everywhere in the checker: a
+	// state never holds two role objects with the same name and id, so a
+	// second object with Peer#0's slot is read as Peer#0 again.
+	sameSlot := testRole("Peer", 0, starlark.StringDict{"n": starlark.MakeInt(2)})
+	stubToSameSlot := testRole("Worker", 0, starlark.StringDict{"p": peer, "s": &RoleStub{Role: sameSlot, Channel: ch}})
+	assert.Equal(t, SnapshotKey(viaStub), SnapshotKey(stubToSameSlot))
+
+	// A list shared by a generic map's value and a bag, or two equal lists.
+	mk := func(shared bool) *Role {
+		l1 := starlark.NewList([]starlark.Value{starlark.MakeInt(1)})
+		l2 := l1
+		if !shared {
+			l2 = starlark.NewList([]starlark.Value{starlark.MakeInt(1)})
+		}
+		gm := NewGenericMap()
+		require.NoError(t, gm.SetKey(starlark.String("k"), l1))
+		bag := NewBag([]starlark.Value{l2})
+		return testRole("Worker", 0, starlark.StringDict{"m": gm, "b": bag})
+	}
+	assert.Equal(t, SnapshotKey(mk(true)), SnapshotKey(mk(true)))
+	assert.Equal(t, SnapshotKey(mk(false)), SnapshotKey(mk(false)))
+	assert.NotEqual(t, SnapshotKey(mk(true)), SnapshotKey(mk(false)))
+
+	// A cycle through a role and a list ends, and differs from the same
+	// list holding a role of another id.
+	w := testRole("Worker", 0, nil)
+	require.NoError(t, w.Fields.SetField("l", starlark.NewList([]starlark.Value{w})))
+	w2 := testRole("Worker", 0, nil)
+	require.NoError(t, w2.Fields.SetField("l", starlark.NewList([]starlark.Value{testRole("Worker", 1, nil)})))
+	assert.NotEqual(t, SnapshotKey(w), SnapshotKey(w2))
 }

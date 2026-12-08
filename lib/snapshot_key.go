@@ -3,6 +3,7 @@ package lib
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"sort"
 
 	"go.starlark.net/starlark"
@@ -19,6 +20,9 @@ import (
 // read in the same evaluation (self.a["x"] = 2, then self.b["x"]). A role
 // assertion runs on a private copy that keeps the aliasing, so two
 // snapshots that differ only in aliasing can give different answers.
+//
+// Values without identity are written exactly, with their type (see
+// leaf), not with the state encoding, which merges some on purpose.
 //
 // The key is a walk that numbers each mutable value on its first visit and
 // writes a back-reference to that number on a revisit, which also ends
@@ -123,6 +127,7 @@ func (w *snapshotWalker) value(v starlark.Value) {
 			return
 		}
 		w.tag(snapRecord)
+		w.str(x.constructor.String())
 		w.uvarint(len(x.entries))
 		for _, en := range x.entries { // sorted by name
 			w.str(en.name)
@@ -132,6 +137,7 @@ func (w *snapshotWalker) value(v starlark.Value) {
 		// Immutable, but its fields can hold mutable values.
 		names := x.AttrNames() // sorted
 		w.tag(snapStruct)
+		w.str(x.Constructor().String())
 		w.uvarint(len(names))
 		for _, name := range names {
 			val, err := x.Attr(name)
@@ -172,10 +178,67 @@ func (w *snapshotWalker) value(v starlark.Value) {
 		w.tag(snapBag)
 		w.elements(collect(x))
 	default:
-		// Values without identity of their own (numbers, strings, model,
-		// symmetric and cardinality values, channels, segments, functions):
-		// their plain encoding.
+		w.leaf(v)
+	}
+}
+
+// leaf writes a value with no identity of its own, exactly: unlike the
+// state encoding, which merges some values on purpose (a string and the
+// bytes of the same text, a model and a symmetric value of the same name,
+// segments that differ only in their memoized value), every distinction
+// an assertion can observe is kept. A false difference costs tracker
+// nodes; a false equality would merge snapshots an assertion tells apart.
+func (w *snapshotWalker) leaf(v starlark.Value) {
+	switch x := v.(type) {
+	case starlark.NoneType:
+		w.tag('n')
+	case starlark.Bool:
+		w.tag('b')
+		w.buf = append(w.buf, boolByte(bool(x)))
+	case starlark.Int:
+		w.tag('i')
+		w.str(x.String())
+	case starlark.Float:
+		w.tag('f')
+		w.buf = binary.BigEndian.AppendUint64(w.buf, math.Float64bits(float64(x)))
+	case starlark.String:
+		w.tag('s')
+		w.str(string(x))
+	case starlark.Bytes:
+		w.tag('y')
+		w.str(string(x))
+	case *SymmetricValue:
+		w.tag('v')
+		w.str(x.GetPrefix())
+		w.buf = binary.AppendVarint(w.buf, x.GetId())
+		w.str(string(x.Kind))
+		w.uvarint(x.Limit)
+	case *ModelValue:
+		w.tag('m')
+		w.str(x.GetPrefix())
+		w.buf = binary.AppendVarint(w.buf, x.GetId())
+	case *CardinalityCounter:
+		w.tag('k')
+		w.buf = append(w.buf, x.ValueCode())
+	case *Channel:
+		w.tag('c')
+		w.uvarint(x.Id)
+		w.str(x.Name)
+		w.str(x.ordering)
+		w.str(x.delivery)
+		w.str(x.blocking)
+	case *Segment:
+		w.tag('g')
+		w.str(x.Domain.Name)
+		w.buf = binary.AppendVarint(w.buf, x.Left)
+		w.buf = binary.AppendVarint(w.buf, x.Right)
+		w.buf = append(w.buf, boolByte(x.IsHead), boolByte(x.IsTail), boolByte(x.IsPoint), boolByte(x.Resolved))
+		w.buf = binary.AppendVarint(w.buf, x.ResolvedID)
+	default:
+		// Anything else (functions, ranges, domains, ...): its type and
+		// state encoding, the best available.
 		w.tag(snapLeaf)
+		w.str(v.Type())
 		w.bytesOf(plainEncoding(v))
 	}
 }
