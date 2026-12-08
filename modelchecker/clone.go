@@ -341,6 +341,7 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 				Methods:     r.Methods,
 				RoleMethods: r.RoleMethods,
 				InitValues:  r.InitValues,
+				Deleted:     r.Deleted,
 			}
 			refs[value] = newRole
 			return newRole, nil
