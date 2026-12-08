@@ -18,6 +18,23 @@ import (
 //
 // It does not implement starlark.Iterable, Sequence or Indexable on
 // purpose: len(p), p[i] and `for x in p` are errors.
+//
+// It is not a multiset, though it wraps a Bag. The count of a group lives
+// on the role instance (Role.Copies), not here: each instance appears once,
+// and the Bag is used only for its sorted elements, hashing and encoding.
+// CappedCountStore, the engine's multiset with ONE/MANY counts, is not
+// used either. It merges entries whose canonical key is equal, but two
+// groups are equal only up to swapping their IDs across the whole state
+// (their fields, their threads, other roles' references to them), which
+// no per-element key captures; the merge uses a swap test instead. Each
+// group must also stay a role instance, since threads, self and the role
+// list point at it. Split and merge do mirror the store's RemoveOutcomes
+// (ONE or MANY left) and AddCount.
+//
+// Open question: the same split and merge could cover nominal symmetric
+// values (symmetry.nominal), which are unordered and interchangeable like
+// symmetric roles. The count would have to be part of the value, since a
+// value has no identity to hang it on.
 type Population struct {
 	bag *Bag
 }
