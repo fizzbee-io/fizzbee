@@ -1,0 +1,24 @@
+---
+deadlock_detection: false
+action_options:
+  Client.Send:
+    max_concurrent_actions: -1
+---
+# cardinality.many does not support an action with no limit on concurrent
+# threads yet: each member with a Send in flight stays apart from its
+# group, so the state space would have no bound. The run must stop with
+# an error at once instead of running forever.
+
+symmetric role Client:
+    action Init:
+        self.busy = False
+
+    action Send:
+        atomic:
+            require not self.busy
+            self.busy = True
+        atomic:
+            self.busy = False
+
+action Init:
+    clients = cardinality.many(Client)
