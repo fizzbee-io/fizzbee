@@ -36,6 +36,7 @@ go_library(
         "testconstants.go",
         "thread.go",
         "trace.go",
+        "trace_fold.go",
         "visualization.go",
     ],
     importpath = "github.com/fizzbee-io/fizzbee/modelchecker",
@@ -78,6 +79,7 @@ go_test(
         "statecodec_test.go",
         "statehash_test.go",
         "thread_test.go",
+        "trace_fold_test.go",
     ],
     data = [
         "//examples/comparisons",
