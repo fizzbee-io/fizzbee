@@ -260,12 +260,27 @@ func (p *Process) AcceptVisitor(visitor StateVisitor) {
 	// The same roots allocation and pruning use (visitStateRoots), so every
 	// walk agrees on what the state is, then the role list, which also
 	// holds roles deleted earlier in the current step.
-	visited := make(map[starlark.Value]bool)
+	p.acceptVisitorFrom(visitor, make(map[starlark.Value]bool))
+}
+
+func (p *Process) acceptVisitorFrom(visitor StateVisitor, visited map[starlark.Value]bool) {
 	p.visitStateRootsFrom(visitor, visited)
 	for _, role := range p.Roles {
 		if role != nil {
 			visitStarlarkValue(role, visitor, visited)
 		}
+	}
+}
+
+// acceptVisitorWithReturns is AcceptVisitor that also visits Returns when
+// they are left out of the state (--experimental_no_state_returns). Ordinal
+// respacing and the failure trace rewrite Returns either way, so they need
+// every value held there.
+func (p *Process) acceptVisitorWithReturns(visitor StateVisitor) {
+	visited := make(map[starlark.Value]bool)
+	p.acceptVisitorFrom(visitor, visited)
+	if excludeReturnsFromState {
+		visitStringDict(p.Returns, visitor, visited)
 	}
 }
 
@@ -621,7 +636,7 @@ func ordinalRanks(path []*Link) map[ordinalKey]int64 {
 			continue
 		}
 		collector := NewUsedSymmetricValuesCollector()
-		link.Node.Process.AcceptVisitor(collector)
+		link.Node.Process.acceptVisitorWithReturns(collector)
 		for prefix, values := range collector.pointers {
 			for id, sv := range values {
 				k := ordinalKey{prefix, id}
@@ -662,7 +677,7 @@ func ordinalDisplayPermutation(p *Process, ranks map[ordinalKey]int64) map[*lib.
 		return nil
 	}
 	collector := NewUsedSymmetricValuesCollector()
-	p.AcceptVisitor(collector)
+	p.acceptVisitorWithReturns(collector)
 	perm := make(map[*lib.SymmetricValue][]*lib.SymmetricValue)
 	anyOrdinal := false
 	for prefix, values := range collector.pointers {
