@@ -2,9 +2,9 @@ Model checking tests/specs/oneof-guard-disables/Guard.json
 configFileName: tests/specs/oneof-guard-disables/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
-Nodes: 4, queued: 0, elapsed: 421.002µs
+Nodes: 4, queued: 0, elapsed: 325.497µs
 Peak (new): queue=1 pendingActionStarts=1
-Time taken for model checking: 544.131µs
+Time taken for model checking: 445.111µs
 DEADLOCK detected (early)
 FAILED: Model checker failed
 ------
@@ -12,14 +12,15 @@ Init
 --
 state: {"flag":false}
 ------
-Go [c=True]
+Go
+    c=True
 --
 state: {"flag":true}
 ------
-Writen graph json: tests/specs/oneof-guard-disables/out/run_2026-12-08_08-08-52/error-graph.json
-Writen graph dotfile: tests/specs/oneof-guard-disables/out/run_2026-12-08_08-08-52/error-graph.dot
+Writen graph json: tests/specs/oneof-guard-disables/out/run_2026-12-08_08-24-17/error-graph.json
+Writen graph dotfile: tests/specs/oneof-guard-disables/out/run_2026-12-08_08-24-17/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg tests/specs/oneof-guard-disables/out/run_2026-12-08_08-08-52/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: tests/specs/oneof-guard-disables/out/run_2026-12-08_08-08-52/error-states.html
+dot -Tsvg tests/specs/oneof-guard-disables/out/run_2026-12-08_08-24-17/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/oneof-guard-disables/out/run_2026-12-08_08-24-17/error-states.html
 To open: 
-open tests/specs/oneof-guard-disables/out/run_2026-12-08_08-08-52/error-states.html
+open tests/specs/oneof-guard-disables/out/run_2026-12-08_08-24-17/error-states.html

@@ -18,6 +18,11 @@ func TestFoldChoiceSteps(t *testing.T) {
 	if got[1].Name != want || got[1].Node != d {
 		t.Errorf("got %q ending at %p, want %q ending at %p", got[1].Name, got[1].Node, want, d)
 	}
+	lines := FoldChoiceStepsLines(path)
+	wantLines := "Putter#0.Put\n    Putter left=1\n    t=Getter#0 ×MANY left=MANY"
+	if len(lines) != 2 || lines[1].Name != wantLines {
+		t.Errorf("console form: got %q, want %q", lines[len(lines)-1].Name, wantLines)
+	}
 	if path[1].Name != "Putter#0.Put" {
 		t.Errorf("the input path was changed: %q", path[1].Name)
 	}

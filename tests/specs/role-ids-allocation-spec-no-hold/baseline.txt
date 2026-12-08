@@ -2,30 +2,35 @@ Model checking tests/specs/role-ids-allocation-spec-no-hold/Allocation.json
 configFileName: tests/specs/role-ids-allocation-spec-no-hold/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:4 max_concurrent_actions:1} deadlock_detection:false
-Nodes: 29, queued: 3, elapsed: 2.550329ms
+Nodes: 29, queued: 3, elapsed: 2.743115ms
 Peak (new): queue=4 pendingActionStarts=1
-Time taken for model checking: 2.723702ms
-Writen graph dotfile: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/graph.dot
+Time taken for model checking: 2.933899ms
+Writen graph dotfile: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/graph.dot
 To generate svg, run: 
-dot -Tsvg tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/graph.dot -o graph.svg && open graph.svg
+dot -Tsvg tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/graph.dot -o graph.svg && open graph.svg
 FAILED: Model checker failed. Transition Invariant: SameIncarnationAcrossEdge
 ------
 Init
 --
 state: {"held":[],"live":{},"next_gen":0,"saved":{}}
 ------
-Step [op="create"; op="create"]
+Step
+    op="create"
+    op="create"
 --
 state: {"held":[],"live":{"0":0,"1":1},"next_gen":2,"saved":{}}
 ------
-Step [op="delete"; id=0; op="create"]
+Step
+    op="delete"
+    id=0
+    op="create"
 --
 state: {"held":[],"live":{"0":2,"1":1},"next_gen":3,"saved":{}}
 ------
-Writen graph json: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/error-graph.json
-Writen graph dotfile: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/error-graph.dot
+Writen graph json: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/error-graph.json
+Writen graph dotfile: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/error-states.html
+dot -Tsvg tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/error-states.html
 To open: 
-open tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-08-52/error-states.html
+open tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_08-24-17/error-states.html

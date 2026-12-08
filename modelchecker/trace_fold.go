@@ -11,6 +11,23 @@ import (
 // "Getter#0.Get [Getter left=1]", ending at the state after the choice.
 // The links are copied; the path and the graph are not changed.
 func FoldChoiceSteps(path []*Link) []*Link {
+	return foldChoiceSteps(path, appendChoice)
+}
+
+// FoldChoiceStepsLines is FoldChoiceSteps for the console: each choice goes
+// on its own indented line under the step's action, so a long chosen value
+// does not hide the action.
+//
+//	Getter#0.Get
+//	    Getter left=1
+//	    t=Putter#0
+func FoldChoiceStepsLines(path []*Link) []*Link {
+	return foldChoiceSteps(path, func(name, choice string) string {
+		return name + "\n    " + choice
+	})
+}
+
+func foldChoiceSteps(path []*Link, join func(name, choice string) string) []*Link {
 	out := make([]*Link, 0, len(path))
 	for _, link := range path {
 		if link == nil {
@@ -19,7 +36,7 @@ func FoldChoiceSteps(path []*Link) []*Link {
 		if len(out) > 0 && strings.HasPrefix(link.Name, "Any:") {
 			prev := out[len(out)-1]
 			merged := *link
-			merged.Name = appendChoice(prev.Name, shortChoice(strings.TrimPrefix(link.Name, "Any:")))
+			merged.Name = join(prev.Name, shortChoice(strings.TrimPrefix(link.Name, "Any:")))
 			out[len(out)-1] = &merged
 			continue
 		}
