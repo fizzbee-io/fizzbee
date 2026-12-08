@@ -1112,7 +1112,10 @@ type Link struct {
 	ChoiceFairness ast.FairnessLevel
 	// Action is the action this step belongs to ("Action" or "Role.Action"),
 	// for every step of its thread, like Fairness. Empty when no statement ran.
-	Action           string
+	Action string
+	// Owner is the role instance whose action this link starts, nil for a
+	// top-level action. Liveness reads it to tie fairness to the instance.
+	Owner            *RoleOwner
 	Messages         []*ast.Message
 	ReqId            int
 	ThreadsMap       map[int]int
@@ -1139,6 +1142,21 @@ func linkWeight(l *Link) float64 {
 		return l.Weight
 	}
 	return 1
+}
+
+// RoleOwner identifies a role instance by its role name and id.
+type RoleOwner struct {
+	Name      string
+	Ref       int64
+	Symmetric bool
+}
+
+// roleOwnerOf returns the owner for an action or step of role, nil for none.
+func roleOwnerOf(role *lib.Role) *RoleOwner {
+	if role == nil {
+		return nil
+	}
+	return &RoleOwner{Name: role.Name, Ref: role.GetRef(), Symmetric: role.Symmetric}
 }
 
 func (l *Link) IsCrashLink() bool {
@@ -1213,6 +1231,7 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 		Fairness:       n.Inbound[0].Fairness,
 		ChoiceFairness: n.Inbound[0].ChoiceFairness,
 		Action:         n.Inbound[0].Action,
+		Owner:          n.Inbound[0].Owner,
 		Messages:       n.Inbound[0].Messages,
 		ReqId:          n.Inbound[0].ReqId,
 		Returns:        n.Inbound[0].Returns,
@@ -1273,6 +1292,7 @@ func (n *Node) Attach() {
 		Fairness:       n.Inbound[0].Fairness,
 		ChoiceFairness: n.Inbound[0].ChoiceFairness,
 		Action:         n.Inbound[0].Action,
+		Owner:          n.Inbound[0].Owner,
 		Messages:       n.Inbound[0].Messages,
 		ReqId:          n.Inbound[0].ReqId,
 		Returns:        n.Inbound[0].Returns,
@@ -1306,7 +1326,7 @@ func (n *Node) ForkForAction(process *Process, role *lib.Role, action *ast.Actio
 		stacktrace:  captureStackTrace(),
 	}
 	forkNode.Process.Name = actionName
-	forkNode.Inbound = append(forkNode.Inbound, &Link{Node: n, Type: "action", Name: actionName})
+	forkNode.Inbound = append(forkNode.Inbound, &Link{Node: n, Type: "action", Name: actionName, Owner: roleOwnerOf(role)})
 	forkNode.Process.Stats.Increment(actionName)
 	return forkNode
 }
@@ -1357,6 +1377,7 @@ func mergeCollapsedLink(top *Link, cur *Link) *Link {
 		Fairness:       top.Fairness,
 		ChoiceFairness: top.ChoiceFairness,
 		Action:         top.Action,
+		Owner:          top.Owner,
 		ReqId:          top.ReqId,
 		Weight:         linkWeight(top) * linkWeight(cur),
 	}

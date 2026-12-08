@@ -200,7 +200,7 @@ type Product struct {
 // labeled node before it, and nodes before the first label are not part of
 // the word at all. canStop[n] reports whether a run may end by staying at n
 // forever (an observation node); whether staying is fair is the engine's
-// call. g's Enabled, ReadsEnabled and WeakUnobserved carry over, so fairness
+// call. g's Enabled, ReadsEnabled, WeakUnobserved, Owner and Alive carry over, so fairness
 // is judged on the state graph's own actions.
 func NewProduct(g *Graph, f *Formula, labeled []bool, letter []uint64, canStop []bool) (*Product, error) {
 	if err := g.validate(); err != nil {
@@ -218,7 +218,7 @@ func NewProduct(g *Graph, f *Formula, labeled []bool, letter []uint64, canStop [
 		letter  uint64
 		s       uint64
 	}
-	p := &Product{Graph: &Graph{Actions: g.Actions, NumAcceptSets: len(a.untils)}}
+	p := &Product{Graph: &Graph{Actions: g.Actions, Owner: g.Owner, NumAcceptSets: len(a.untils)}}
 	pg := p.Graph
 	ids := map[key]int{}
 	var keys []key
@@ -236,6 +236,9 @@ func NewProduct(g *Graph, f *Formula, labeled []bool, letter []uint64, canStop [
 		}
 		if g.WeakUnobserved != nil {
 			pg.WeakUnobserved = append(pg.WeakUnobserved, g.WeakUnobserved[k.n])
+		}
+		if g.Owner != nil {
+			pg.Alive = append(pg.Alive, g.Alive[k.n])
 		}
 		var acc uint64
 		stuck := false

@@ -92,6 +92,40 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 		s.actionKeys = append(s.actionKeys, key)
 		return actions[key]
 	}
+	// Fairness is owed by a role instance, not by its id (Graph.Owner).
+	// Only plain roles: a symmetric link renames ids, which the
+	// instance identity doesn't follow yet (issue #427).
+	type ownerKey struct {
+		name string
+		ref  int64
+	}
+	owners := map[ownerKey]int{}
+	var owner []int
+	ownerSeen := map[int]bool{}
+	ownerOf := func(a int, ro *RoleOwner) {
+		for len(owner) <= a {
+			owner = append(owner, -1)
+		}
+		f := s.g.Actions[a]
+		if f != liveness.Weak && f != liveness.Strong {
+			return
+		}
+		o := -1
+		if ro != nil && !ro.Symmetric {
+			k := ownerKey{ro.Name, ro.Ref}
+			var ok bool
+			if o, ok = owners[k]; !ok {
+				o = len(owners)
+				owners[k] = o
+			}
+		}
+		// One identity names one action, so it can't have two owners.
+		if ownerSeen[a] && owner[a] != o {
+			panic(fmt.Sprintf("fairness identity %q has two owners", s.actionKeys[a]))
+		}
+		ownerSeen[a] = true
+		owner[a] = o
+	}
 
 	for i, node := range nodes {
 		observes := isObservationNode(node)
@@ -120,6 +154,7 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 					name, f, _ = fairnessLinkName(node, link)
 					if isFairLevel(f) {
 						enabled = actionOf(name, toLivenessFairness(f))
+						ownerOf(enabled, fairnessLinkOwner(node, link))
 					}
 				}
 				a = actionOf(name, liveness.Crash)
@@ -128,6 +163,7 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 				// strong fairness for fair choices and thread switches.
 				name, f, _ := fairnessLinkName(node, link)
 				a = actionOf(name, toLivenessFairness(f))
+				ownerOf(a, fairnessLinkOwner(node, link))
 			default:
 				// Steps inside an action are neither observed nor counted as
 				// taking an observed action.
@@ -146,7 +182,38 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 			s.links = append(s.links, link)
 		}
 	}
+	if len(owners) > 0 {
+		for len(owner) < len(s.g.Actions) {
+			owner = append(owner, -1)
+		}
+		s.g.Owner = owner
+		s.g.Alive = make([][]int, len(nodes))
+		for i, node := range nodes {
+			if node.Process == nil {
+				continue
+			}
+			for _, r := range node.Process.Roles {
+				if r == nil || r.Symmetric {
+					continue
+				}
+				if o, ok := owners[ownerKey{r.Name, r.GetRef()}]; ok {
+					s.g.Alive[i] = append(s.g.Alive[i], o)
+				}
+			}
+		}
+	}
 	return s
+}
+
+// fairnessLinkOwner returns the role instance the fairness identity of
+// fairnessLinkName(node, link) belongs to, or nil for none: the instance a
+// choice or thread switch runs on, else the instance whose action the link
+// starts.
+func fairnessLinkOwner(node *Node, link *Link) *RoleOwner {
+	if strings.HasPrefix(link.Name, "Any:") || strings.HasPrefix(link.Name, "thread-") {
+		return roleOwnerOf(node.currentThread().currentFrame().obj)
+	}
+	return link.Owner
 }
 
 func toLivenessFairness(f ast.FairnessLevel) liveness.Fairness {

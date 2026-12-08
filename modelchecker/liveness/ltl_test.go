@@ -359,3 +359,66 @@ func TestProductFairnessOnDroppedEdges(t *testing.T) {
 		}
 	}
 }
+
+// Owners and alive sets carry through the product. A runner's strong Finish
+// (0 -> 2) is enabled at 0 and never taken on the loop 0 -> 1 -> 0. With
+// the runner dead at 1, the loop owes nothing, so "always eventually done"
+// fails through the product; with no owner, strong fairness forces Finish.
+// The automaton for its negation splits states into several product nodes.
+func TestProductKeepsOwners(t *testing.T) {
+	const step, finish = 0, 1
+	for _, owned := range []bool{false, true} {
+		g := &liveness.Graph{
+			NumNodes: 3,
+			Init:     []int{0},
+			Actions:  []liveness.Fairness{liveness.Unfair, liveness.Strong},
+			Edges: []liveness.Edge{
+				{From: 0, To: 1, Action: step},
+				{From: 1, To: 0, Action: step},
+				{From: 0, To: 2, Action: finish},
+				{From: 2, To: 2, Action: step},
+			},
+		}
+		g.EnabledFromEdges()
+		if owned {
+			g.Owner = []int{-1, 0}
+			g.Alive = [][]int{{0}, nil, {0}}
+		}
+		labeled := []bool{true, true, true}
+		letter := []uint64{0, 0, 1}
+		p, err := liveness.NewProduct(g, liveness.Not(liveness.Always(liveness.Eventually(liveness.Atom(0)))), labeled, letter, make([]bool, 3))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Graph.NumNodes <= g.NumNodes {
+			t.Fatalf("product has %d nodes, want a split state", p.Graph.NumNodes)
+		}
+		if owned && (p.Graph.Owner == nil || len(p.Graph.Alive) != p.Graph.NumNodes) {
+			t.Fatalf("product dropped owners: %+v", *p.Graph)
+		}
+		l, err := liveness.Check(p.Graph)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (l != nil) != owned {
+			t.Fatalf("owned=%v: found a run %v", owned, l != nil)
+		}
+		if l != nil {
+			if err := liveness.ValidateLasso(p.Graph, l); err != nil {
+				t.Fatal(err)
+			}
+			visitsDead := false
+			for _, e := range l.Loop {
+				if p.Node[p.Graph.Edges[e].To] == 1 {
+					visitsDead = true
+				}
+			}
+			if !visitsDead {
+				t.Fatalf("loop %+v avoids the node where the runner is dead", *l)
+			}
+		}
+		if got := checkAgainstOracle(t, p.Graph); got != owned {
+			t.Fatalf("owned=%v: oracle says %v", owned, got)
+		}
+	}
+}
