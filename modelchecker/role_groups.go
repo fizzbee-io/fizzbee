@@ -35,6 +35,7 @@ package modelchecker
 import (
 	"fmt"
 	"slices"
+	"sort"
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -441,19 +442,24 @@ func (p *Process) splitRole(r *lib.Role, left *lib.CardinalityCounter) *lib.Role
 	return n
 }
 
-// refuseUncappedGroupAction stops the run when a member of a MANY group
-// starts an action with no limit on its concurrent threads
-// (max_concurrent_actions: -1). A member with a thread in flight is held
-// apart from its group, so with any number of threads in flight the number
-// of members, and the state space, has no bound. A fixed limit is fine.
-func refuseUncappedGroupAction(proc *Process, action string, role *lib.Role) {
-	if role == nil || role.Copies == nil {
-		return
+// uncappedConcurrencySetting returns the first max_concurrent_actions: -1
+// setting in the spec's options ("options" or "action_options.<key>"), or
+// "" if there is none.
+func (p *Processor) uncappedConcurrencySetting() string {
+	if p.config.GetOptions().GetMaxConcurrentActions() < 0 {
+		return "options"
 	}
-	proc.PanicIfFalse(false, nil, fmt.Sprintf("%s.%s has no limit on concurrent actions (max_concurrent_actions: -1), "+
-		"which cardinality.many does not support yet: each member with an action in flight is kept apart from its group, "+
-		"so the state space has no bound. Set a fixed max_concurrent_actions for the action, or use a fixed number of roles.",
-		role.Name, action))
+	keys := make([]string, 0, len(p.config.GetActionOptions()))
+	for k := range p.config.GetActionOptions() {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if p.config.GetActionOptions()[k].GetMaxConcurrentActions() < 0 {
+			return "action_options." + k
+		}
+	}
+	return ""
 }
 
 var splitLeftCounts = []*lib.CardinalityCounter{lib.NewCardinalityCounter(1), lib.NewCardinalityCounter(2)}

@@ -140,7 +140,6 @@ func (p *Processor) materializeLazy(node *Node) bool {
 	}
 	proc.Action = frame.Name
 	if p.cappedCopies(la.action.Name, la.role) {
-		refuseUncappedGroupAction(proc, la.action.Name, la.role)
 		thread.Copies = lib.NewCardinalityCounter(1)
 	}
 	return true

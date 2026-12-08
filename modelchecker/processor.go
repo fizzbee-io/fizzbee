@@ -3228,6 +3228,13 @@ func (p *Processor) normalizeRoleGroups(proc *Process) {
 	// the state space never closes.
 	proc.PanicIfFalse(!p.disableSymmetryReduction || p.simulation, nil,
 		"cardinality.many needs symmetry reduction: without it every split creates a new role ID and the state space is unbounded. Remove --no-symmetry-reduction, or use a fixed number of roles.")
+	// A member with an action in flight stays apart from its group, so with
+	// no limit on concurrent actions the number of members has no bound.
+	if where := p.uncappedConcurrencySetting(); where != "" {
+		proc.PanicIfFalse(false, nil, fmt.Sprintf("cardinality.many cannot be used with max_concurrent_actions: -1 (set in %s): "+
+			"each member with an action in flight is kept apart from its group, so the state space has no bound. "+
+			"Set a fixed max_concurrent_actions, or use a fixed number of roles.", where))
+	}
 	proc.mergeRoleGroups()
 	proc.checkGroupReferences()
 }
@@ -4095,7 +4102,6 @@ func (p *Processor) scheduleAction(node *Node, process *Process, role *lib.Role,
 	}
 	newNode.Process.Action = frame.Name
 	if p.cappedCopies(action.Name, role) {
-		refuseUncappedGroupAction(newNode.Process, action.Name, role)
 		thread.Copies = lib.NewCardinalityCounter(1)
 	}
 
