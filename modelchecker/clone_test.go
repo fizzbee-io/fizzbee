@@ -259,3 +259,25 @@ func TestNoSymmetryDedupInvariants(t *testing.T) {
 	nodes, _, _, _ := traverseBFS(root, 100)
 	assert.Equal(t, 9, len(nodes))
 }
+
+// A role only a pending message refers to is cloned with the message, and
+// the clone's role list holds that same clone, on both clone paths.
+func TestCloneRoleOnlyInMessage(t *testing.T) {
+	r := testRole("Node", 0)
+	p := NewProcess("", nil, nil)
+	p.Roles = []*lib.Role{r}
+	p.ChannelMessages[0] = []*ChannelMessage{{
+		receiver: "Other#0", function: "Ping",
+		params: starlark.StringDict{"from": r},
+		frame:  &CallFrame{scope: &Scope{vars: starlark.StringDict{}}},
+	}}
+	for name, clone := range map[string]*Process{
+		"fork":   func() *Process { p2, _ := p.forkWithRefs(); return p2 }(),
+		"assert": p.CloneForAssert(nil, 0),
+	} {
+		inMessage := clone.ChannelMessages[0][0].params["from"].(*lib.Role)
+		assert.NotSame(t, r, inMessage, name)
+		require.Len(t, clone.Roles, 1, name)
+		assert.Same(t, inMessage, clone.Roles[0], name)
+	}
+}

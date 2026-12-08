@@ -421,7 +421,6 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
-	p2.Roles = rolesForFork(refs, p.Roles)
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -430,6 +429,8 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 			p2.ChannelMessages[i][j] = msg.Clone(refs, nil, 0)
 		}
 	}
+	// The role list last: every root above has cloned the roles it refers to.
+	p2.Roles = rolesForFork(refs, p.Roles)
 	if p.RotationalLastAllocated != nil {
 		p2.RotationalLastAllocated = make(map[string]int64, len(p.RotationalLastAllocated))
 		for k, v := range p.RotationalLastAllocated {
