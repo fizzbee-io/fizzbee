@@ -1,0 +1,259 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Error States Comparison</title>
+</head>
+<style>
+/* styles.css */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body, html {
+  height: 100%;
+  font-family: Arial, sans-serif;
+}
+
+.container {
+  display: flex;
+  height: 100vh;
+  padding: 10px;
+}
+
+.content {
+  flex: 1;
+  padding-right: 20px;
+}
+.content td, .content th {
+  padding: 4px 8px;
+}
+.code-container {
+  width: 50%;
+  position: relative;
+  overflow: hidden;
+}
+
+.code {
+  counter-reset: lineNumber;
+  overflow-y: auto;
+  height: 100%;
+  white-space: nowrap;
+  padding-top: 10px;
+}
+
+.code-line-numbers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding-top: 10px;
+  padding-right: 10px;
+  text-align: right;
+  font-family: monospace;
+  background-color: #f4f4f4;
+  color: #888;
+  user-select: none;
+}
+.line-number {
+  line-height: 1.6;
+}
+.line-num:hover {
+    cursor: pointer;
+}
+.code pre {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  font-family: monospace;
+  line-height: 1.6;
+  padding-left: 3em;
+  position: relative;
+}
+.code pre:before {
+    counter-increment: lineNumber;
+    content: counter(lineNumber) " ";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 2.5em;
+    text-align: right;
+    color: #888;
+    background-color: #f4f4f4;
+    user-select: none;
+    font-family: monospace;
+}
+
+code {
+  display: block;
+}
+
+.highlight {
+  background-color: yellow;
+  animation: highlight 1s ease-out;
+}
+
+@keyframes highlight {
+  0% {
+    background-color: yellow;
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+</style>
+<body>
+<div class="container">
+  <!-- Main content area (left) -->
+  <div class="content">
+    <h1>Error States Diff</h1>
+    <table border="1">
+        <tr>
+            <th>Row</th><th>Thread 0</th>
+            <th>Yield?</th>
+            <th style="min-width:6em; text-align:center;">Diff Link</th>
+            <th style="min-width:6em; text-align:center;">Yield Diff</th>
+        </tr>
+
+<tr>
+	<td>1</td>
+	 
+		<td>Init</td>
+	
+	<td>yield</td>
+	<td style="min-width:6em; text-align:center;"></td>
+	<td style="min-width:6em; text-align:center;"></td>
+</tr>
+
+<tr>
+	<td>2</td>
+	 
+		<td>Pick</td>
+	
+	<td>yield</td>
+	<td style="min-width:6em; text-align:center;"><a href="https://jsondiff.com/#left=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpudWxsLCJzdGF0ZSI6eyJhIjoidHMyMzA1ODQzMDA5MjEzNjkzOTUxIiwicGhhc2UiOjAsInNlZyI6bnVsbCwic2VnMiI6bnVsbCwidiI6bnVsbCwieCI6bnVsbH0sInN0YXRzIjp7InRvdGFsQWN0aW9ucyI6MCwiY291bnRzIjp7fX0sInRocmVhZHMiOltdLCJ3aXRuZXNzIjpbW2ZhbHNlXV19LCJUeXBlIjoiIiwiTmFtZSI6IkluaXQiLCJMYWJlbHMiOm51bGwsIkZhaXJuZXNzIjozLCJDaG9pY2VGYWlybmVzcyI6MCwiQWN0aW9uIjoiIiwiT3duZXIiOm51bGwsIk1lc3NhZ2VzIjpudWxsLCJSZXFJZCI6MCwiVGhyZWFkc01hcCI6bnVsbCwiRmFpbGVkSW52YXJpYW50cyI6bnVsbCwiUmV0dXJucyI6bnVsbCwiV2VpZ2h0IjowLCJDaG9pY2VzIjpudWxsfQ==&amp;right=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoxLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWV9LCJzZWcyIjp7ImRvbWFpbiI6InRzIiwibGVmdCI6MjMwNTg0MzAwOTIxMzY5Mzk1MSwicmlnaHQiOjAsImlzX2hlYWQiOmZhbHNlLCJpc190YWlsIjp0cnVlfSwidiI6bnVsbCwieCI6bnVsbH0sInN0YXRzIjp7InRvdGFsQWN0aW9ucyI6MSwiY291bnRzIjp7IlBpY2siOjF9fSwidGhyZWFkcyI6W10sIndpdG5lc3MiOltbZmFsc2VdXX0sIlR5cGUiOiJhY3Rpb24iLCJOYW1lIjoiUGljayIsIkxhYmVscyI6bnVsbCwiRmFpcm5lc3MiOjEsIkNob2ljZUZhaXJuZXNzIjowLCJBY3Rpb24iOiJQaWNrIiwiT3duZXIiOm51bGwsIk1lc3NhZ2VzIjpudWxsLCJSZXFJZCI6MCwiVGhyZWFkc01hcCI6bnVsbCwiRmFpbGVkSW52YXJpYW50cyI6bnVsbCwiUmV0dXJucyI6bnVsbCwiV2VpZ2h0IjowLCJDaG9pY2VzIjpudWxsfQ==" target="_blank">Show diff</a></td>
+	<td style="min-width:6em; text-align:center;"><a href="https://jsondiff.com/#left=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpudWxsLCJzdGF0ZSI6eyJhIjoidHMyMzA1ODQzMDA5MjEzNjkzOTUxIiwicGhhc2UiOjAsInNlZyI6bnVsbCwic2VnMiI6bnVsbCwidiI6bnVsbCwieCI6bnVsbH0sInN0YXRzIjp7InRvdGFsQWN0aW9ucyI6MCwiY291bnRzIjp7fX0sInRocmVhZHMiOltdLCJ3aXRuZXNzIjpbW2ZhbHNlXV19LCJUeXBlIjoiIiwiTmFtZSI6IkluaXQiLCJMYWJlbHMiOm51bGwsIkZhaXJuZXNzIjozLCJDaG9pY2VGYWlybmVzcyI6MCwiQWN0aW9uIjoiIiwiT3duZXIiOm51bGwsIk1lc3NhZ2VzIjpudWxsLCJSZXFJZCI6MCwiVGhyZWFkc01hcCI6bnVsbCwiRmFpbGVkSW52YXJpYW50cyI6bnVsbCwiUmV0dXJucyI6bnVsbCwiV2VpZ2h0IjowLCJDaG9pY2VzIjpudWxsfQ==&amp;right=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoxLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWV9LCJzZWcyIjp7ImRvbWFpbiI6InRzIiwibGVmdCI6MjMwNTg0MzAwOTIxMzY5Mzk1MSwicmlnaHQiOjAsImlzX2hlYWQiOmZhbHNlLCJpc190YWlsIjp0cnVlfSwidiI6bnVsbCwieCI6bnVsbH0sInN0YXRzIjp7InRvdGFsQWN0aW9ucyI6MSwiY291bnRzIjp7IlBpY2siOjF9fSwidGhyZWFkcyI6W10sIndpdG5lc3MiOltbZmFsc2VdXX0sIlR5cGUiOiJhY3Rpb24iLCJOYW1lIjoiUGljayIsIkxhYmVscyI6bnVsbCwiRmFpcm5lc3MiOjEsIkNob2ljZUZhaXJuZXNzIjowLCJBY3Rpb24iOiJQaWNrIiwiT3duZXIiOm51bGwsIk1lc3NhZ2VzIjpudWxsLCJSZXFJZCI6MCwiVGhyZWFkc01hcCI6bnVsbCwiRmFpbGVkSW52YXJpYW50cyI6bnVsbCwiUmV0dXJucyI6bnVsbCwiV2VpZ2h0IjowLCJDaG9pY2VzIjpudWxsfQ==" target="_blank">Show yield diff</a></td>
+</tr>
+
+<tr>
+	<td>3</td>
+	 
+		<td>ResolveSeg</td>
+	
+	<td>yield</td>
+	<td style="min-width:6em; text-align:center;"><a href="https://jsondiff.com/#left=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoxLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWV9LCJzZWcyIjp7ImRvbWFpbiI6InRzIiwibGVmdCI6MjMwNTg0MzAwOTIxMzY5Mzk1MSwicmlnaHQiOjAsImlzX2hlYWQiOmZhbHNlLCJpc190YWlsIjp0cnVlfSwidiI6bnVsbCwieCI6bnVsbH0sInN0YXRzIjp7InRvdGFsQWN0aW9ucyI6MSwiY291bnRzIjp7IlBpY2siOjF9fSwidGhyZWFkcyI6W10sIndpdG5lc3MiOltbZmFsc2VdXX0sIlR5cGUiOiJhY3Rpb24iLCJOYW1lIjoiUGljayIsIkxhYmVscyI6bnVsbCwiRmFpcm5lc3MiOjEsIkNob2ljZUZhaXJuZXNzIjowLCJBY3Rpb24iOiJQaWNrIiwiT3duZXIiOm51bGwsIk1lc3NhZ2VzIjpudWxsLCJSZXFJZCI6MCwiVGhyZWFkc01hcCI6bnVsbCwiRmFpbGVkSW52YXJpYW50cyI6bnVsbCwiUmV0dXJucyI6bnVsbCwiV2VpZ2h0IjowLCJDaG9pY2VzIjpudWxsfQ==&amp;right=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoyLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWUsInJlc29sdmVkIjozNDU4NzY0NTEzODIwNTQwOTI3fSwic2VnMiI6eyJkb21haW4iOiJ0cyIsImxlZnQiOjIzMDU4NDMwMDkyMTM2OTM5NTEsInJpZ2h0IjowLCJpc19oZWFkIjpmYWxzZSwiaXNfdGFpbCI6dHJ1ZX0sInYiOm51bGwsIngiOiJ0czM0NTg3NjQ1MTM4MjA1NDA5MjcifSwic3RhdHMiOnsidG90YWxBY3Rpb25zIjoyLCJjb3VudHMiOnsiUGljayI6MSwiUmVzb2x2ZVNlZyI6MX19LCJ0aHJlYWRzIjpbXSwid2l0bmVzcyI6W1tmYWxzZV1dfSwiVHlwZSI6ImFjdGlvbiIsIk5hbWUiOiJSZXNvbHZlU2VnIiwiTGFiZWxzIjpudWxsLCJGYWlybmVzcyI6MSwiQ2hvaWNlRmFpcm5lc3MiOjAsIkFjdGlvbiI6IlJlc29sdmVTZWciLCJPd25lciI6bnVsbCwiTWVzc2FnZXMiOm51bGwsIlJlcUlkIjowLCJUaHJlYWRzTWFwIjpudWxsLCJGYWlsZWRJbnZhcmlhbnRzIjpudWxsLCJSZXR1cm5zIjpudWxsLCJXZWlnaHQiOjAsIkNob2ljZXMiOm51bGx9" target="_blank">Show diff</a></td>
+	<td style="min-width:6em; text-align:center;"><a href="https://jsondiff.com/#left=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoxLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWV9LCJzZWcyIjp7ImRvbWFpbiI6InRzIiwibGVmdCI6MjMwNTg0MzAwOTIxMzY5Mzk1MSwicmlnaHQiOjAsImlzX2hlYWQiOmZhbHNlLCJpc190YWlsIjp0cnVlfSwidiI6bnVsbCwieCI6bnVsbH0sInN0YXRzIjp7InRvdGFsQWN0aW9ucyI6MSwiY291bnRzIjp7IlBpY2siOjF9fSwidGhyZWFkcyI6W10sIndpdG5lc3MiOltbZmFsc2VdXX0sIlR5cGUiOiJhY3Rpb24iLCJOYW1lIjoiUGljayIsIkxhYmVscyI6bnVsbCwiRmFpcm5lc3MiOjEsIkNob2ljZUZhaXJuZXNzIjowLCJBY3Rpb24iOiJQaWNrIiwiT3duZXIiOm51bGwsIk1lc3NhZ2VzIjpudWxsLCJSZXFJZCI6MCwiVGhyZWFkc01hcCI6bnVsbCwiRmFpbGVkSW52YXJpYW50cyI6bnVsbCwiUmV0dXJucyI6bnVsbCwiV2VpZ2h0IjowLCJDaG9pY2VzIjpudWxsfQ==&amp;right=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoyLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWUsInJlc29sdmVkIjozNDU4NzY0NTEzODIwNTQwOTI3fSwic2VnMiI6eyJkb21haW4iOiJ0cyIsImxlZnQiOjIzMDU4NDMwMDkyMTM2OTM5NTEsInJpZ2h0IjowLCJpc19oZWFkIjpmYWxzZSwiaXNfdGFpbCI6dHJ1ZX0sInYiOm51bGwsIngiOiJ0czM0NTg3NjQ1MTM4MjA1NDA5MjcifSwic3RhdHMiOnsidG90YWxBY3Rpb25zIjoyLCJjb3VudHMiOnsiUGljayI6MSwiUmVzb2x2ZVNlZyI6MX19LCJ0aHJlYWRzIjpbXSwid2l0bmVzcyI6W1tmYWxzZV1dfSwiVHlwZSI6ImFjdGlvbiIsIk5hbWUiOiJSZXNvbHZlU2VnIiwiTGFiZWxzIjpudWxsLCJGYWlybmVzcyI6MSwiQ2hvaWNlRmFpcm5lc3MiOjAsIkFjdGlvbiI6IlJlc29sdmVTZWciLCJPd25lciI6bnVsbCwiTWVzc2FnZXMiOm51bGwsIlJlcUlkIjowLCJUaHJlYWRzTWFwIjpudWxsLCJGYWlsZWRJbnZhcmlhbnRzIjpudWxsLCJSZXR1cm5zIjpudWxsLCJXZWlnaHQiOjAsIkNob2ljZXMiOm51bGx9" target="_blank">Show yield diff</a></td>
+</tr>
+
+<tr>
+	<td>4</td>
+	 
+		<td>Use</td>
+	
+	<td>yield</td>
+	<td style="min-width:6em; text-align:center;"><a href="https://jsondiff.com/#left=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoyLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWUsInJlc29sdmVkIjozNDU4NzY0NTEzODIwNTQwOTI3fSwic2VnMiI6eyJkb21haW4iOiJ0cyIsImxlZnQiOjIzMDU4NDMwMDkyMTM2OTM5NTEsInJpZ2h0IjowLCJpc19oZWFkIjpmYWxzZSwiaXNfdGFpbCI6dHJ1ZX0sInYiOm51bGwsIngiOiJ0czM0NTg3NjQ1MTM4MjA1NDA5MjcifSwic3RhdHMiOnsidG90YWxBY3Rpb25zIjoyLCJjb3VudHMiOnsiUGljayI6MSwiUmVzb2x2ZVNlZyI6MX19LCJ0aHJlYWRzIjpbXSwid2l0bmVzcyI6W1tmYWxzZV1dfSwiVHlwZSI6ImFjdGlvbiIsIk5hbWUiOiJSZXNvbHZlU2VnIiwiTGFiZWxzIjpudWxsLCJGYWlybmVzcyI6MSwiQ2hvaWNlRmFpcm5lc3MiOjAsIkFjdGlvbiI6IlJlc29sdmVTZWciLCJPd25lciI6bnVsbCwiTWVzc2FnZXMiOm51bGwsIlJlcUlkIjowLCJUaHJlYWRzTWFwIjpudWxsLCJGYWlsZWRJbnZhcmlhbnRzIjpudWxsLCJSZXR1cm5zIjpudWxsLCJXZWlnaHQiOjAsIkNob2ljZXMiOm51bGx9&amp;right=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOnsiMCI6WzBdfSwibmFtZSI6InlpZWxkIiwicmV0dXJucyI6Int9Iiwicm9sZXMiOltdLCJzdGF0ZSI6eyJhIjoidHMyMzA1ODQzMDA5MjEzNjkzOTUxIiwicGhhc2UiOjMsInNlZyI6eyJkb21haW4iOiJ0cyIsImxlZnQiOjIzMDU4NDMwMDkyMTM2OTM5NTEsInJpZ2h0IjowLCJpc19oZWFkIjpmYWxzZSwiaXNfdGFpbCI6dHJ1ZSwicmVzb2x2ZWQiOjM0NTg3NjQ1MTM4MjA1NDA5Mjd9LCJzZWcyIjp7ImRvbWFpbiI6InRzIiwibGVmdCI6MjMwNTg0MzAwOTIxMzY5Mzk1MSwicmlnaHQiOjAsImlzX2hlYWQiOmZhbHNlLCJpc190YWlsIjp0cnVlfSwidiI6InRzMzQ1ODc2NDUxMzgyMDU0MDkyNyIsIngiOiJ0czM0NTg3NjQ1MTM4MjA1NDA5MjcifSwic3RhdHMiOnsidG90YWxBY3Rpb25zIjozLCJjb3VudHMiOnsiUGljayI6MSwiUmVzb2x2ZVNlZyI6MSwiVXNlIjoxfX0sInRocmVhZHMiOltdLCJ3aXRuZXNzIjpbW2ZhbHNlXV19LCJUeXBlIjoiYWN0aW9uIiwiTmFtZSI6IlVzZSIsIkxhYmVscyI6bnVsbCwiRmFpcm5lc3MiOjEsIkNob2ljZUZhaXJuZXNzIjowLCJBY3Rpb24iOiJVc2UiLCJPd25lciI6bnVsbCwiTWVzc2FnZXMiOm51bGwsIlJlcUlkIjowLCJUaHJlYWRzTWFwIjpudWxsLCJGYWlsZWRJbnZhcmlhbnRzIjpudWxsLCJSZXR1cm5zIjpudWxsLCJXZWlnaHQiOjAsIkNob2ljZXMiOm51bGx9" target="_blank">Show diff</a></td>
+	<td style="min-width:6em; text-align:center;"><a href="https://jsondiff.com/#left=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOm51bGwsIm5hbWUiOiJ5aWVsZCIsInJldHVybnMiOiJ7fSIsInJvbGVzIjpbXSwic3RhdGUiOnsiYSI6InRzMjMwNTg0MzAwOTIxMzY5Mzk1MSIsInBoYXNlIjoyLCJzZWciOnsiZG9tYWluIjoidHMiLCJsZWZ0IjoyMzA1ODQzMDA5MjEzNjkzOTUxLCJyaWdodCI6MCwiaXNfaGVhZCI6ZmFsc2UsImlzX3RhaWwiOnRydWUsInJlc29sdmVkIjozNDU4NzY0NTEzODIwNTQwOTI3fSwic2VnMiI6eyJkb21haW4iOiJ0cyIsImxlZnQiOjIzMDU4NDMwMDkyMTM2OTM5NTEsInJpZ2h0IjowLCJpc19oZWFkIjpmYWxzZSwiaXNfdGFpbCI6dHJ1ZX0sInYiOm51bGwsIngiOiJ0czM0NTg3NjQ1MTM4MjA1NDA5MjcifSwic3RhdHMiOnsidG90YWxBY3Rpb25zIjoyLCJjb3VudHMiOnsiUGljayI6MSwiUmVzb2x2ZVNlZyI6MX19LCJ0aHJlYWRzIjpbXSwid2l0bmVzcyI6W1tmYWxzZV1dfSwiVHlwZSI6ImFjdGlvbiIsIk5hbWUiOiJSZXNvbHZlU2VnIiwiTGFiZWxzIjpudWxsLCJGYWlybmVzcyI6MSwiQ2hvaWNlRmFpcm5lc3MiOjAsIkFjdGlvbiI6IlJlc29sdmVTZWciLCJPd25lciI6bnVsbCwiTWVzc2FnZXMiOm51bGwsIlJlcUlkIjowLCJUaHJlYWRzTWFwIjpudWxsLCJGYWlsZWRJbnZhcmlhbnRzIjpudWxsLCJSZXR1cm5zIjpudWxsLCJXZWlnaHQiOjAsIkNob2ljZXMiOm51bGx9&amp;right=data:base64,eyJOb2RlIjp7ImNoYW5uZWxfbWVzc2FnZXMiOnt9LCJjaGFubmVscyI6e30sImN1cnJlbnQiOjAsImZhaWxlZEludmFyaWFudHMiOnsiMCI6WzBdfSwibmFtZSI6InlpZWxkIiwicmV0dXJucyI6Int9Iiwicm9sZXMiOltdLCJzdGF0ZSI6eyJhIjoidHMyMzA1ODQzMDA5MjEzNjkzOTUxIiwicGhhc2UiOjMsInNlZyI6eyJkb21haW4iOiJ0cyIsImxlZnQiOjIzMDU4NDMwMDkyMTM2OTM5NTEsInJpZ2h0IjowLCJpc19oZWFkIjpmYWxzZSwiaXNfdGFpbCI6dHJ1ZSwicmVzb2x2ZWQiOjM0NTg3NjQ1MTM4MjA1NDA5Mjd9LCJzZWcyIjp7ImRvbWFpbiI6InRzIiwibGVmdCI6MjMwNTg0MzAwOTIxMzY5Mzk1MSwicmlnaHQiOjAsImlzX2hlYWQiOmZhbHNlLCJpc190YWlsIjp0cnVlfSwidiI6InRzMzQ1ODc2NDUxMzgyMDU0MDkyNyIsIngiOiJ0czM0NTg3NjQ1MTM4MjA1NDA5MjcifSwic3RhdHMiOnsidG90YWxBY3Rpb25zIjozLCJjb3VudHMiOnsiUGljayI6MSwiUmVzb2x2ZVNlZyI6MSwiVXNlIjoxfX0sInRocmVhZHMiOltdLCJ3aXRuZXNzIjpbW2ZhbHNlXV19LCJUeXBlIjoiYWN0aW9uIiwiTmFtZSI6IlVzZSIsIkxhYmVscyI6bnVsbCwiRmFpcm5lc3MiOjEsIkNob2ljZUZhaXJuZXNzIjowLCJBY3Rpb24iOiJVc2UiLCJPd25lciI6bnVsbCwiTWVzc2FnZXMiOm51bGwsIlJlcUlkIjowLCJUaHJlYWRzTWFwIjpudWxsLCJGYWlsZWRJbnZhcmlhbnRzIjpudWxsLCJSZXR1cm5zIjpudWxsLCJXZWlnaHQiOjAsIkNob2ljZXMiOm51bGx9" target="_blank">Show yield diff</a></td>
+</tr>
+
+    </table>
+  </div>
+    <!-- Code block area (right) -->
+    <div class="code-container">
+      <div class="code-line-numbers" id="line-numbers">
+        <!-- Line numbers will be added dynamically here -->
+      </div>
+      <div class="code" id="code"><pre><code># seg and seg2 are the same gap. ResolveSeg2 (explored first) resolves seg2</code></pre>
+<pre><code># and ResolveSeg resolves seg, each keeping the value in x. Only after</code></pre>
+<pre><code># ResolveSeg does seg.value() reuse x; after ResolveSeg2 it allocates, which</code></pre>
+<pre><code># hits the limit of 2 and disables Use. The two states must not merge: when</code></pre>
+<pre><code># the state hash left out a segment&#39;s memo, they did, and with ResolveSeg2</code></pre>
+<pre><code># first the checker missed that phase 3 is reachable and passed.</code></pre>
+<pre><code>TIMES = symmetry.ordinal(name=&#34;ts&#34;, limit=2)</code></pre>
+<pre><code>&nbsp;</code></pre>
+<pre><code>action Init:</code></pre>
+<pre><code>    a = TIMES.fresh()</code></pre>
+<pre><code>    seg = None</code></pre>
+<pre><code>    seg2 = None</code></pre>
+<pre><code>    x = None</code></pre>
+<pre><code>    v = None</code></pre>
+<pre><code>    phase = 0</code></pre>
+<pre><code>&nbsp;</code></pre>
+<pre><code>atomic action Pick:</code></pre>
+<pre><code>    require phase == 0</code></pre>
+<pre><code>    seg = TIMES.segments(after=a)[0]</code></pre>
+<pre><code>    seg2 = TIMES.segments(after=a)[0]</code></pre>
+<pre><code>    phase = 1</code></pre>
+<pre><code>&nbsp;</code></pre>
+<pre><code>atomic action ResolveSeg2:</code></pre>
+<pre><code>    require phase == 1</code></pre>
+<pre><code>    x = seg2.value()</code></pre>
+<pre><code>    phase = 2</code></pre>
+<pre><code>&nbsp;</code></pre>
+<pre><code>atomic action ResolveSeg:</code></pre>
+<pre><code>    require phase == 1</code></pre>
+<pre><code>    x = seg.value()</code></pre>
+<pre><code>    phase = 2</code></pre>
+<pre><code>&nbsp;</code></pre>
+<pre><code>atomic action Use:</code></pre>
+<pre><code>    require phase == 2</code></pre>
+<pre><code>    v = seg.value()</code></pre>
+<pre><code>    phase = 3</code></pre>
+<pre><code>&nbsp;</code></pre>
+<pre><code>always assertion NeverUsed:</code></pre>
+<pre><code>    return phase != 3</code></pre>
+<pre><code>&nbsp;</code></pre>
+
+      </div>
+    </div>
+</div>
+</body>
+<script>
+// script.js
+
+document.addEventListener("DOMContentLoaded", function() {
+  const codeLines = document.querySelectorAll("#code pre");
+  //const lineNumbers = document.getElementById("line-numbers");
+  const codeDiv = document.getElementById("code");
+  
+  //// Function to create line numbers and assign them as clickable
+  //codeLines.forEach((line, index) => {
+  //  const lineNumber = document.createElement("div");
+  //  lineNumber.textContent = index + 1; // Line numbers are 1-indexed
+  //  lineNumber.classList.add("line-number");
+  //  lineNumber.addEventListener("click", () => highlightLine(index));
+  //  lineNumbers.appendChild(lineNumber);
+  //});
+
+  // Function to highlight a line in the code block
+  function highlightLine(lineIndex) {
+    // Remove existing highlight
+    const highlighted = codeDiv.querySelector(".highlight");
+    if (highlighted) {
+      highlighted.classList.remove("highlight");
+    }
+  
+    // Add highlight to clicked line
+    const targetLine = codeLines[lineIndex];
+    if (!targetLine) return;
+    targetLine.classList.add("highlight");
+  
+    // Scroll the code block to the target line
+    targetLine.scrollIntoView({ behavior: "auto",  block: "center" });
+  }
+
+  // Scroll the code block to make a specific line visible when a reference in content is clicked
+  document.querySelectorAll("[id^='line-']").forEach(element => {
+    element.addEventListener("click", function() {
+      const lineNumber = parseInt(this.id.split('-')[1], 10) - 1; // Get line number from ID
+      highlightLine(lineNumber);
+    });
+  });
+});
+
+</script>
+</html>

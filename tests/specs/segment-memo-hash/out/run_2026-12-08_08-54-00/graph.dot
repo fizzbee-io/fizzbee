@@ -1,0 +1,17 @@
+digraph G {
+  "0xfca08c1d7c0" [label="yield
+Actions: 0, Forks: 0
+State: {\"a\":\"ts2305843009213693951\",\"phase\":0,\"seg\":null,\"seg2\":null,\"v\":null,\"x\":null}
+", color="black" penwidth="2" ];
+  "0xfca08c1d7c0" -> "0xfca08c5a3c0" [label="Pick", color="black" penwidth="1" ];
+  "0xfca08c5a3c0" [label="yield
+Actions: 1, Forks: 1
+State: {\"a\":\"ts2305843009213693951\",\"phase\":1,\"seg\":{\"domain\":\"ts\",\"left\":2305843009213693951,\"right\":0,\"is_head\":false,\"is_tail\":true},\"seg2\":{\"domain\":\"ts\",\"left\":2305843009213693951,\"right\":0,\"is_head\":false,\"is_tail\":true},\"v\":null,\"x\":null}
+", color="black" penwidth="2" ];
+  "0xfca08c5a3c0" -> "0xfca08c5afa0" [label="ResolveSeg2", color="black" penwidth="1" ];
+  "0xfca08c5afa0" [label="yield
+Actions: 2, Forks: 2
+State: {\"a\":\"ts2305843009213693951\",\"phase\":2,\"seg\":{\"domain\":\"ts\",\"left\":2305843009213693951,\"right\":0,\"is_head\":false,\"is_tail\":true},\"seg2\":{\"domain\":\"ts\",\"left\":2305843009213693951,\"right\":0,\"is_head\":false,\"is_tail\":true,\"resolved\":3458764513820540927},\"v\":null,\"x\":\"ts3458764513820540927\"}
+", color="black" penwidth="2" ];
+  "0xfca08c5a3c0" -> "0xfca08c5afa0" [label="ResolveSeg", color="black" penwidth="1" ];
+}
