@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	ast "fizz/proto"
+
+	"go.starlark.net/starlark"
 )
 
 func names(links []*Link) []string {
@@ -47,7 +49,7 @@ func TestFoldChoiceStepsShapes(t *testing.T) {
 		path []string
 		want []string
 	}{
-		{"choice first in the path stays", []string{"Any:x=1", "Any:y=2", "A"}, []string{"Any:x=1 [y=2]", "A"}},
+		{"choices first in the path stay as they are", []string{"Any:x=1", "Any:y=2", "A", "Any:z=3"}, []string{"Any:x=1", "Any:y=2", "A [z=3]"}},
 		{"each step keeps its own choices", []string{"A", "Any:x=1", "B", "Any:x=2"}, []string{"A [x=1]", "B [x=2]"}},
 		{"a continuation's choice stays with it", []string{"A", "thread-0", "Any:x=1"}, []string{"A", "thread-0 [x=1]"}},
 		{"oneof blocks and parallel for fold too", []string{"A", "Stmt:1", "For:2", "Any:x=1"}, []string{"A [Stmt:1; For:2; x=1]"}},
@@ -69,13 +71,27 @@ func TestFoldChoiceStepsShapes(t *testing.T) {
 
 func TestFoldChoiceStepsKeepsWhatLinksCarry(t *testing.T) {
 	msg1, msg2 := &ast.Message{}, &ast.Message{}
+	end := &Node{}
 	path := []*Link{
-		{Name: "A", Type: "action", Labels: []string{"l1"}, Messages: []*ast.Message{msg1}, FailedInvariants: map[int][]int{0: {1}}},
-		{Name: "Any:x=1", Labels: []string{"l2"}, Messages: []*ast.Message{msg2}, FailedInvariants: map[int][]int{0: {2}}},
+		{Name: "A", Type: "action", Action: "A", ReqId: 2, Fairness: ast.FairnessLevel_FAIRNESS_LEVEL_FAULT,
+			Labels: []string{"l1"}, Messages: []*ast.Message{msg1}, FailedInvariants: map[int][]int{0: {1}},
+			Returns: starlark.StringDict{"r": starlark.MakeInt(1), "s": starlark.MakeInt(1)}, Weight: 0.5},
+		{Name: "Any:x=1", Node: end, ThreadsMap: map[int]int{0: 9}, Labels: []string{"l2"}, Messages: []*ast.Message{msg2},
+			FailedInvariants: map[int][]int{0: {2}}, Returns: starlark.StringDict{"r": starlark.MakeInt(2)}, Weight: 0.5},
+		{Name: "Any:y=1", Node: end, ThreadsMap: map[int]int{0: 1}},
 	}
 	got := FoldChoiceSteps(path)[0]
-	if got.Type != "action" {
-		t.Errorf("Type: got %q, want the step's", got.Type)
+	if got.Type != "action" || got.Action != "A" || got.ReqId != 2 || got.Fairness != ast.FairnessLevel_FAIRNESS_LEVEL_FAULT {
+		t.Errorf("the step's own fields: got type %q action %q thread %d fairness %v", got.Type, got.Action, got.ReqId, got.Fairness)
+	}
+	if got.Node != end || !reflect.DeepEqual(got.ThreadsMap, map[int]int{0: 1}) {
+		t.Errorf("end node or threads map not the choice's")
+	}
+	if got.Weight != 0.25 {
+		t.Errorf("Weight: got %v, want 0.25", got.Weight)
+	}
+	if want := (starlark.StringDict{"r": starlark.MakeInt(2), "s": starlark.MakeInt(1)}); got.Returns.String() != want.String() {
+		t.Errorf("Returns: got %v, want %v (the later value wins)", got.Returns, want)
 	}
 	if !reflect.DeepEqual(got.Labels, []string{"l1", "l2"}) {
 		t.Errorf("Labels: got %v", got.Labels)

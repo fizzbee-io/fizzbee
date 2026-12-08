@@ -4,6 +4,8 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+
+	"go.starlark.net/starlark"
 )
 
 // FoldChoiceSteps returns the failure path for display, with each choice
@@ -18,7 +20,9 @@ import (
 // before it in a path is always that step's action or continuation link,
 // or a choice link already folded into it. The states between the links
 // are the middle of one step, where no other thread can run; the json
-// keeps them.
+// keeps them. A choice link with no step before it (a path that starts
+// with one) is kept as it is, and so are the choice links after it: no
+// step is known to own them.
 func FoldChoiceSteps(path []*Link) []*Link {
 	return foldChoiceSteps(path, func(name, choice string, first bool) string {
 		if first {
@@ -53,14 +57,16 @@ func choiceText(name string) string {
 
 func foldChoiceSteps(path []*Link, join func(name, choice string, first bool) string) []*Link {
 	out := make([]*Link, 0, len(path))
-	choices := 0 // choices folded into out's last link
+	choices := 0    // choices folded into out's last link
+	inStep := false // out's last link is a step, with its choices folded in
 	for _, link := range path {
 		if link == nil {
 			continue
 		}
-		if len(out) == 0 || !isChoiceLink(link.Name) {
+		if !isChoiceLink(link.Name) || !inStep {
 			out = append(out, link)
 			choices = 0
+			inStep = !isChoiceLink(link.Name)
 			continue
 		}
 		out[len(out)-1] = foldLink(out[len(out)-1], link, join(out[len(out)-1].Name, choiceText(link.Name), choices == 0))
@@ -69,21 +75,36 @@ func foldChoiceSteps(path []*Link, join func(name, choice string, first bool) st
 	return out
 }
 
-// foldLink is the step link step followed by its choice link: it ends where
-// choice ends and carries what both carry.
+// foldLink is the step link step followed by its choice link. The step
+// owns what describes the step: its type, action, owner, fairness and
+// thread (ReqId). The choice owns what describes where the step got to:
+// the end node, the choice's fairness and the threads map. Labels,
+// messages and collapsed-step names are joined in order; failed
+// invariants are joined; returns are joined, a later link's value winning
+// on a name both set (an action's return is set when it ends, so it is
+// the later one); weights multiply, as they do along a collapsed path.
 func foldLink(step, choice *Link, name string) *Link {
-	merged := *choice
+	merged := *step
 	merged.Name = name
-	merged.Type = step.Type
+	merged.Node = choice.Node
+	merged.ChoiceFairness = choice.ChoiceFairness
+	merged.ThreadsMap = choice.ThreadsMap
 	merged.Labels = append(append([]string(nil), step.Labels...), choice.Labels...)
-	merged.Messages = append(append(merged.Messages[:0:0], step.Messages...), choice.Messages...)
-	if len(step.Returns) > 0 {
+	merged.Messages = append(append(step.Messages[:0:0], step.Messages...), choice.Messages...)
+	merged.Choices = append(append([]string(nil), step.Choices...), choice.Choices...)
+	if step.Weight != 0 || choice.Weight != 0 {
+		merged.Weight = linkWeight(step) * linkWeight(choice)
+	}
+	if len(step.Returns) > 0 || len(choice.Returns) > 0 {
 		merged.Returns = maps.Clone(step.Returns)
+		if merged.Returns == nil {
+			merged.Returns = starlark.StringDict{}
+		}
 		for k, v := range choice.Returns {
 			merged.Returns[k] = v
 		}
 	}
-	if len(step.FailedInvariants) > 0 {
+	if len(step.FailedInvariants) > 0 || len(choice.FailedInvariants) > 0 {
 		merged.FailedInvariants = map[int][]int{}
 		for _, m := range []map[int][]int{step.FailedInvariants, choice.FailedInvariants} {
 			for k, v := range m {
