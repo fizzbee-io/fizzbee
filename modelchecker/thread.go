@@ -690,6 +690,10 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		t.Process.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error evaluating expr: %s", stmt.AnyStmt.PyExpr), err)
 		t.Process.updateAllVariablesInScope(vars)
 		//PanicOnError(err)
+		if pop, ok := val.(*lib.Population); ok {
+			// oneof picks one member; a group splits when picked.
+			val = starlark.NewList(pop.Elems())
+		}
 		rangeVal, ok := val.(starlark.Iterable)
 		t.Process.PanicIfFalse(ok, stmt.AnyStmt.IterExpr.GetSourceInfo(), fmt.Sprintf("Loop expression %s must be iterable, got %s", stmt.AnyStmt.PyExpr, val.Type()))
 

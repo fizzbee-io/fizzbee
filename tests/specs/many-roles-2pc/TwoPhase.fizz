@@ -36,7 +36,7 @@ role TransactionManager:
         self.prepared.add(rm)
 
     atomic action Commit:
-        require (self.state == 'init' and all([rm in self.prepared for rm in rms]))
+        require (self.state == 'init' and all([rm in self.prepared for rm in rms.distinct()]))
         self.state = 'committed'
         msgs.add(('Commit'))
 
@@ -51,8 +51,8 @@ action Init:
     rms = cardinality.many(ResourceManager)
 
 always assertion ResMgrsConsistent:
-    for rm1 in rms:
-        for rm2 in rms:
+    for rm1 in rms.distinct():
+        for rm2 in rms.distinct():
             if rm1.state == 'committed' and rm2.state == 'aborted':
                 return False
     return True

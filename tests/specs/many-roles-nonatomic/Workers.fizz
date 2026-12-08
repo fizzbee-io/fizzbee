@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+---
+# A non-atomic action on a MANY role group. The member that acts splits
+# off at the action start and keeps its own thread across the yield; a
+# member a thread still holds never merges back. Its abstract states match
+# the union of the exact runs with 2 to 6 workers.
+
+symmetric role W:
+    action Init:
+        self.state = "idle"
+
+    action Work:
+        require self.state == "idle"
+        self.state = "busy"
+        self.state = "done"
+
+action Init:
+    ws = cardinality.many(W)
+
+always assertion KnownStates:
+    return all([w.state in ("idle", "busy", "done") for w in ws.distinct()])

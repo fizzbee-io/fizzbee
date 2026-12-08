@@ -2837,15 +2837,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	}
 	if yield {
 		node.Process.mergeCopies()
-		if node.Process.hasRoleGroups() {
-			// Each split mints a fresh role ID; only canonical renaming
-			// makes equal groups reached by different paths the same
-			// state. Without it the state space never closes.
-			node.Process.PanicIfFalse(!p.disableSymmetryReduction || p.simulation, nil,
-				"cardinality.many needs symmetry reduction: without it every split creates a new role ID and the state space is unbounded. Remove --no-symmetry-reduction, or use a fixed number of roles.")
-			node.Process.mergeRoleGroups()
-			node.Process.checkGroupReferences()
-		}
+		p.normalizeRoleGroups(node.Process)
 	}
 	if node.ThreadProgress {
 		node.Enable()
@@ -3157,6 +3149,8 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	if role == nil || !p.durabilitySpec.HasDurabilitySpec(role.Name) {
 		return nil, nil
 	}
+	node.Process.PanicIfFalse(role.Copies == nil || !role.Copies.IsMany(), nil,
+		fmt.Sprintf("Crashing one member of the MANY role group %s is not supported yet", role.RefStringShort()))
 	crashFork := node.Process.Fork()
 	crashFork.Name = "crash"
 	crashFork.Labels = append(crashFork.Labels, fmt.Sprintf("crash-%s", role.RefString()))
@@ -3176,6 +3170,7 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	}
 	// Reset ephemeral variables
 	p.ResetEphemeralVariables(crashNode, role)
+	p.normalizeRoleGroups(crashNode.Process)
 	crashNode.Enable()
 
 	failedInvariants := CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))
@@ -3221,10 +3216,28 @@ func (p *Processor) crashThread(node *Node) {
 	p.attachCrashFork(node, crashFork)
 }
 
+// normalizeRoleGroups merges interchangeable MANY role group instances
+// and checks the references to groups, at every state that is stored: a
+// yield or a crash.
+func (p *Processor) normalizeRoleGroups(proc *Process) {
+	if !proc.hasRoleGroups() {
+		return
+	}
+	// Each split mints a fresh role ID; only canonical renaming makes
+	// equal groups reached by different paths the same state. Without it
+	// the state space never closes.
+	proc.PanicIfFalse(!p.disableSymmetryReduction || p.simulation, nil,
+		"cardinality.many needs symmetry reduction: without it every split creates a new role ID and the state space is unbounded. Remove --no-symmetry-reduction, or use a fixed number of roles.")
+	proc.mergeRoleGroups()
+	proc.checkGroupReferences()
+}
+
 // attachCrashFork adds crashFork, a copy of node's process with the
 // crashed thread gone, as node's crash successor.
 func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	crashFork.Name = "crash"
+	// The crashed thread no longer holds its role: it may merge now.
+	p.normalizeRoleGroups(crashFork)
 	crashNode := node.ForkForAlternatePaths(crashFork, "crash")
 	if !p.ShouldScheduleNode(crashNode) {
 		return

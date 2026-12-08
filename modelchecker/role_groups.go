@@ -21,11 +21,20 @@ package modelchecker
 //     IDs leaves the state unchanged, ignoring their counts. The counts add
 //     (ONE + ONE is MANY), and the merged-away instance's population
 //     references are removed.
+//   - Busy members stay apart. A member referenced individually, such as
+//     the self of a running thread (a non-atomic action between its
+//     steps) or a field or local, is never merged: the reference names it.
+//     It can merge again once the reference is gone.
 //
-// Only atomic role actions are covered so far; liveness is not.
+// The walks below open the containers they know. A group referenced from
+// inside any other value type is an error, not skipped: a reference left
+// behind would silently change the state space.
+//
+// Liveness is not covered yet.
 
 import (
 	"fmt"
+	"slices"
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -119,6 +128,13 @@ func containsRole(v starlark.Value, r *lib.Role, seen map[starlark.Value]bool) b
 		return false
 	}
 	switch x := v.(type) {
+	case *lib.Population:
+		seen[v] = true
+		for _, e := range x.Elems() {
+			if containsRole(e, r, seen) {
+				return true
+			}
+		}
 	case *starlark.List, *starlark.Set, *lib.Bag, *lib.GenericSet:
 		seen[v] = true
 		it := v.(starlark.Iterable).Iterate()
@@ -181,8 +197,9 @@ func (p *Process) walkContainers(visit func(v starlark.Value)) {
 			return
 		}
 		switch v.(type) {
-		case *starlark.List, *starlark.Set, *lib.Bag, *starlark.Dict, *lib.Struct, *starlarkstruct.Struct, *lib.GenericSet, *lib.GenericMap:
+		case *starlark.List, *starlark.Set, *lib.Bag, *lib.Population, *starlark.Dict, *lib.Struct, *starlarkstruct.Struct, *lib.GenericSet, *lib.GenericMap:
 		default:
+			p.checkOpaque(v)
 			return
 		}
 		if seen[v] {
@@ -208,6 +225,10 @@ func (p *Process) walkContainers(visit func(v starlark.Value)) {
 			for _, name := range x.AttrNames() {
 				fv, _ := x.Attr(name)
 				walk(fv)
+			}
+		case *lib.Population:
+			for _, e := range slices.Clone(x.Elems()) {
+				walk(e)
 			}
 		default:
 			it := v.(starlark.Iterable).Iterate()
@@ -237,6 +258,74 @@ func iterElems(v starlark.Iterable) []starlark.Value {
 		elems = append(elems, e)
 	}
 	return elems
+}
+
+// isLeaf reports whether v holds no other values the walks must see.
+func isLeaf(v starlark.Value) bool {
+	switch v.(type) {
+	case nil, starlark.String, starlark.Int, starlark.Bool, starlark.NoneType, starlark.Float, starlark.Bytes,
+		*lib.ModelValue, *lib.SymmetricValue, *lib.CardinalityCounter, *lib.Role,
+		*starlark.Function, *starlark.Builtin:
+		return true
+	}
+	switch v.Type() {
+	case "module", "failed_module", "range":
+		return true
+	}
+	return false
+}
+
+// holdsGroup reports whether a value of a type the walks do not open
+// reaches a MANY role group, looking through whatever it exposes.
+func holdsGroup(v starlark.Value, depth int) bool {
+	if depth > 20 || isLeaf(v) {
+		if r, ok := v.(*lib.Role); ok {
+			return r.Copies != nil
+		}
+		return false
+	}
+	switch x := v.(type) {
+	case starlark.IterableMapping:
+		for _, item := range x.Items() {
+			if holdsGroup(item[0], depth+1) || holdsGroup(item[1], depth+1) {
+				return true
+			}
+		}
+		return false
+	case starlark.Iterable:
+		for _, e := range iterElems(x) {
+			if holdsGroup(e, depth+1) {
+				return true
+			}
+		}
+		return false
+	case starlark.HasAttrs:
+		for _, name := range x.AttrNames() {
+			fv, err := x.Attr(name)
+			if err == nil && fv != nil && holdsGroup(fv, depth+1) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkOpaque fails when a value of a type the walks do not open holds a
+// group: its references could not follow a split or merge.
+func (p *Process) checkOpaque(v starlark.Value) {
+	if isLeaf(v) {
+		return
+	}
+	p.PanicIfFalse(!holdsGroup(v, 0), nil,
+		fmt.Sprintf("A MANY role group is referenced from inside a %s, which cardinality.many does not support yet. "+
+			"Keep group members in a set, bag, dict key, list, tuple or record.", v.Type()))
+}
+
+// unsupportedRef fails when a container the walks open but cannot update
+// in place refers to r.
+func (p *Process) unsupportedRef(v starlark.Value, r *lib.Role) {
+	p.PanicIfFalse(!refersTo(v, r), nil,
+		fmt.Sprintf("MANY role %s in a %s is not supported yet", r.Name, v.Type()))
 }
 
 // copyPopulationRefs duplicates every population reference to old for
@@ -270,6 +359,12 @@ func (p *Process) copyPopulationRefs(old, newRole *lib.Role) {
 					p.PanicOnError(nil, "MANY role split", x.Insert(subst(e)))
 				}
 			}
+		case *lib.Population:
+			for _, e := range slices.Clone(x.Elems()) {
+				if refersTo(e, old) {
+					p.PanicOnError(nil, "MANY role split", x.Insert(subst(e)))
+				}
+			}
 		case *starlark.Dict:
 			for _, item := range x.Items() {
 				if refersTo(item[0], old) {
@@ -277,8 +372,7 @@ func (p *Process) copyPopulationRefs(old, newRole *lib.Role) {
 				}
 			}
 		case *lib.GenericSet, *lib.GenericMap:
-			p.PanicIfFalse(!refersTo(v, old), nil,
-				fmt.Sprintf("MANY role %s in a %s is not supported yet", old.Name, v.Type()))
+			p.unsupportedRef(v, old)
 		}
 	})
 }
@@ -301,6 +395,13 @@ func (p *Process) removePopulationRefs(r *lib.Role) {
 					p.PanicOnError(nil, "MANY role merge", err)
 				}
 			}
+		case *lib.Population:
+			for _, e := range slices.Clone(x.Elems()) {
+				if refersTo(e, r) {
+					_, err := x.Delete(e)
+					p.PanicOnError(nil, "MANY role merge", err)
+				}
+			}
 		case *starlark.Dict:
 			for _, item := range x.Items() {
 				if refersTo(item[0], r) {
@@ -308,6 +409,8 @@ func (p *Process) removePopulationRefs(r *lib.Role) {
 					p.PanicOnError(nil, "MANY role merge", err)
 				}
 			}
+		case *lib.GenericSet, *lib.GenericMap:
+			p.unsupportedRef(v, r)
 		}
 	})
 }
@@ -432,11 +535,15 @@ func (p *Process) mergeRoleGroups() {
 				groups = append(groups, r)
 			}
 		}
+		held := p.individuallyReferenced()
 		var tester *swapTester
 	outer:
 		for i := 0; i < len(groups); i++ {
 			for j := i + 1; j < len(groups); j++ {
 				a, b := groups[i], groups[j]
+				if held[a] || held[b] {
+					continue
+				}
 				if a.Name != b.Name || a.Fields.String() != b.Fields.String() || a.Params.String() != b.Params.String() {
 					continue
 				}
@@ -469,18 +576,17 @@ func (p *Process) mergeRoleGroups() {
 	}
 }
 
-// checkGroupReferences reports a MANY group stored where it names one
-// member: a field, a global, a local, a list slot, a dict value or a tuple
-// outside a set, bag or dict key.
-func (p *Process) checkGroupReferences() {
+// visitRoleRefs calls visit for every reference to a role in the state,
+// with whether it is a population reference (an element of a set, bag or
+// population, or a dict key, or inside a tuple or record that is one) and
+// where it was found. A thread's self is an individual reference.
+func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where string)) {
 	seen := map[starlark.Value]bool{}
 	var check func(v starlark.Value, population bool, where string)
 	check = func(v starlark.Value, population bool, where string) {
 		switch x := v.(type) {
 		case *lib.Role:
-			p.PanicIfFalse(population || x.Copies == nil || !x.Copies.IsMany(), nil,
-				fmt.Sprintf("%s holds the MANY group %s where one member is expected. "+
-					"Pick one member with oneof, or keep the group in a set or bag.", where, x.RefStringShort()))
+			visit(x, population, where)
 			return
 		case starlark.Tuple:
 			for _, e := range x {
@@ -492,6 +598,11 @@ func (p *Process) checkGroupReferences() {
 			return
 		}
 		switch x := v.(type) {
+		case *lib.Population:
+			seen[v] = true
+			for _, e := range x.Elems() {
+				check(e, true, where)
+			}
 		case *starlark.Set, *lib.Bag, *lib.GenericSet:
 			seen[v] = true
 			for _, e := range iterElems(x.(starlark.Iterable)) {
@@ -539,6 +650,69 @@ func (p *Process) checkGroupReferences() {
 			check(fv, false, "Field "+r.RefStringShort()+"."+name)
 		})
 	}
+	checkFrame := func(f *CallFrame, where string) {
+		if f == nil {
+			return
+		}
+		if f.obj != nil {
+			visit(f.obj, false, where+" self")
+		}
+		for name, v := range f.vars {
+			check(v, false, where+" local "+name)
+		}
+		for sc := f.scope; sc != nil; sc = sc.parent {
+			for name, v := range sc.vars {
+				check(v, false, where+" local "+name)
+			}
+		}
+	}
+	for _, t := range p.Threads {
+		if t == nil {
+			continue
+		}
+		for _, f := range t.Stack.RawArray() {
+			checkFrame(f, "Thread "+f.Name)
+		}
+	}
+	for _, msgs := range p.ChannelMessages {
+		for _, m := range msgs {
+			checkFrame(m.frame, "Message")
+			for name, v := range m.params {
+				check(v, false, "Message param "+name)
+			}
+		}
+	}
+}
+
+// individuallyReferenced returns the role instances some individual
+// reference names: these must not merge.
+func (p *Process) individuallyReferenced() map[*lib.Role]bool {
+	held := map[*lib.Role]bool{}
+	p.visitRoleRefs(func(r *lib.Role, population bool, _ string) {
+		if !population {
+			held[r] = true
+		}
+	})
+	return held
+}
+
+// checkGroupReferences reports a MANY group stored where it names one
+// member: a field, a global, a local, a thread's self, a list slot, a dict
+// value or a tuple outside a set, bag, population or dict key.
+func (p *Process) checkGroupReferences() {
+	live := make(map[*lib.Role]bool, len(p.Roles))
+	for _, r := range p.Roles {
+		live[r] = true
+	}
+	p.visitRoleRefs(func(r *lib.Role, population bool, where string) {
+		// A split or merge that missed a reference leaves it naming a
+		// role instance the state no longer has.
+		p.PanicIfFalse(live[r], nil,
+			fmt.Sprintf("internal error: %s refers to %s, which a MANY role split or merge removed", where, r.RefStringShort()))
+		p.PanicIfFalse(population || r.Copies == nil || !r.Copies.IsMany(), nil,
+			fmt.Sprintf("%s holds the MANY group %s where one member is expected. "+
+				"Pick one member with oneof, or keep the group in a set or bag.", where, r.RefStringShort()))
+	})
 }
 
 // hasRoleGroups reports whether any role instance is a group.

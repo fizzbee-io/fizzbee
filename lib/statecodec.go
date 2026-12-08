@@ -81,11 +81,12 @@ const (
 	vtChannel  // id, name, ordering, delivery, blocking
 	vtDomain   // name, limit, kind, divergence, start, flags
 	vtSymValues
-	vtRange  // start, stop, step
-	vtOpaque // index into the CodecContext's opaque table
-	vtGlobal // name of a spec-level global (a function or builtin)
-	vtCard   // cardinality counter: value code
-	tagExt   = 0xFF
+	vtRange      // start, stop, step
+	vtOpaque     // index into the CodecContext's opaque table
+	vtGlobal     // name of a spec-level global (a function or builtin)
+	vtCard       // cardinality counter: value code
+	vtPopulation // count, elements in canonical order
+	tagExt       = 0xFF
 )
 
 // maxValueDepth bounds how deeply values nest, so corrupt or hostile input
@@ -840,6 +841,13 @@ func (w *StateWriter) writeValue(v starlark.Value) error {
 		w.register(v)
 		w.buf = append(w.buf, vtBag)
 		return w.writeUnordered(x.elems)
+	case *Population:
+		if w.ref(v) {
+			return nil
+		}
+		w.register(v)
+		w.buf = append(w.buf, vtPopulation)
+		return w.writeUnordered(x.bag.elems)
 	case *GenericMap:
 		if w.ref(v) {
 			return nil
@@ -1485,6 +1493,15 @@ func (r *StateReader) readValue() (starlark.Value, error) {
 		}
 		bag.elems = elems
 		return bag, nil
+	case vtPopulation:
+		pop := &Population{bag: &Bag{}}
+		r.register(pop)
+		elems, err := r.readValues()
+		if err != nil {
+			return nil, err
+		}
+		pop.bag.elems = elems
+		return pop, nil
 	case vtGenMap:
 		m := &GenericMap{}
 		r.register(m)

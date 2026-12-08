@@ -296,6 +296,20 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 			*newBag = *lib.NewBag(elems)
 		}
 		return newBag, nil
+	case "population":
+		pop := value.(*lib.Population)
+		newPop := lib.NewPopulation(nil)
+		refs[value] = newPop
+		elems, err := deepCloneIterableToList(starlark.NewList(pop.Elems()), refs, permutations, alt)
+		if err != nil {
+			return nil, err
+		}
+		if permutations == nil {
+			*newPop = *lib.PopulationFromSortedSlice(elems)
+		} else {
+			*newPop = *lib.NewPopulation(elems)
+		}
+		return newPop, nil
 	case "role":
 		r := value.(*lib.Role)
 		prefix := r.Name

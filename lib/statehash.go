@@ -319,7 +319,7 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 		for _, el := range elems {
 			e.WriteValue(el, depth+1)
 		}
-	case "set", "genericset", "bag":
+	case "set", "genericset", "bag", "population":
 		elems := collect(v)
 		e.buf = append(e.buf, tagSet)
 		e.buf = binary.AppendUvarint(e.buf, uint64(len(elems)))
@@ -363,6 +363,9 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 }
 
 func collect(v starlark.Value) []starlark.Value {
+	if p, ok := v.(*Population); ok {
+		return p.Elems()
+	}
 	iter := v.(starlark.Iterable).Iterate()
 	defer iter.Done()
 	var x starlark.Value

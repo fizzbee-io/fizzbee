@@ -199,8 +199,8 @@ var CardinalityModule = &starlarkstruct.Module{
 }
 
 // makeCardinalityMany: cardinality.many(Role) creates one instance of a
-// symmetric role that stands for MANY identical members, and returns a bag
-// holding it. The role's Init runs as for any role created by a statement.
+// symmetric role that stands for MANY identical members, and returns a
+// population holding it. The role's Init runs as for any role created by a statement.
 // The engine splits a member off when one acts or is picked by oneof, and
 // merges members back when they are interchangeable.
 func makeCardinalityMany(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
@@ -220,7 +220,7 @@ func makeCardinalityMany(t *starlark.Thread, b *starlark.Builtin, args starlark.
 		return nil, fmt.Errorf("cardinality.many: role %s must be declared symmetric", r.Name)
 	}
 	r.Copies = NewCardinalityCounter(2)
-	return NewBag([]starlark.Value{r}), nil
+	return NewPopulation([]starlark.Value{r}), nil
 }
 
 // makeCardinalityCounter: cardinality.counter(n=0)
