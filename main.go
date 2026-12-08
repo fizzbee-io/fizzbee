@@ -1551,7 +1551,10 @@ func extractTransitionPath(from *modelchecker.Node, to *modelchecker.Node) []*mo
 }
 
 func GenerateFailurePath(srcFileName string, failurePath []*modelchecker.Link, invariant *modelchecker.InvariantPosition, outDir string) {
-	modelchecker.WriteFailurePathStates(os.Stdout, failurePath)
+	// The printed trace, the dot file and the html show each choice as part
+	// of the step it was made in; the json keeps every link.
+	display := modelchecker.FoldChoiceSteps(failurePath)
+	modelchecker.WriteFailurePathStates(os.Stdout, display)
 	if !isPlayground {
 		errJsonFileName := filepath.Join(outDir, "error-graph.json")
 		bytes, err := json.MarshalIndent(failurePath, "", "  ")
@@ -1566,12 +1569,12 @@ func GenerateFailurePath(srcFileName string, failurePath []*modelchecker.Link, i
 		fmt.Printf("Writen graph json: %s\n", errJsonFileName)
 	}
 
-	dotStr := modelchecker.GenerateFailurePath(failurePath, "", invariant)
+	dotStr := modelchecker.GenerateFailurePath(display, "", invariant)
 	err := writeErrorDotFile(outDir, dotStr)
 	if err != nil {
 		return
 	}
-	err = modelchecker.GenerateFailurePathHtml(srcFileName, failurePath, invariant, outDir)
+	err = modelchecker.GenerateFailurePathHtml(srcFileName, display, invariant, outDir)
 	if err != nil {
 		return
 	}
