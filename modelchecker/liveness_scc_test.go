@@ -111,15 +111,7 @@ func TestSccGraphOwners(t *testing.T) {
 	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
 		base = filepath.Join(dir, "_main")
 	}
-	file, err := readAstFromFile(filepath.Join(base, "modelchecker/testdata/liveness/RoleOwners.json"))
-	require.Nil(t, err)
-	stateConfig := &ast.StateSpaceOptions{Options: &ast.Options{MaxActions: 100, MaxConcurrentActions: 2}}
-	p := NewProcessor([]*ast.File{file}, stateConfig, false, 0, "", "", false, nil, nil, "")
-	root, _, err := p.Start()
-	require.Nil(t, err)
-	nodes, _, _, _ := GetAllNodes(root, stateConfig.GetOptions().GetMaxActions())
-	s := newSccGraph(root, nodes)
-	require.NotNil(t, s.g.Owner)
+	s := ownedSccGraph(t, filepath.Join(base, "modelchecker/testdata/liveness/RoleOwners.json"), true)
 
 	kinds := map[string]bool{}
 	owners := map[int]bool{}
@@ -147,4 +139,72 @@ func TestSccGraphOwners(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{"action": true, "choice": true, "thread": true}, kinds)
 	assert.Len(t, owners, 2, "one owner per worker")
+}
+
+// A role's fair<fault> action whose continuation yields, calls into another
+// role's serial function and runs a parallel section. Every step of it is
+// crash-class and owned by no one; the strong identity that keeps a started
+// fault going belongs to the role whose frame runs it: Server in Glitch's
+// own body and parallel section, Store inside Store.Bump.
+func TestSccGraphFaultOwners(t *testing.T) {
+	base := ".."
+	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
+		base = filepath.Join(dir, "_main")
+	}
+	s := ownedSccGraph(t, filepath.Join(base, "modelchecker/testdata/liveness/RoleFaultOwners.json"), false)
+
+	ownerOfRole := map[string]int{}
+	where := map[string]bool{}
+	for a, key := range s.actionKeys {
+		name := key[:strings.LastIndexByte(key, '#')]
+		if s.g.Actions[a] != liveness.Strong {
+			assert.Equal(t, -1, s.g.Owner[a], "crash-class step %q", key)
+			continue
+		}
+		require.True(t, strings.HasPrefix(name, "thread-"), "continuation %q", key)
+		role := name[strings.LastIndexByte(name, '|')+1:]
+		o := s.g.Owner[a]
+		require.GreaterOrEqual(t, o, 0, "continuation %q has no owner", key)
+		if prev, ok := ownerOfRole[role]; ok {
+			assert.Equal(t, prev, o, "continuation %q", key)
+		}
+		ownerOfRole[role] = o
+		switch {
+		case strings.Contains(name, "Functions[0]"):
+			assert.Equal(t, "Store#0", role, key)
+			where["nested call"] = true
+		case strings.Contains(name, "Block.Stmts[2].Block"):
+			assert.Equal(t, "Server#0", role, key)
+			where["parallel"] = true
+		default:
+			assert.Equal(t, "Server#0", role, key)
+			where["body"] = true
+		}
+	}
+	assert.Equal(t, map[string]bool{"body": true, "nested call": true, "parallel": true}, where)
+	assert.NotEqual(t, ownerOfRole["Server#0"], ownerOfRole["Store#0"])
+}
+
+// ownedSccGraph explores the spec in file and builds its liveness graph.
+// Wherever an owned action is enabled, its owner must be alive: the frame
+// running a continuation keeps its role reachable.
+func ownedSccGraph(t *testing.T, file string, crashOnYield bool) *sccGraph {
+	t.Helper()
+	f, err := readAstFromFile(file)
+	require.Nil(t, err)
+	stateConfig := &ast.StateSpaceOptions{Options: &ast.Options{MaxActions: 100, MaxConcurrentActions: 2, CrashOnYield: &crashOnYield}}
+	p := NewProcessor([]*ast.File{f}, stateConfig, false, 0, "", "", false, nil, nil, "")
+	root, _, err := p.Start()
+	require.Nil(t, err)
+	nodes, _, _, _ := GetAllNodes(root, stateConfig.GetOptions().GetMaxActions())
+	s := newSccGraph(root, nodes)
+	require.NotNil(t, s.g.Owner)
+	for n, enabled := range s.g.Enabled {
+		for _, a := range enabled {
+			if o := s.g.Owner[a]; o >= 0 {
+				assert.Contains(t, s.g.Alive[n], o, "owner of %q is dead at node %d, where it is enabled", s.actionKeys[a], n)
+			}
+		}
+	}
+	return s
 }
