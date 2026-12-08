@@ -289,6 +289,13 @@ func TestInvalidGraph(t *testing.T) {
 		{NumNodes: 2, Accept: []uint64{0}},
 		{NumNodes: 1, NumAcceptSets: 65},
 		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Crash + 1}},
+		// Owner and Alive must agree: lengths, indexes, duplicates.
+		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Weak}, Owner: []int{0}},
+		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Weak}, Owner: []int{-2}, Alive: [][]int{nil}},
+		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Weak}, Owner: []int{0}, Alive: [][]int{{1}}},
+		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Weak}, Owner: []int{0}, Alive: [][]int{{-1}}},
+		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Weak}, Owner: []int{0}, Alive: [][]int{{0, 0}}},
+		{NumNodes: 1, Actions: []liveness.Fairness{liveness.Weak}, Alive: [][]int{{0}}},
 	} {
 		if _, err := liveness.Check(g); err == nil {
 			t.Errorf("no error for %+v", *g)
@@ -334,11 +341,13 @@ func TestFairnessFollowsTheInstance(t *testing.T) {
 	}
 }
 
-// One component holds two cycles. On A -> B -> A the same runner
-// incarnation stays alive with its strong Finish enabled and never taken: a
-// loop confined to it is unfair. On A -> C -> D -> A the runner dies at C and
-// a new incarnation with the same id is alive at D, so no incarnation is
-// enabled forever and a loop through C owes nothing. The dead node must not
+// One component holds two cycles. On A -> B -> A the runner stays alive
+// with its strong Finish enabled and never taken: a loop confined to it is
+// unfair. On A -> C -> D -> A the runner's id is absent at C, so no
+// incarnation is enabled forever and a loop through C owes nothing. The graph
+// knows ids, not incarnations: that an id alive at both ends of an edge is
+// one incarnation is the caller's precondition (Graph.Alive), tested where
+// the model checker builds the graph. The dead node must not
 // excuse a loop that stays on A -> B, so any counterexample must pass
 // through C; without the A -> C exit there is none.
 func TestDeadNodeDoesNotExcuseAliveCycle(t *testing.T) {
@@ -383,5 +392,37 @@ func TestDeadNodeDoesNotExcuseAliveCycle(t *testing.T) {
 		if !visitsC {
 			t.Fatalf("loop %+v avoids the dead node C, so it keeps one incarnation alive and is unfair", *l)
 		}
+	}
+}
+
+// An owned strong action that the component takes, but not on the first
+// path the witness follows, must still be taken by the reported loop. A
+// loops through B, where Finish (owned, alive everywhere) is enabled, and
+// through C, the only node that takes it.
+func TestWitnessTakesOwnedActionOfComponent(t *testing.T) {
+	const a, b, c = 0, 1, 2
+	const step, finish = 0, 1
+	g := &liveness.Graph{
+		NumNodes: 3,
+		Init:     []int{a},
+		Actions:  []liveness.Fairness{liveness.Unfair, liveness.Strong},
+		Owner:    []int{-1, 0},
+		Alive:    [][]int{{0}, {0}, {0}},
+		Edges: []liveness.Edge{
+			{From: a, To: b, Action: step},
+			{From: b, To: a, Action: step},
+			{From: a, To: c, Action: step},
+			{From: c, To: a, Action: finish},
+		},
+		Enabled: [][]int{{step}, {step, finish}, {finish}},
+	}
+	g.SetAlwaysEventually([]bool{false, false, false})
+	g.FailsIfStuck = nil
+	l := mustCheck(t, g)
+	if l == nil {
+		t.Fatal("want a counterexample")
+	}
+	if !loopActions(g, l)[finish] {
+		t.Fatalf("loop %+v skips Finish, which B enables", *l)
 	}
 }

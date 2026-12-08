@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -96,10 +95,14 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 	// Fairness is owed by a role instance, not by its id (Graph.Owner).
 	// Only plain roles: a symmetric link renames ids, which the
 	// instance identity doesn't follow yet (issue #427).
-	plain := plainRoleNames(root)
-	owners := map[string]int{}
+	type ownerKey struct {
+		name string
+		ref  int64
+	}
+	owners := map[ownerKey]int{}
 	var owner []int
-	ownerOf := func(a int, name string) {
+	ownerSeen := map[int]bool{}
+	ownerOf := func(a int, ro *RoleOwner) {
 		for len(owner) <= a {
 			owner = append(owner, -1)
 		}
@@ -107,15 +110,20 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 		if f != liveness.Weak && f != liveness.Strong {
 			return
 		}
-		ref := fairnessOwner(name)
-		if ref == "" || !plain[ref[:strings.IndexByte(ref, '#')]] {
-			return
+		o := -1
+		if ro != nil && !ro.Symmetric {
+			k := ownerKey{ro.Name, ro.Ref}
+			var ok bool
+			if o, ok = owners[k]; !ok {
+				o = len(owners)
+				owners[k] = o
+			}
 		}
-		o, ok := owners[ref]
-		if !ok {
-			o = len(owners)
-			owners[ref] = o
+		// One identity names one action, so it can't have two owners.
+		if ownerSeen[a] && owner[a] != o {
+			panic(fmt.Sprintf("fairness identity %q has two owners", s.actionKeys[a]))
 		}
+		ownerSeen[a] = true
 		owner[a] = o
 	}
 
@@ -146,7 +154,7 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 					name, f, _ = fairnessLinkName(node, link)
 					if isFairLevel(f) {
 						enabled = actionOf(name, toLivenessFairness(f))
-						ownerOf(enabled, name)
+						ownerOf(enabled, fairnessLinkOwner(node, link))
 					}
 				}
 				a = actionOf(name, liveness.Crash)
@@ -155,7 +163,7 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 				// strong fairness for fair choices and thread switches.
 				name, f, _ := fairnessLinkName(node, link)
 				a = actionOf(name, toLivenessFairness(f))
-				ownerOf(a, name)
+				ownerOf(a, fairnessLinkOwner(node, link))
 			default:
 				// Steps inside an action are neither observed nor counted as
 				// taking an observed action.
@@ -188,7 +196,7 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 				if r == nil || r.Symmetric {
 					continue
 				}
-				if o, ok := owners[r.RefStringShort()]; ok {
+				if o, ok := owners[ownerKey{r.Name, r.GetRef()}]; ok {
 					s.g.Alive[i] = append(s.g.Alive[i], o)
 				}
 			}
@@ -197,38 +205,15 @@ func newPartialSccGraph(root *Node, nodes []*Node, isOpen func(*Node) bool) *scc
 	return s
 }
 
-// ownerPattern finds the role instance a fairness identity belongs to: an
-// action of the instance ("Role#3.Action"), or a choice or thread switch
-// running on it ("...|pc|Role#3").
-var ownerPattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*#[0-9]+)\.|\|([A-Za-z_][A-Za-z0-9_]*#[0-9]+)$`)
-
-// fairnessOwner returns the role instance ("Role#3") a fairness identity
-// from fairnessLinkName belongs to, or "" when it belongs to none.
-func fairnessOwner(name string) string {
-	m := ownerPattern.FindStringSubmatch(name)
-	if m == nil {
-		return ""
+// fairnessLinkOwner returns the role instance the fairness identity of
+// fairnessLinkName(node, link) belongs to, or nil for none: the instance a
+// choice or thread switch runs on, else the instance whose action the link
+// starts.
+func fairnessLinkOwner(node *Node, link *Link) *RoleOwner {
+	if strings.HasPrefix(link.Name, "Any:") || strings.HasPrefix(link.Name, "thread-") {
+		return roleOwnerOf(node.currentThread().currentFrame().obj)
 	}
-	if m[1] != "" {
-		return m[1]
-	}
-	return m[2]
-}
-
-// plainRoleNames returns the names of the spec's non-symmetric roles.
-func plainRoleNames(root *Node) map[string]bool {
-	names := map[string]bool{}
-	if root == nil || root.Process == nil {
-		return names
-	}
-	for _, file := range root.Process.Files {
-		for _, role := range file.GetRoles() {
-			if !slices.Contains(role.Modifiers, "symmetric") {
-				names[role.Name] = true
-			}
-		}
-	}
-	return names
+	return link.Owner
 }
 
 func toLivenessFairness(f ast.FairnessLevel) liveness.Fairness {

@@ -3,6 +3,7 @@ package modelchecker
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	ast "fizz/proto"
@@ -99,4 +100,51 @@ func TestSymmetricFairActions(t *testing.T) {
 	assert.Empty(t, SymmetricFairActions(file), "no liveness assertion")
 	file.Invariants = []*ast.Invariant{{Name: "Done", Always: true, Eventually: true}}
 	assert.Equal(t, []string{"Worker.Work"}, SymmetricFairActions(file))
+}
+
+// Every fairness identity a role instance owns gets that instance as its
+// owner: a role's fair action, a fair choice inside it, and a thread switch
+// of its parallel block. The names are only this test's oracle; the
+// adapter reads owners from the links and frames.
+func TestSccGraphOwners(t *testing.T) {
+	base := ".."
+	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
+		base = filepath.Join(dir, "_main")
+	}
+	file, err := readAstFromFile(filepath.Join(base, "modelchecker/testdata/liveness/RoleOwners.json"))
+	require.Nil(t, err)
+	stateConfig := &ast.StateSpaceOptions{Options: &ast.Options{MaxActions: 100, MaxConcurrentActions: 2}}
+	p := NewProcessor([]*ast.File{file}, stateConfig, false, 0, "", "", false, nil, nil, "")
+	root, _, err := p.Start()
+	require.Nil(t, err)
+	nodes, _, _, _ := GetAllNodes(root, stateConfig.GetOptions().GetMaxActions())
+	s := newSccGraph(root, nodes)
+	require.NotNil(t, s.g.Owner)
+
+	kinds := map[string]bool{}
+	owners := map[int]bool{}
+	for a, key := range s.actionKeys {
+		f := s.g.Actions[a]
+		if f != liveness.Weak && f != liveness.Strong {
+			continue
+		}
+		name := key[:strings.LastIndexByte(key, '#')]
+		owned := strings.HasPrefix(name, "Worker#") || strings.Contains(name, "|Worker#")
+		if !owned {
+			assert.Equal(t, -1, s.g.Owner[a], "action %q", key)
+			continue
+		}
+		assert.GreaterOrEqual(t, s.g.Owner[a], 0, "action %q has no owner", key)
+		owners[s.g.Owner[a]] = true
+		switch {
+		case strings.HasPrefix(name, "Any:"):
+			kinds["choice"] = true
+		case strings.HasPrefix(name, "thread-"):
+			kinds["thread"] = true
+		default:
+			kinds["action"] = true
+		}
+	}
+	assert.Equal(t, map[string]bool{"action": true, "choice": true, "thread": true}, kinds)
+	assert.Len(t, owners, 2, "one owner per worker")
 }

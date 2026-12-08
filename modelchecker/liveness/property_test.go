@@ -107,7 +107,7 @@ func randomGraph(r source) *liveness.Graph {
 		}
 		g.Alive = make([][]int, n)
 		for v := range g.Alive {
-			for o := 0; o < 2; o++ {
+			for o := 0; o < numOwners(g); o++ {
 				if r.Intn(3) != 0 {
 					g.Alive[v] = append(g.Alive[v], o)
 				}
@@ -251,7 +251,11 @@ func addUnreachable(g *liveness.Graph, r *rand.Rand) *liveness.Graph {
 	if g.Owner != nil {
 		h.Alive = append([][]int(nil), g.Alive...)
 		for i := 0; i < extra; i++ {
-			h.Alive = append(h.Alive, []int{r.Intn(2)})
+			var alive []int
+			if o := numOwners(g); o > 0 {
+				alive = []int{r.Intn(o)}
+			}
+			h.Alive = append(h.Alive, alive)
 		}
 	}
 	return &h
@@ -295,4 +299,13 @@ func FuzzCheck(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		checkAgainstOracle(t, randomGraph(&byteSource{data: data}))
 	})
+}
+
+// numOwners is the number of role instances g's actions name.
+func numOwners(g *liveness.Graph) int {
+	n := 0
+	for _, o := range g.Owner {
+		n = max(n, o+1)
+	}
+	return n
 }
