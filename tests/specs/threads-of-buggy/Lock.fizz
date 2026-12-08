@@ -20,7 +20,7 @@ serial action UseResource:
     atomic:
         pass  # remainder
     acquire:
-        require BUGGY or (not locked)
+        require BUGGY or not locked
         locked = True
     cs:
         atomic:

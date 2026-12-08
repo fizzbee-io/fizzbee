@@ -2348,7 +2348,7 @@ always assertion MutualExclusion:
     return threads.inside("UseResource.cs").count() <= 1
 
 exists assertion TwoWaitingWhileLocked:
-    return (threads.at("UseResource.acquire").count() == 2) and locked
+    return threads.at("UseResource.acquire").count() == 2 and locked
 ```
 
 As in the textbook layout, the critical section includes neither the acquire nor the release. Threads blocked on the `require` are at `acquire`. A thread holds the lock while it is at `cs`, inside `cs`, or at `release`.
@@ -2392,7 +2392,7 @@ For how many threads are in a region, use a group: `.count()`, or `.cardinality(
 
 ```python
 always assertion EveryThreadInCsHasTheLock:
-    return all([locked or (not t.inside("UseResource.cs")) for t in threads.all()])
+    return all([locked or not t.inside("UseResource.cs") for t in threads.all()])
 ```
 
 Don't count threads with `len([t for t in threads.all() if ...])`. It counts handles, and with capped threads one handle can stand for MANY copies, so the count can be too low. Adding up `t.copies` doesn't work either.

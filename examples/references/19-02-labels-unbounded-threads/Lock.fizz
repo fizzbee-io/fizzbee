@@ -56,7 +56,7 @@ always assertion MutualExclusion:
 
 # A thread inside the critical section has taken the lock.
 always assertion InsideCsImpliesLocked:
-    return locked or (not threads.inside("UseResource.cs"))
+    return locked or not threads.inside("UseResource.cs")
 
 # locked is True exactly when some thread holds the lock: at cs, inside
 # it, or at release.
