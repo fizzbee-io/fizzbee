@@ -76,6 +76,9 @@ type component struct {
 	// weakReaders are the readers that also observe weak actions.
 	weakReaders []int
 	accept      uint64
+	// lives[a]: action a has no owner, or its owner is alive at every node
+	// of the component. Otherwise a owes nothing in it (Graph.Owner).
+	lives []bool
 }
 
 func (c *checker) bfs() {
@@ -124,7 +127,7 @@ func (c *checker) prefix(n int) []int {
 // would be continuously enabled and never taken.
 func (g *Graph) stuckIsFair(n int) bool {
 	for _, a := range g.enabled(n) {
-		if g.isFair(a) && g.reads(n, a) {
+		if g.isFair(a) && g.reads(n, a) && g.ownerLives(a, []int{n}) {
 			return false
 		}
 	}
@@ -150,7 +153,10 @@ func (c *checker) analyze(nodes []int) *component {
 	for _, n := range nodes {
 		c.mark[n] = c.stamp
 	}
-	comp := &component{nodes: nodes, taken: make([]bool, len(g.Actions))}
+	comp := &component{nodes: nodes, taken: make([]bool, len(g.Actions)), lives: make([]bool, len(g.Actions))}
+	for a := range g.Actions {
+		comp.lives[a] = g.ownerLives(a, nodes)
+	}
 	for _, n := range nodes {
 		comp.accept |= g.accept(n)
 		if g.readsEnabled(n) {
@@ -177,10 +183,12 @@ func (c *checker) analyze(nodes []int) *component {
 // rules out every loop that visits one, so only loops avoiding them remain.
 // Strong: an action never taken in comp rules out every loop through a reader
 // where it is enabled.
+// Neither applies to an action whose owner dies somewhere in comp: the loop
+// through all of comp kills every incarnation of the owner.
 func (c *checker) unfairNodes(comp *component) []int {
 	g := c.g
 	for a, f := range g.Actions {
-		if f != Weak || comp.taken[a] || len(comp.weakReaders) == 0 {
+		if f != Weak || comp.taken[a] || !comp.lives[a] || len(comp.weakReaders) == 0 {
 			continue
 		}
 		all := true
@@ -197,7 +205,7 @@ func (c *checker) unfairNodes(comp *component) []int {
 	var remove []int
 	for _, n := range comp.readers {
 		for _, a := range g.enabled(n) {
-			if g.Actions[a] == Strong && !comp.taken[a] {
+			if g.Actions[a] == Strong && !comp.taken[a] && comp.lives[a] {
 				remove = append(remove, n)
 				break
 			}

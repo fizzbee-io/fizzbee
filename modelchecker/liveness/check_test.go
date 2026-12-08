@@ -295,3 +295,41 @@ func TestInvalidGraph(t *testing.T) {
 		}
 	}
 }
+
+// A supervisor restarts a crashing runner forever: Start (weak) creates the
+// runner, Crash (unfair) kills it, and the runner's Finish is strong. The
+// runner reuses one id, so its Finish is the same action every time, enabled
+// infinitely often. Fairness belongs to the instance: each incarnation has
+// Finish enabled only until it crashes, so the crash loop is fair and
+// "always eventually finished" fails. Without owners, slot fairness forces
+// Finish and the property holds.
+func TestFairnessFollowsTheInstance(t *testing.T) {
+	const idle, running, finished = 0, 1, 2
+	const start, crash, finish, collect = 0, 1, 2, 3
+	for _, owned := range []bool{false, true} {
+		g := &liveness.Graph{
+			NumNodes: 3,
+			Init:     []int{idle},
+			Actions:  []liveness.Fairness{liveness.Weak, liveness.Unfair, liveness.Strong, liveness.Weak},
+			Edges: []liveness.Edge{
+				{From: idle, To: running, Action: start},
+				{From: running, To: idle, Action: crash},
+				{From: running, To: finished, Action: finish},
+				{From: finished, To: idle, Action: collect},
+			},
+		}
+		g.EnabledFromEdges()
+		if owned {
+			g.Owner = []int{-1, -1, 0, -1}
+			g.Alive = [][]int{nil, {0}, {0}}
+		}
+		g.SetAlwaysEventually([]bool{false, false, true})
+		l := mustCheck(t, g)
+		if (l != nil) != owned {
+			t.Fatalf("owned=%v: counterexample %v", owned, l != nil)
+		}
+		if l != nil && loopActions(g, l)[finish] {
+			t.Fatalf("crash loop takes Finish: %+v", *l)
+		}
+	}
+}

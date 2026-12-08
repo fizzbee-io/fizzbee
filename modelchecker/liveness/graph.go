@@ -71,6 +71,19 @@ type Graph struct {
 	// only the choice's own strong options are observed. Nil means never.
 	WeakUnobserved []bool
 
+	// Owner[a] is the role instance action a belongs to, an index that
+	// Alive lists, or -1 for an action no instance owns. Nil means none.
+	// Fairness is owed by an instance, not by its id: a loop that visits a
+	// node where the owner isn't alive kills every incarnation of it, so
+	// none of them is enabled forever and the action owes nothing there,
+	// even when a new instance reuses the id.
+	Owner []int
+
+	// Alive[n] lists the instances alive at node n. An instance alive at
+	// both ends of an edge must be the same incarnation: a caller that
+	// reuses an id must not reuse it within one edge. Required with Owner.
+	Alive [][]int
+
 	// Accept[n] is a bitmask of the acceptance sets node n belongs to. An
 	// accepting loop visits a node of every one of the NumAcceptSets sets.
 	// Bits at or above NumAcceptSets are ignored.
@@ -169,6 +182,14 @@ func (g *Graph) validate() error {
 			return fmt.Errorf("%s has %d entries, want %d", name, s, g.NumNodes)
 		}
 	}
+	if g.Owner != nil {
+		if len(g.Owner) != len(g.Actions) {
+			return fmt.Errorf("Owner has %d entries, want %d", len(g.Owner), len(g.Actions))
+		}
+		if len(g.Alive) != g.NumNodes {
+			return fmt.Errorf("Alive has %d entries, want %d", len(g.Alive), g.NumNodes)
+		}
+	}
 	for n, as := range g.Enabled {
 		for _, a := range as {
 			if a < 0 || a >= len(g.Actions) {
@@ -236,4 +257,27 @@ func containsInt(s []int, v int) bool {
 		}
 	}
 	return false
+}
+
+func (g *Graph) owner(a int) int {
+	if g.Owner == nil {
+		return -1
+	}
+	return g.Owner[a]
+}
+
+// ownerLives reports whether action a's owner, if it has one, is alive at
+// every node of nodes, so that a loop through them all keeps one
+// incarnation of it alive forever.
+func (g *Graph) ownerLives(a int, nodes []int) bool {
+	o := g.owner(a)
+	if o < 0 {
+		return true
+	}
+	for _, n := range nodes {
+		if !containsInt(g.Alive[n], o) {
+			return false
+		}
+	}
+	return true
 }

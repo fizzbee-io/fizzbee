@@ -97,6 +97,23 @@ func randomGraph(r source) *liveness.Graph {
 			g.FailsIfStuck = randomBools(r, n)
 		}
 	}
+
+	// Role instances owning actions, alive at some nodes: up to two
+	// instances, each action owned by one of them or by none.
+	if r.Intn(2) == 0 {
+		g.Owner = make([]int, len(g.Actions))
+		for a := range g.Owner {
+			g.Owner[a] = r.Intn(3) - 1
+		}
+		g.Alive = make([][]int, n)
+		for v := range g.Alive {
+			for o := 0; o < 2; o++ {
+				if r.Intn(3) != 0 {
+					g.Alive[v] = append(g.Alive[v], o)
+				}
+			}
+		}
+	}
 	return g
 }
 
@@ -179,6 +196,13 @@ func permute(g *liveness.Graph, r *rand.Rand) *liveness.Graph {
 			h.Accept[p[n]] = v
 		}
 	}
+	if g.Owner != nil {
+		h.Owner = g.Owner
+		h.Alive = make([][]int, g.NumNodes)
+		for n, os := range g.Alive {
+			h.Alive[p[n]] = os
+		}
+	}
 	return h
 }
 
@@ -222,6 +246,12 @@ func addUnreachable(g *liveness.Graph, r *rand.Rand) *liveness.Graph {
 		h.Accept = append([]uint64(nil), g.Accept...)
 		for i := 0; i < extra; i++ {
 			h.Accept = append(h.Accept, ^uint64(0))
+		}
+	}
+	if g.Owner != nil {
+		h.Alive = append([][]int(nil), g.Alive...)
+		for i := 0; i < extra; i++ {
+			h.Alive = append(h.Alive, []int{r.Intn(2)})
 		}
 	}
 	return &h
