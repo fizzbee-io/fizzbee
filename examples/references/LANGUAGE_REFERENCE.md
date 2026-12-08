@@ -2386,7 +2386,7 @@ transition assertion EnterCsOnlyWhenFree(before, after):
     return not entered or was == 0
 ```
 
-`threads.of` is an error outside a transition assertion, and like a group, its result can't be stored.
+The view is not a group: ask it a question, as in `bool(threads.of(before).inside(p))`; the view itself is always true. `threads.of` is an error outside a transition assertion, and like a group, its result can't be stored.
 
 For how many threads are in a region, use a group: `.count()`, or `.cardinality()` with capped threads. `threads.all()` is for a property of each thread. There is no current thread in an assertion, so `threads.current()` is an error there:
 

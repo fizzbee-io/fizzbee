@@ -10,6 +10,7 @@ import (
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
 )
 
 func cappedThread(pcs ...string) *Thread {
@@ -543,8 +544,16 @@ func TestThreadsOf(t *testing.T) {
 	before.Threads = []*Thread{thread(s0, nil, passBefore)}
 	after := NewProcess("after", files, nil)
 	after.Threads = []*Thread{thread(s0, nil, passTxnMid)}
-	beforeArg := starlark.NewDict(0) // stands for the before struct: any value works as a key
-	afterArg := starlark.NewList(nil)
+	// The real arguments are structs, as CheckTransitionAssertion builds them.
+	// beforeArg and afterArg have the same fields, so they are equal as
+	// Starlark values: threads.of must tell them apart by identity.
+	fields := starlark.StringDict{"x": starlark.MakeInt(1)}
+	beforeArg := starlarkstruct.FromStringDict(starlark.String("state"), fields)
+	afterArg := starlarkstruct.FromStringDict(starlark.String("state"), fields)
+	lookalike := starlarkstruct.FromStringDict(starlark.String("state"), fields)
+	if eq, err := starlark.Equal(beforeArg, lookalike); err != nil || !eq {
+		t.Fatalf("test setup: want equal structs, got %v, %v", eq, err)
+	}
 	after.stateSides = map[starlark.Value]*Process{beforeArg: before, afterArg: after}
 	th := &starlark.Thread{}
 	th.SetLocal(lib.ProcessKey, after)
@@ -580,6 +589,10 @@ func TestThreadsOf(t *testing.T) {
 
 	if _, err := of(starlark.MakeInt(1)); err == nil || !strings.Contains(err.Error(), "before or after argument") {
 		t.Errorf("of(1): got %v", err)
+	}
+	// A struct equal to an argument but not the argument itself is rejected.
+	if _, err := of(lookalike); err == nil || !strings.Contains(err.Error(), "before or after argument") {
+		t.Errorf("of(an equal but distinct struct): got %v", err)
 	}
 	after.stateSides = nil
 	if _, err := of(beforeArg); err == nil || !strings.Contains(err.Error(), "only in a transition assertion") {
