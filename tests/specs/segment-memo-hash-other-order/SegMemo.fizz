@@ -1,0 +1,35 @@
+# The same spec as segment-memo-hash with ResolveSeg declared first. The
+# result must not depend on the order: both find the NeverUsed violation.
+TIMES = symmetry.ordinal(name="ts", limit=2)
+
+action Init:
+    a = TIMES.fresh()
+    seg = None
+    seg2 = None
+    x = None
+    v = None
+    phase = 0
+
+atomic action Pick:
+    require phase == 0
+    seg = TIMES.segments(after=a)[0]
+    seg2 = TIMES.segments(after=a)[0]
+    phase = 1
+
+atomic action ResolveSeg:
+    require phase == 1
+    x = seg.value()
+    phase = 2
+
+atomic action ResolveSeg2:
+    require phase == 1
+    x = seg2.value()
+    phase = 2
+
+atomic action Use:
+    require phase == 2
+    v = seg.value()
+    phase = 3
+
+always assertion NeverUsed:
+    return phase != 3
