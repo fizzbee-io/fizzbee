@@ -26,6 +26,7 @@ go_library(
         "predicate_calls.go",
         "processor.go",
         "protopath.go",
+        "role_ids.go",
         "starlark.go",
         "statecodec.go",
         "statehash.go",

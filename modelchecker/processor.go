@@ -279,7 +279,7 @@ func NewProcess(name string, files []*ast.File, parent *Process) *Process {
 	}
 	p := &Process{
 		Name:        name,
-		Heap:        &Heap{starlark.StringDict{}, starlark.StringDict{}, ""},
+		Heap:        &Heap{state: starlark.StringDict{}, globals: starlark.StringDict{}},
 		Threads:     []*Thread{},
 		Current:     0,
 		Files:       files,
@@ -421,7 +421,6 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
-	p2.Roles = MapRoleValuesInOrder(refs, p.Roles)
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -430,6 +429,8 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 			p2.ChannelMessages[i][j] = msg.Clone(refs, nil, 0)
 		}
 	}
+	// The role list last: every root above has cloned the roles it refers to.
+	p2.Roles = rolesForFork(refs, p.Roles)
 	if p.RotationalLastAllocated != nil {
 		p2.RotationalLastAllocated = make(map[string]int64, len(p.RotationalLastAllocated))
 		for k, v := range p.RotationalLastAllocated {
@@ -446,15 +447,6 @@ func (p *Process) CloneForAssert(permutations map[*lib.SymmetricValue][]*lib.Sym
 }
 
 func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, refs map[starlark.Value]starlark.Value) *Process {
-	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
-	// hashing) sees the same action-return data as the original. A fresh
-	// empty map here would silently strip per-action returns from the
-	// dedup key and collapse states that differ only in what an action
-	// returned.
-	returnsCopy := make(starlark.StringDict, len(p.Returns))
-	for k, v := range p.Returns {
-		returnsCopy[k] = v
-	}
 	p2 := &Process{
 		Name:      p.Name,
 		Heap:      p.Heap.Clone(refs, permutations, alt),
@@ -467,7 +459,6 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 
 		Children:    []*Process{},
 		Files:       p.Files,
-		Returns:     returnsCopy,
 		SymbolTable: p.SymbolTable,
 		Modules:     p.Modules,
 		Labels:      make([]string, 0),
@@ -490,7 +481,6 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
-	p2.Roles = MapRoleValuesInOrder(refs, p.Roles)
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -499,7 +489,37 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 			p2.ChannelMessages[i][j] = msg.Clone(refs, permutations, alt)
 		}
 	}
+	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
+	// hashing) sees the same action-return data as the original. A fresh
+	// empty map here would silently strip per-action returns from the
+	// dedup key and collapse states that differ only in what an action
+	// returned. A returned role is part of the state, so it is cloned with
+	// the rest, after the state variables and threads so that a role they
+	// share keeps its clone.
+	p2.Returns = CopyDict(p.Returns, make(starlark.StringDict, len(p.Returns)), refs, nil, 0)
+	// The role list last: every root above has cloned the roles it refers to.
+	p2.Roles = rolesForFork(refs, p.Roles)
 	return p2
+}
+
+// rolesForFork is the fork's role list: the clones of the roles the state
+// refers to, plus the deleted plain roles, which stay listed (unchanged and
+// shared) until the next yield so that their ids aren't reused within the
+// step (pruneDeadRoles). Deleted symmetric roles are dropped: canonical
+// renaming may give their ids to live roles.
+func rolesForFork(refs map[starlark.Value]starlark.Value, oldList []*lib.Role) []*lib.Role {
+	r := make([]*lib.Role, 0, len(oldList))
+	for _, v := range oldList {
+		if v == nil {
+			continue
+		}
+		if role, ok := refs[v]; ok {
+			r = append(r, role.(*lib.Role))
+		} else if !v.Symmetric {
+			r = append(r, v)
+		}
+	}
+	return r
 }
 
 // MapRoleValuesInOrder returns the values of the map m.
@@ -722,6 +742,7 @@ func (p *Process) createSymmetryContext() *lib.SymmetryContext {
 	ctx.Roles = &p.Roles
 	ctx.Channels = p.Channels
 	ctx.Process = p
+	ctx.RoleIdsInUse = p.roleIdsInUse
 	return ctx
 }
 
@@ -1783,7 +1804,6 @@ func NewProcessorWithVisitedTracking(files []*ast.File, options *ast.StateSpaceO
 		collection = lib.NewQueue[*Node]()
 		intermediateStates = lib.NewQueue[*Node]()
 	}
-	lib.ClearRoleRefs()
 	lib.ResetSymmetryUsed()
 	durabilitySpec := &DurabilitySpec{RoleDurabilitySpec: make(map[string]RoleDurabilitySpec)}
 	mc := NewModelChecker("example")
@@ -2885,6 +2905,11 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	// Mid-action steps are deduplicated only within this expansion (see
 	// stepVisited); yield points, init and crash nodes across the run.
 	step := !yield && !isKeptNodeName(node.Name)
+	if !step {
+		// A state between steps: deleted roles leave the role list here,
+		// and their ids become free for the next step.
+		node.Process.pruneDeadRoles()
+	}
 	other, found, canonicalHash := p.findVisitedSymmetric(node, step)
 	if p.experimentalNoGraph {
 		// No-graph mode: visited stores hashes only (values are nil). Skip

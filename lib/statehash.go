@@ -41,6 +41,10 @@ type StateEncoder struct {
 	// segs collects (start,end) offsets of sibling encodings that must be
 	// sorted (set elements, map entries).
 	segs []segment
+	// roles, when set, collects every role written in value position (and
+	// through a RoleStub): the roles the encoded part of the state refers
+	// to. See CollectRoles.
+	roles map[*Role]bool
 }
 
 type segment struct{ start, end int }
@@ -70,10 +74,24 @@ func NewStateEncoder() *StateEncoder {
 	e := encoderPool.Get().(*StateEncoder)
 	e.buf = e.buf[:0]
 	e.segs = e.segs[:0]
+	e.roles = nil
 	return e
 }
 
+// CollectRoles makes the encoder add to roles every role it writes from
+// now on, in value position or through a RoleStub, so the process hash can
+// tell which roles the state still refers to without a second walk.
+func (e *StateEncoder) CollectRoles(roles map[*Role]bool) { e.roles = roles }
+
+// NoteRole records r as referred to, when the encoder collects roles.
+func (e *StateEncoder) NoteRole(r *Role) {
+	if e.roles != nil && r != nil {
+		e.roles[r] = true
+	}
+}
+
 func (e *StateEncoder) Release() {
+	e.roles = nil
 	if cap(e.buf) > 1<<20 {
 		// Don't keep huge buffers alive in the pool.
 		e.buf = make([]byte, 0, 4096)
@@ -221,6 +239,7 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 	case *Role:
 		// Same as the JSON text: a role in value position is just its
 		// reference; the role's own state is hashed with the process roles.
+		e.NoteRole(x)
 		e.WriteTaggedString(x.RefString())
 	case *SymmetricValue:
 		e.WriteTaggedString(x.FullString())
@@ -239,6 +258,7 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 			}
 		})
 	case *RoleStub:
+		e.NoteRole(x.Role)
 		e.buf = append(e.buf, tagStub)
 		e.WriteString(x.Role.RefStringShort())
 		e.WriteString(x.Channel.RefStringShort())

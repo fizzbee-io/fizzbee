@@ -1,0 +1,35 @@
+# The restart loop with Crash declared on the role as fair<fault>. The
+# finiteness is global across incarnations, so even one crash per runner
+# can't repeat forever. KeepsFinishing passes.
+
+role Runner:
+    action Init:
+        self.status = "running"
+
+    atomic fair<strong> action Finish:
+        require self.status == "running"
+        self.status = "done"
+        last = "finished"
+
+    # The fault lives on the role: each incarnation crashes at most once.
+    atomic fair<fault> action Crash:
+        require runner != None and runner.__id__ == self.__id__ and self.status == "running"
+        runner = None
+        last = "crashed"
+
+always eventually assertion KeepsFinishing:
+    return last == "finished"
+
+action Init:
+    runner = None
+    last = ""
+
+atomic fair action Start:
+    require runner == None
+    runner = Runner()
+    last = "started"
+
+atomic fair action Collect:
+    require runner != None and runner.status == "done"
+    runner = None
+    last = "collected"

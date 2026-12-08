@@ -118,15 +118,17 @@ func TestCanonicalHashWithoutSymmetry(t *testing.T) {
 	require.Nil(t, err)
 	files := []*ast.File{file}
 
+	b1, b2, c1 := testRole("B", 1), testRole("B", 2), testRole("A", 1)
 	build := func(roles ...*lib.Role) *Process {
 		p := NewProcess("", files, nil)
-		p.Heap.state = starlark.StringDict{"a": starlark.MakeInt(1)}
+		// The state refers to every role, so none is left out of the hash.
+		p.Heap.state = starlark.StringDict{"a": starlark.MakeInt(1),
+			"roles": starlark.NewList([]starlark.Value{c1, b1, b2})}
 		p.NewThread()
 		p.currentThread().currentFrame().pc = "Actions[0]"
 		p.Roles = roles
 		return p
 	}
-	b1, b2, c1 := testRole("B", 1), testRole("B", 2), testRole("A", 1)
 	unsorted := build(b2, c1, b1)
 	sorted := build(c1, b1, b2)
 
@@ -256,4 +258,26 @@ func TestNoSymmetryDedupInvariants(t *testing.T) {
 
 	nodes, _, _, _ := traverseBFS(root, 100)
 	assert.Equal(t, 9, len(nodes))
+}
+
+// A role only a pending message refers to is cloned with the message, and
+// the clone's role list holds that same clone, on both clone paths.
+func TestCloneRoleOnlyInMessage(t *testing.T) {
+	r := testRole("Node", 0)
+	p := NewProcess("", nil, nil)
+	p.Roles = []*lib.Role{r}
+	p.ChannelMessages[0] = []*ChannelMessage{{
+		receiver: "Other#0", function: "Ping",
+		params: starlark.StringDict{"from": r},
+		frame:  &CallFrame{scope: &Scope{vars: starlark.StringDict{}}},
+	}}
+	for name, clone := range map[string]*Process{
+		"fork":   func() *Process { p2, _ := p.forkWithRefs(); return p2 }(),
+		"assert": p.CloneForAssert(nil, 0),
+	} {
+		inMessage := clone.ChannelMessages[0][0].params["from"].(*lib.Role)
+		assert.NotSame(t, r, inMessage, name)
+		require.Len(t, clone.Roles, 1, name)
+		assert.Same(t, inMessage, clone.Roles[0], name)
+	}
 }

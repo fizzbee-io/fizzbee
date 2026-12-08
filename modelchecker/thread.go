@@ -25,6 +25,9 @@ type Heap struct {
 	state          starlark.StringDict
 	globals        starlark.StringDict
 	CachedHashCode string
+	// CachedRoles are the roles the state variables refer to, collected
+	// with CachedHashCode and valid while it is set.
+	CachedRoles []*lib.Role
 }
 
 func NewComposedHeap(composed map[string]*Heap) *Heap {

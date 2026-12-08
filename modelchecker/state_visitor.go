@@ -22,6 +22,17 @@ type SegmentVisitor interface {
 	VisitSegment(s *lib.Segment)
 }
 
+// RoleVisitor is implemented by state visitors that also want each role
+// reached in the state, and ModelValueVisitor by those that want each model
+// value (a plain role's __id__ stored as a value is one).
+type RoleVisitor interface {
+	VisitRole(r *lib.Role)
+}
+
+type ModelValueVisitor interface {
+	VisitModelValue(mv *lib.ModelValue)
+}
+
 // UsedSymmetricValuesCollector collects all SymmetricValue instances in the current state
 type UsedSymmetricValuesCollector struct {
 	usedValues map[string]map[int64]bool                // prefix -> set of IDs
@@ -116,7 +127,13 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 	switch value.Type() {
 	case "NoneType", "int", "float", "bool", "string", "bytes", "function",
 		"builtin_function_or_method", "range", "symmetric_values",
-		"model_value", "Channel", "cardinality_counter":
+		"Channel", "cardinality_counter":
+		return
+
+	case "model_value":
+		if mv, ok := visitor.(ModelValueVisitor); ok {
+			mv.VisitModelValue(value.(*lib.ModelValue))
+		}
 		return
 
 	case "symmetric_value":
@@ -205,6 +222,9 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 
 	case "role":
 		role := value.(*lib.Role)
+		if rv, ok := visitor.(RoleVisitor); ok {
+			rv.VisitRole(role)
+		}
 		if role.IsSymmetric() {
 			roleId := lib.NewSymmetricValue(role.Name, role.GetRef())
 			visitor.VisitSymmetricValue(roleId) // roleId is already a pointer now

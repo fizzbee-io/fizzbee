@@ -1,0 +1,51 @@
+Model checking tests/specs/role-ids-allocation-spec-no-hold/Allocation.json
+configFileName: tests/specs/role-ids-allocation-spec-no-hold/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:4  max_concurrent_actions:1}  deadlock_detection:false
+Nodes: 29, queued: 3, elapsed: 6.328266ms
+Peak (new): queue=4 pendingActionStarts=1
+Time taken for model checking: 6.648839ms
+Writen graph dotfile: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Transition Invariant: SameIncarnationAcrossEdge
+------
+Init
+--
+state: {"held":[],"live":{},"next_gen":0,"saved":{}}
+------
+Step
+--
+state: {"held":[],"live":{},"next_gen":0,"saved":{}}
+------
+Any:op="create"
+--
+state: {"held":[],"live":{"0":0},"next_gen":1,"saved":{}}
+------
+Any:op="create"
+--
+state: {"held":[],"live":{"0":0,"1":1},"next_gen":2,"saved":{}}
+------
+Step
+--
+state: {"held":[],"live":{"0":0,"1":1},"next_gen":2,"saved":{}}
+------
+Any:op="delete"
+--
+state: {"held":[],"live":{"0":0,"1":1},"next_gen":2,"saved":{}}
+------
+Any:id=0
+--
+state: {"held":[0],"live":{"1":1},"next_gen":2,"saved":{}}
+------
+Any:op="create"
+--
+state: {"held":[],"live":{"0":2,"1":1},"next_gen":3,"saved":{}}
+------
+Writen graph json: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/error-graph.json
+Writen graph dotfile: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/error-states.html
+To open: 
+open tests/specs/role-ids-allocation-spec-no-hold/out/run_2026-12-08_03-27-18/error-states.html

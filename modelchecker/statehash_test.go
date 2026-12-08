@@ -29,6 +29,8 @@ func TestProcessHashCoversEveryPart(t *testing.T) {
 		frame.scope = &Scope{vars: starlark.StringDict{"x": starlark.MakeInt(1)},
 			flow: ast.Flow_FLOW_SERIAL, loopVars: []string{"i"}, loopRange: []starlark.Value{starlark.MakeInt(1)}}
 		p.Roles = []*lib.Role{testRole("Node", 1)}
+		// Roles count towards the state only while it refers to them.
+		p.Heap.state["nodes"] = starlark.NewList([]starlark.Value{p.Roles[0]})
 		if change != nil {
 			change(p)
 		}
@@ -73,7 +75,11 @@ func TestProcessHashCoversEveryPart(t *testing.T) {
 		"role field": func(p *Process) {
 			p.Roles[0].Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt(9)})
 		},
-		"extra role": func(p *Process) { p.Roles = append(p.Roles, testRole("Node", 2)) },
+		"extra role": func(p *Process) {
+			r := testRole("Node", 2)
+			p.Roles = append(p.Roles, r)
+			p.Heap.state["nodes"].(*starlark.List).Append(r)
+		},
 		"returns":    func(p *Process) { p.Returns = starlark.StringDict{"Read": starlark.MakeInt(1)} },
 		"channel message": func(p *Process) {
 			p.ChannelMessages[0] = []*ChannelMessage{{
@@ -86,6 +92,50 @@ func TestProcessHashCoversEveryPart(t *testing.T) {
 	for name, change := range differ {
 		assert.NotEqual(t, base, build(change), name)
 	}
+
+	// A role nothing in the state refers to (one deleted in this step)
+	// still holds its id until the state between steps prunes it, so the
+	// state differs by the held id, and only by that.
+	deleted := func(p *Process) { p.Roles = append(p.Roles, testRole("Node", 2)) }
+	assert.NotEqual(t, base, build(deleted), "held id of a deleted role")
+	assert.Equal(t, base, build(func(p *Process) {
+		deleted(p)
+		p.Roles[1].Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt(9)})
+		p.pruneDeadRoles()
+	}), "deleted role after pruning")
+	assert.Equal(t, build(deleted), build(func(p *Process) {
+		deleted(p)
+		p.Roles[1].Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt(9)})
+	}), "a held role's values are not part of the state")
+
+	// A role an action returned is part of the state, fields included,
+	// even when nothing else refers to it.
+	returned := func(n int64) func(p *Process) {
+		return func(p *Process) {
+			r := testRole("Node", 2)
+			r.Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt64(n)})
+			p.Roles = append(p.Roles, r)
+			p.Returns = starlark.StringDict{"Make": r}
+		}
+	}
+	assert.NotEqual(t, build(returned(1)), build(returned(2)), "returned role's field")
+	pruned := func(p *Process) {
+		returned(1)(p)
+		p.pruneDeadRoles()
+	}
+	assert.Equal(t, build(returned(1)), build(pruned), "a returned role is not pruned")
+
+	// A role the state reaches only through another role's fields counts;
+	// so does a change to it.
+	throughField := func(n int64) func(p *Process) {
+		return func(p *Process) {
+			r := testRole("Node", 2)
+			r.Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt64(n)})
+			p.Roles = append(p.Roles, r)
+			p.Roles[0].Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"peer": r})
+		}
+	}
+	assert.NotEqual(t, build(throughField(1)), build(throughField(2)), "role reached through a field")
 
 	// Two threads in either order are the same state (with Current following
 	// the same thread), and a removed thread (a nil entry) is not part of it.
@@ -126,4 +176,18 @@ func TestParallelJoinHashIncludesJoinBlock(t *testing.T) {
 	cloned, err := frame("", "Actions[0].Block.Stmts[1].Block").Clone(map[starlark.Value]starlark.Value{}, nil, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "Actions[0].Block.Stmts[1].Block", cloned.joinBlock, "Clone must keep joinBlock")
+}
+
+// An id an action returned reserves its number, like any stored id, even
+// when nothing reaches its role: the allocator sees it through the model
+// value, not a role. With returns excluded from the state it doesn't.
+func TestReturnedIdReservesItsNumber(t *testing.T) {
+	p := NewProcess("", nil, nil)
+	p.Returns = starlark.StringDict{"Make": lib.NewModelValue("Worker", 0)}
+	assert.Equal(t, map[int64]bool{0: true}, p.roleIdsInUse("Worker"))
+	assert.Empty(t, p.roleIdsInUse("Other"))
+
+	excludeReturnsFromState = true
+	defer func() { excludeReturnsFromState = false }()
+	assert.Empty(t, p.roleIdsInUse("Worker"), "returns aren't state in this mode")
 }

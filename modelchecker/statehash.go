@@ -3,6 +3,7 @@ package modelchecker
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"reflect"
 	"sort"
 
@@ -69,6 +70,7 @@ func (c *CallFrame) writeFrame(e *lib.StateEncoder) {
 		e.WriteString(c.joinBlock)
 	}
 	if c.obj != nil {
+		e.NoteRole(c.obj)
 		e.WriteString(c.obj.RefString())
 	} else {
 		e.WriteString("")
@@ -107,10 +109,17 @@ func (s *CallStack) HashCode() string {
 }
 
 func (t *Thread) HashCode() string {
+	return t.hashCode(nil)
+}
+
+// hashCode is HashCode, also adding to roles (when not nil) the roles the
+// thread's frames refer to.
+func (t *Thread) hashCode(roles map[*lib.Role]bool) string {
 	if t == nil {
 		return ""
 	}
 	e := lib.NewStateEncoder()
+	e.CollectRoles(roles)
 	t.Stack.writeFrames(e)
 	if t.Copies != nil {
 		// Only grouped threads carry this, so ordinary threads hash as
@@ -138,15 +147,28 @@ func (h *Heap) HashCode() string {
 	if h.CachedHashCode != "" {
 		return h.CachedHashCode
 	}
+	roles := make(map[*lib.Role]bool)
 	e := lib.NewStateEncoder()
+	e.CollectRoles(roles)
 	e.WriteStringDict(h.state)
 	h.CachedHashCode = hashHex(e.Bytes())
 	e.Release()
+	h.CachedRoles = make([]*lib.Role, 0, len(roles))
+	for r := range roles {
+		h.CachedRoles = append(h.CachedRoles, r)
+	}
 	return h.CachedHashCode
 }
 
 func (cm *ChannelMessage) HashCode() string {
+	return cm.hashCode(nil)
+}
+
+// hashCode is HashCode, also adding to roles (when not nil) the roles the
+// message's params and frame refer to.
+func (cm *ChannelMessage) hashCode(roles map[*lib.Role]bool) string {
 	e := lib.NewStateEncoder()
+	e.CollectRoles(roles)
 	e.WriteString(cm.receiver)
 	e.WriteString(cm.function)
 	e.WriteStringDict(cm.params)
@@ -160,10 +182,14 @@ func (p *Process) HashCode() string {
 	if p.CachedHashCode != "" {
 		return p.CachedHashCode
 	}
+	// referenced collects the roles the state refers to (outside the role
+	// list) while its parts are hashed; roles nothing refers to any more
+	// are left out of the hash below.
+	referenced := make(map[*lib.Role]bool)
 	threadHashes := make([]string, len(p.Threads))
 	p.CachedThreadHashes = make([]string, len(threadHashes))
 	for i, thread := range p.Threads {
-		threadHashes[i] = thread.HashCode()
+		threadHashes[i] = thread.hashCode(referenced)
 		// Having a second copy of the thread hashes as the first one
 		// will be sorted to create the process hash
 		p.CachedThreadHashes[i] = threadHashes[i]
@@ -197,18 +223,36 @@ func (p *Process) HashCode() string {
 	}
 
 	if !excludeReturnsFromState {
+		// A role an action returned is part of the state (visitStateRoots).
+		e.CollectRoles(referenced)
 		e.WriteStringDict(p.Returns)
+		e.CollectRoles(nil)
 	}
 
 	// Include each role's state to distinguish processes with different
 	// role states. In value position a role is only its reference, so this
 	// is the one place the role's params and fields are hashed.
-	e.WriteUvarint(uint64(len(p.Roles)))
-	for _, role := range p.Roles {
-		e.WriteRole(role)
+	heapHash := p.Heap.HashCode()
+	for _, r := range p.Heap.CachedRoles {
+		referenced[r] = true
 	}
+	channelMsgKeys := make([]int, 0, len(p.ChannelMessages))
+	for k := range p.ChannelMessages {
+		channelMsgKeys = append(channelMsgKeys, k)
+	}
+	sort.Ints(channelMsgKeys)
+	var msgHashes []string
+	for _, k := range channelMsgKeys {
+		for _, message := range p.ChannelMessages[k] {
+			msgHashes = append(msgHashes, message.hashCode(referenced))
+		}
+	}
+
+	// Roles nothing refers to any more (deleted ones) are left out, so a
+	// state hashes the same before and after its next clone drops them.
+	p.writeReachableRoles(e, referenced)
 	// hash the heap variables as well
-	e.WriteString(p.Heap.HashCode())
+	e.WriteString(heapHash)
 
 	channelKeys := make([]int, 0, len(p.Channels))
 	for k := range p.Channels {
@@ -222,19 +266,109 @@ func (p *Process) HashCode() string {
 		e.WriteString(channel.String())
 	}
 
-	channelMsgKeys := make([]int, 0, len(p.ChannelMessages))
-	for k := range p.ChannelMessages {
-		channelMsgKeys = append(channelMsgKeys, k)
-	}
-	sort.Ints(channelMsgKeys)
+	m := 0
 	for _, k := range channelMsgKeys {
-		messages := p.ChannelMessages[k]
 		// TODO: Sort the messages, for unordered channels
-		for _, message := range messages {
+		for range p.ChannelMessages[k] {
 			e.WriteInt64(int64(k))
-			e.WriteString(message.HashCode())
+			e.WriteString(msgHashes[m])
+			m++
 		}
 	}
 	p.CachedHashCode = hashHex(e.Bytes())
 	return p.CachedHashCode
+}
+
+// writeReachableRoles writes the roles of p.Roles that the state refers to,
+// directly (referenced: from the state variables, threads and channel
+// messages) or through other such roles' params and fields, in p.Roles
+// order. Each role's encoding notes the roles it refers to, so reachability
+// costs no walk beyond the encoding itself.
+func (p *Process) writeReachableRoles(e *lib.StateEncoder, referenced map[*lib.Role]bool) {
+	// Usually the state refers to every role directly: write them as they
+	// are, with no reachability work.
+	all := true
+	for _, r := range p.Roles {
+		if r != nil && !referenced[r] {
+			all = false
+			break
+		}
+	}
+	if all {
+		live := 0
+		for _, r := range p.Roles {
+			if r != nil {
+				live++
+			}
+		}
+		e.WriteUvarint(uint64(live))
+		for _, r := range p.Roles {
+			if r != nil {
+				e.WriteRole(r)
+			}
+		}
+		return
+	}
+	type encoded struct {
+		bytes []byte
+		refs  map[*lib.Role]bool
+	}
+	encodings := make(map[*lib.Role]encoded, len(p.Roles))
+	for _, r := range p.Roles {
+		if r == nil {
+			continue
+		}
+		refs := make(map[*lib.Role]bool)
+		re := lib.NewStateEncoder()
+		re.CollectRoles(refs)
+		re.WriteRole(r)
+		encodings[r] = encoded{bytes: append([]byte(nil), re.Bytes()...), refs: refs}
+		re.Release()
+	}
+	reached := make(map[*lib.Role]bool, len(p.Roles))
+	var queue []*lib.Role
+	for r := range referenced {
+		if !reached[r] {
+			reached[r] = true
+			queue = append(queue, r)
+		}
+	}
+	for len(queue) > 0 {
+		r := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for next := range encodings[r].refs {
+			if !reached[next] {
+				reached[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	live := 0
+	for _, r := range p.Roles {
+		if r != nil && reached[r] {
+			live++
+		}
+	}
+	e.WriteUvarint(uint64(live))
+	for _, r := range p.Roles {
+		if r != nil && reached[r] {
+			e.AppendRaw(encodings[r].bytes)
+		}
+	}
+	// Inside a step, deleted roles still hold their ids (rolesForFork), so
+	// two mid-step states differ by which ids are held. Between steps they
+	// were pruned and this writes nothing.
+	var held []string
+	for _, r := range p.Roles {
+		if r != nil && !reached[r] {
+			held = append(held, fmt.Sprintf("%s#%d", r.Name, r.GetRef()))
+		}
+	}
+	if len(held) > 0 {
+		sort.Strings(held)
+		e.WriteUvarint(uint64(len(held)))
+		for _, h := range held {
+			e.WriteString(h)
+		}
+	}
 }
