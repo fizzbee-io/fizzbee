@@ -143,6 +143,10 @@ type SymmetryContext struct {
 	// constructor builtins shared by every process find the right ones.
 	Roles    *[]*Role
 	Channels map[int]*Channel
+
+	// RoleIdsInUse, when set, reports the role ids the running process's
+	// state refers to, so a new role gets the lowest unused one.
+	RoleIdsInUse RoleIdsInUseFunc
 }
 
 // RolesKey is the starlark Thread local holding the running process's

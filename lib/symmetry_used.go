@@ -15,6 +15,5 @@ func MarkSymmetryUsed() { symmetryUsed.Store(true) }
 // SymmetryUsed reports whether any symmetric value origin has run.
 func SymmetryUsed() bool { return symmetryUsed.Load() }
 
-// ResetSymmetryUsed clears the record, for the start of a fresh run (the
-// companion of ClearRoleRefs).
+// ResetSymmetryUsed clears the record, for the start of a fresh run.
 func ResetSymmetryUsed() { symmetryUsed.Store(false) }

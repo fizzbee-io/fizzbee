@@ -15,35 +15,21 @@ var (
 	}
 )
 
-var (
-	roleRefs = map[string]int64{}
-)
-
-func ClearRoleRefs() {
-	roleRefs = map[string]int64{}
-}
-
 // GlobalRefsSnapshot captures the package-level allocation counters that
-// action execution mutates as a side effect (role refs, channel ids).
+// action execution mutates as a side effect (channel ids).
 // Speculative execution that will be discarded (e.g. the next_states()
 // assertion probe) must snapshot before executing and restore after, so the
 // discarded runs don't shift the ref numbering of subsequent real
 // exploration.
 type GlobalRefsSnapshot struct {
-	roleRefs      map[string]int64
 	nextChannelId int
 }
 
 func SnapshotGlobalRefs() GlobalRefsSnapshot {
-	copied := make(map[string]int64, len(roleRefs))
-	for k, v := range roleRefs {
-		copied[k] = v
-	}
-	return GlobalRefsSnapshot{roleRefs: copied, nextChannelId: nextChannelId}
+	return GlobalRefsSnapshot{nextChannelId: nextChannelId}
 }
 
 func RestoreGlobalRefs(s GlobalRefsSnapshot) {
-	roleRefs = s.roleRefs
 	nextChannelId = s.nextChannelId
 }
 
@@ -206,7 +192,7 @@ func CreateRoleBuiltin(astRole *ast.Role, symmetric bool, roles *[]*Role) *starl
 	name := astRole.Name
 	return starlark.NewBuiltin(name, func(t *starlark.Thread, b *starlark.Builtin,
 		args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-		return newRole(astRole, symmetric, roles, kwargs)
+		return newRole(t, astRole, symmetric, roles, kwargs)
 	})
 }
 
@@ -221,7 +207,7 @@ func CreateRoleBuiltinFromThread(astRole *ast.Role, symmetric bool) *starlark.Bu
 		if !ok || roles == nil {
 			return nil, fmt.Errorf("%s: role constructor called outside a process", name)
 		}
-		return newRole(astRole, symmetric, roles, kwargs)
+		return newRole(t, astRole, symmetric, roles, kwargs)
 	})
 }
 
@@ -231,16 +217,42 @@ func FizzFuncBuiltin(name string) *starlark.Builtin {
 	return starlark.NewBuiltin(name, fizz_func_always_error)
 }
 
-func newRole(astRole *ast.Role, symmetric bool, roles *[]*Role, kwargs []starlark.Tuple) (starlark.Value, error) {
+// RoleIdsInUseFunc returns the ids of role name that the running process's
+// state refers to (reachable roles, ids stored as values, channel message
+// receivers). It returns a new map the caller may change.
+type RoleIdsInUseFunc func(name string) map[int64]bool
+
+// lowestUnusedRoleRef returns the lowest non-negative id that role name
+// doesn't use in the running process: not in its role list and, when the
+// thread's symmetry context can say, not referred to anywhere in its state.
+// The id depends only on the state, not on what else the run has explored.
+func lowestUnusedRoleRef(t *starlark.Thread, name string, roles []*Role) int64 {
+	var used map[int64]bool
+	if t != nil {
+		if ctx, ok := t.Local(SymmetryContextKey).(*SymmetryContext); ok && ctx != nil && ctx.RoleIdsInUse != nil {
+			used = ctx.RoleIdsInUse(name)
+		}
+	}
+	if used == nil {
+		used = make(map[int64]bool, len(roles))
+	}
+	for _, r := range roles {
+		if r != nil && r.Name == name {
+			used[r.GetRef()] = true
+		}
+	}
+	var id int64
+	for used[id] {
+		id++
+	}
+	return id
+}
+
+func newRole(t *starlark.Thread, astRole *ast.Role, symmetric bool, roles *[]*Role, kwargs []starlark.Tuple) (starlark.Value, error) {
 	name := astRole.Name
 	{
 		params := FromKeywords(starlark.String("params"), kwargs)
-		nextRef := roleRefs[name]
-		if roleRefs[name] > 0 {
-			roleRefs[name]++
-		} else {
-			roleRefs[name] = 1
-		}
+		nextRef := lowestUnusedRoleRef(t, name, *roles)
 		fields := FromStringDict(starlark.String("fields"), starlark.StringDict{})
 		initValues := FromStringDict(starlark.String("init_values"), starlark.StringDict{})
 		roleMethods := NewRoleMethodBuiltins(astRole)

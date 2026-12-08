@@ -1,0 +1,15 @@
+Model checking tests/specs/role-ids-exploration-order/Tick.json
+configFileName: tests/specs/role-ids-exploration-order/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 4, queued: 0, elapsed: 431.226µs
+Peak (new): queue=2 pendingActionStarts=2
+Time taken for model checking: 496.42µs
+Writen graph dotfile: tests/specs/role-ids-exploration-order/out/run_2026-12-08_03-27-19/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-ids-exploration-order/out/run_2026-12-08_03-27-19/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 4 Unique states: 4
+IsLive: true
+Time taken to check liveness: 145.88µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-ids-exploration-order/out/run_2026-12-08_03-27-19

@@ -118,15 +118,17 @@ func TestCanonicalHashWithoutSymmetry(t *testing.T) {
 	require.Nil(t, err)
 	files := []*ast.File{file}
 
+	b1, b2, c1 := testRole("B", 1), testRole("B", 2), testRole("A", 1)
 	build := func(roles ...*lib.Role) *Process {
 		p := NewProcess("", files, nil)
-		p.Heap.state = starlark.StringDict{"a": starlark.MakeInt(1)}
+		// The state refers to every role, so none is left out of the hash.
+		p.Heap.state = starlark.StringDict{"a": starlark.MakeInt(1),
+			"roles": starlark.NewList([]starlark.Value{c1, b1, b2})}
 		p.NewThread()
 		p.currentThread().currentFrame().pc = "Actions[0]"
 		p.Roles = roles
 		return p
 	}
-	b1, b2, c1 := testRole("B", 1), testRole("B", 2), testRole("A", 1)
 	unsorted := build(b2, c1, b1)
 	sorted := build(c1, b1, b2)
 
