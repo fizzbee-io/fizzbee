@@ -82,6 +82,13 @@ type Graph struct {
 	// Alive[n] lists the instances alive at node n. An instance alive at
 	// both ends of an edge must be the same incarnation: a caller that
 	// reuses an id must not reuse it within one edge. Required with Owner.
+	//
+	// The rule this encodes: an owned action is owed in a loop iff one
+	// incarnation of its owner is alive throughout the loop, with no birth
+	// or death of it on the loop's edges. Given the edge condition above,
+	// that holds exactly when the owner is alive at every node of the loop:
+	// a death shows as a node where it is absent, and an id alive at every
+	// node can't be reborn on an edge.
 	Alive [][]int
 
 	// Accept[n] is a bitmask of the acceptance sets node n belongs to. An

@@ -333,3 +333,55 @@ func TestFairnessFollowsTheInstance(t *testing.T) {
 		}
 	}
 }
+
+// One component holds two cycles. On A -> B -> A the same runner
+// incarnation stays alive with its strong Finish enabled and never taken: a
+// loop confined to it is unfair. On A -> C -> D -> A the runner dies at C and
+// a new incarnation with the same id is alive at D, so no incarnation is
+// enabled forever and a loop through C owes nothing. The dead node must not
+// excuse a loop that stays on A -> B, so any counterexample must pass
+// through C; without the A -> C exit there is none.
+func TestDeadNodeDoesNotExcuseAliveCycle(t *testing.T) {
+	const a, b, c, d = 0, 1, 2, 3
+	const step, finish = 0, 1
+	for _, withDeath := range []bool{true, false} {
+		g := &liveness.Graph{
+			NumNodes: 4,
+			Init:     []int{a},
+			Actions:  []liveness.Fairness{liveness.Unfair, liveness.Strong},
+			Owner:    []int{-1, 0},
+			Alive:    [][]int{{0}, {0}, nil, {0}},
+			Edges: []liveness.Edge{
+				{From: a, To: b, Action: step},
+				{From: b, To: a, Action: step},
+			},
+		}
+		if withDeath {
+			g.Edges = append(g.Edges,
+				liveness.Edge{From: a, To: c, Action: step},
+				liveness.Edge{From: c, To: d, Action: step},
+				liveness.Edge{From: d, To: a, Action: step})
+		}
+		// Finish is enabled wherever the runner is alive, and never taken.
+		g.Enabled = [][]int{{step, finish}, {step, finish}, {step}, {step, finish}}
+		g.SetAlwaysEventually([]bool{false, false, false, false})
+		// Runs only loop; none stops at a node.
+		g.FailsIfStuck = nil
+		l := mustCheck(t, g)
+		if (l != nil) != withDeath {
+			t.Fatalf("withDeath=%v: counterexample %v", withDeath, l != nil)
+		}
+		if l == nil {
+			continue
+		}
+		visitsC := false
+		for _, e := range l.Loop {
+			if g.Edges[e].To == c {
+				visitsC = true
+			}
+		}
+		if !visitsC {
+			t.Fatalf("loop %+v avoids the dead node C, so it keeps one incarnation alive and is unfair", *l)
+		}
+	}
+}
