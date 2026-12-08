@@ -177,3 +177,17 @@ func TestParallelJoinHashIncludesJoinBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Actions[0].Block.Stmts[1].Block", cloned.joinBlock, "Clone must keep joinBlock")
 }
+
+// An id an action returned reserves its number, like any stored id, even
+// when nothing reaches its role: the allocator sees it through the model
+// value, not a role. With returns excluded from the state it doesn't.
+func TestReturnedIdReservesItsNumber(t *testing.T) {
+	p := NewProcess("", nil, nil)
+	p.Returns = starlark.StringDict{"Make": lib.NewModelValue("Worker", 0)}
+	assert.Equal(t, map[int64]bool{0: true}, p.roleIdsInUse("Worker"))
+	assert.Empty(t, p.roleIdsInUse("Other"))
+
+	excludeReturnsFromState = true
+	defer func() { excludeReturnsFromState = false }()
+	assert.Empty(t, p.roleIdsInUse("Worker"), "returns aren't state in this mode")
+}
