@@ -271,7 +271,10 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 		e.WriteString(x.Domain.Name)
 		e.WriteInt64(int64(x.Left))
 		e.WriteInt64(int64(x.Right))
-		e.buf = append(e.buf, boolByte(x.IsHead), boolByte(x.IsTail))
+		e.buf = append(e.buf, boolByte(x.IsHead), boolByte(x.IsTail), boolByte(x.IsPoint), boolByte(x.Resolved))
+		if x.Resolved {
+			e.WriteInt64(x.ResolvedID)
+		}
 	case *starlark.Function:
 		// Rare in state, so it shares the JSON encoding rather than having
 		// its own: source position, defaults and captured values.

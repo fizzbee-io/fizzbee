@@ -239,6 +239,11 @@ type Process struct {
 	// assertionBindings holds, for each assertion instance a `for` header
 	// expanded to, the values its clause names are bound to.
 	assertionBindings map[string]starlark.StringDict
+
+	// stateSides maps a transition assertion's before and after structs to
+	// the process each one describes, for threads.of. It is set only on the
+	// clone a transition assertion runs on.
+	stateSides map[starlark.Value]*Process
 }
 
 func NewProcess(name string, files []*ast.File, parent *Process) *Process {
@@ -1154,6 +1159,17 @@ type Link struct {
 	// Choices are the names of the collapsed steps this link stands for,
 	// in order, when --experimental_collapse_steps removed their nodes.
 	Choices []string
+
+	// Born and Died are the plain role instances that became reachable on
+	// this link and that stopped being reachable on it, recorded only when
+	// the processor tracks role lifetimes (see role_lifetimes.go). A born
+	// instance is its object in the link's end state. A died instance is
+	// its frozen snapshot: its values at the end of the link, which include
+	// the changes the deleting step made. Facts about one path belong on
+	// the link: two links that delete an instance with different last
+	// values can reach the same stored state.
+	Born []*lib.Role
+	Died []*lib.Role
 }
 
 // linkWeight is a link's weight for probability purposes: an unrecorded
@@ -1258,6 +1274,8 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 		Returns:        n.Inbound[0].Returns,
 		Weight:         n.Inbound[0].Weight,
 		Choices:        n.Inbound[0].Choices,
+		Born:           n.Inbound[0].Born,
+		Died:           n.Inbound[0].Died,
 	}
 	parent.Outbound = append(parent.Outbound, newOutLink)
 
@@ -1319,6 +1337,8 @@ func (n *Node) Attach() {
 		Returns:        n.Inbound[0].Returns,
 		Weight:         n.Inbound[0].Weight,
 		Choices:        n.Inbound[0].Choices,
+		Born:           n.Inbound[0].Born,
+		Died:           n.Inbound[0].Died,
 
 		FailedInvariants: n.Inbound[0].FailedInvariants,
 	}
@@ -1445,6 +1465,9 @@ type Processor struct {
 	hashes             JoinHashes
 	guidedTrace        *GuidedTrace
 
+	// recordRoleLifetimes records the role instances born and died on each
+	// link (Link.Born, Link.Died). Off unless something reads them.
+	recordRoleLifetimes bool
 	// Lazy action forks (see lazyfork.go).
 	lazyForks          bool
 	scratch            *Process // clean clone of scratchParent, free for reuse
@@ -2849,6 +2872,15 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 				returns[k] = v
 			}
 			node.Inbound[0].Returns = returns
+		}
+	}
+	if p.recordRoleLifetimes && !transient && len(node.Inbound) > 0 {
+		// Against the link's start, which is the nearest kept ancestor when
+		// steps were collapsed, so an instance created and deleted within
+		// collapsed steps is neither born nor died. Before the pruning
+		// below, which drops the deleted roles this needs from the list.
+		if parent := node.Inbound[0].Node; parent != nil && parent.Process != nil {
+			node.Inbound[0].Born, node.Inbound[0].Died = roleLifetimes(parent.Process, node.Process)
 		}
 	}
 

@@ -2364,6 +2364,7 @@ As in the textbook layout, the critical section includes neither the acquire nor
 | `g.cardinality()` | 0, 1 or MANY (two or more). Always right, even for capped threads, but MANY says nothing about how many |
 | `threads.current()` | A handle for the running thread (not in assertions) |
 | `threads.all()` | Handles for every live thread: threads that have finished their action are left out |
+| `threads.of(state)` | In a transition assertion: the same `inside`, `at` and `all`, on the `before` or `after` side |
 | `t.inside(path)`, `t.at(path)` | True or False for one thread |
 | `t.copies` | ONE, or for a capped group ONE or MANY |
 
@@ -2373,6 +2374,19 @@ As in the textbook layout, the critical section includes neither the acquire nor
 - Compare a group's answers, never the group: `threads.inside(p) == True` is always False, because Starlark compares values of different types as unequal. Write `bool(threads.inside(p)) == x`. Comparing two groups is an error.
 - With `max_concurrent_actions: -1` for an action, there is no limit on how many of its threads run at once. Threads at the same point with the same locals are merged into a group standing for ONE or MANY copies, so the exact number is not tracked above one. Then use `.cardinality()`, not `.count()`, and remember that MANY means two or more, not any particular number: `not threads.inside("UseResource.cs").cardinality().is_many()` (see [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).
 - Groups and handles are for use within one statement. Keeping one in a variable across a yield or a `oneof` is an error; store the count or the bool instead.
+
+**Transition assertions.** As with bare state variables, the bare queries read the after state. `threads.of(before)` reads the before state. Pass the assertion's own argument, whatever it is named:
+
+```python
+# A step that moves a thread into cs starts with no thread inside it.
+transition assertion EnterCsOnlyWhenFree(before, after):
+    was = threads.of(before).inside("UseResource.cs").count()
+    now = threads.of(after).inside("UseResource.cs").count()
+    entered = now > was
+    return not entered or was == 0
+```
+
+The view is not a group: ask it a question, as in `bool(threads.of(before).inside(p))`; the view itself is always true. `threads.of` is an error outside a transition assertion, and like a group, its result can't be stored.
 
 For how many threads are in a region, use a group: `.count()`, or `.cardinality()` with capped threads. `threads.all()` is for a property of each thread. There is no current thread in an assertion, so `threads.current()` is an error there:
 

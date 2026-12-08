@@ -1,0 +1,43 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+---
+# threads.of reads each side of the step exactly, whatever the assertion's
+# parameters are named. The first step starts with no thread and ends with
+# the thread inside txn; the step that runs txn's last statement starts inside
+# and ends outside; the action's last step ends with the thread gone.
+
+import threads
+
+action Init:
+    x = 0
+
+serial action Enter:
+    txn:
+        atomic:
+            x = 1
+        atomic:
+            x = 2
+    atomic:
+        x = 3
+
+transition assertion Sides(prev, nxt):
+    p = threads.of(prev)
+    n = threads.of(nxt)
+    if prev.x == 0 and nxt.x == 1:
+        # The action starts and enters txn in the same step.
+        return (len(p.all()) == 0 and not p.inside("Enter.txn")
+                and n.inside("Enter.txn").count() == 1 and len(n.all()) == 1)
+    if prev.x == 1 and nxt.x == 2:
+        return bool(p.inside("Enter.txn")) and not n.inside("Enter.txn") and bool(n.inside("Enter"))
+    if prev.x == 2 and nxt.x == 3:
+        return len(p.all()) == 1 and len(n.all()) == 0 and p.all()[0].inside("Enter")
+    return True
+
+exists assertion ReachedTxn:
+    return x == 1
+exists assertion ReachedAfterTxn:
+    return x == 2
+exists assertion ReachedEnd:
+    return x == 3
