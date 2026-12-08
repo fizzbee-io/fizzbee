@@ -1,13 +1,13 @@
 Model checking examples/references/09-07-next-states-violation/RestoreStack.json
 configFileName: examples/references/09-07-next-states-violation/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:8 max_concurrent_actions:2} deadlock_detection:false
-Nodes: 15, queued: 4, elapsed: 1.306645ms
+StateSpaceOptions: options:{max_actions:8  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 15, queued: 4, elapsed: 1.996903ms
 Peak (new): queue=5 pendingActionStarts=3
-Time taken for model checking: 1.432761ms
-Writen graph dotfile: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/graph.dot
+Time taken for model checking: 2.108539ms
+Writen graph dotfile: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/graph.dot -o graph.svg && open graph.svg
+dot -Tsvg examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/graph.dot -o graph.svg && open graph.svg
 FAILED: Model checker failed. Invariant:  EveryTrashItemRestorable
 ------
 Init
@@ -32,10 +32,10 @@ Delete
 --
 state: {"items":{"0":"trash","1":"trash"},"next_id":2,"trash_stack":[0,1]}
 ------
-Writen graph json: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/error-graph.json
-Writen graph dotfile: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/error-graph.dot
+Writen graph json: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/error-graph.json
+Writen graph dotfile: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/error-states.html
+dot -Tsvg examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/error-states.html
 To open: 
-open examples/references/09-07-next-states-violation/out/run_2026-12-08_08-24-16/error-states.html
+open examples/references/09-07-next-states-violation/out/run_2026-12-08_08-43-28/error-states.html

@@ -1,6 +1,19 @@
 package modelchecker
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+
+	ast "fizz/proto"
+)
+
+func names(links []*Link) []string {
+	var out []string
+	for _, l := range links {
+		out = append(out, l.Name)
+	}
+	return out
+}
 
 func TestFoldChoiceSteps(t *testing.T) {
 	a, b, c, d := &Node{}, &Node{}, &Node{}, &Node{}
@@ -28,9 +41,66 @@ func TestFoldChoiceSteps(t *testing.T) {
 	}
 }
 
-func TestShortChoicePopulation(t *testing.T) {
-	got := shortChoice("pool=population([role Getter#0 (fields(awake = False)) ×MANY, role Getter#14 (fields(awake = True)) ×1])")
-	if want := "pool={Getter}"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+func TestFoldChoiceStepsShapes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		path []string
+		want []string
+	}{
+		{"choice first in the path stays", []string{"Any:x=1", "Any:y=2", "A"}, []string{"Any:x=1 [y=2]", "A"}},
+		{"each step keeps its own choices", []string{"A", "Any:x=1", "B", "Any:x=2"}, []string{"A [x=1]", "B [x=2]"}},
+		{"a continuation's choice stays with it", []string{"A", "thread-0", "Any:x=1"}, []string{"A", "thread-0 [x=1]"}},
+		{"oneof blocks and parallel for fold too", []string{"A", "Stmt:1", "For:2", "Any:x=1"}, []string{"A [Stmt:1; For:2; x=1]"}},
+		{"brackets in a value", []string{"A", "Any:x=[1, 2]", "Any:y=[3]"}, []string{"A [x=[1, 2]; y=[3]]"}},
+		{"crash is a step", []string{"A", "crash", "Any:x=1"}, []string{"A", "crash [x=1]"}},
+	} {
+		var path []*Link
+		for i, n := range tc.path {
+			path = append(path, &Link{Name: n, Node: &Node{}})
+			if i == 1 {
+				path = append(path, nil) // nil links are skipped
+			}
+		}
+		if got := names(FoldChoiceSteps(path)); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestFoldChoiceStepsKeepsWhatLinksCarry(t *testing.T) {
+	msg1, msg2 := &ast.Message{}, &ast.Message{}
+	path := []*Link{
+		{Name: "A", Type: "action", Labels: []string{"l1"}, Messages: []*ast.Message{msg1}, FailedInvariants: map[int][]int{0: {1}}},
+		{Name: "Any:x=1", Labels: []string{"l2"}, Messages: []*ast.Message{msg2}, FailedInvariants: map[int][]int{0: {2}}},
+	}
+	got := FoldChoiceSteps(path)[0]
+	if got.Type != "action" {
+		t.Errorf("Type: got %q, want the step's", got.Type)
+	}
+	if !reflect.DeepEqual(got.Labels, []string{"l1", "l2"}) {
+		t.Errorf("Labels: got %v", got.Labels)
+	}
+	if len(got.Messages) != 2 || got.Messages[0] != msg1 || got.Messages[1] != msg2 {
+		t.Errorf("Messages: got %v", got.Messages)
+	}
+	if !reflect.DeepEqual(got.FailedInvariants, map[int][]int{0: {1, 2}}) {
+		t.Errorf("FailedInvariants: got %v", got.FailedInvariants)
+	}
+	if len(path[0].Labels) != 1 || len(path[1].Labels) != 1 {
+		t.Errorf("the input links were changed")
+	}
+}
+
+func TestShortChoice(t *testing.T) {
+	for in, want := range map[string]string{
+		"t=role Getter#0 (fields(awake = False))":                     "t=Getter#0",
+		"t=role Node#3 (params(id = 3),fields(log = (1, (2, 3))))":    "t=Node#3",
+		"pair=(role A#0 (fields(x = 1)), role B#1 (fields(y = (2))))": "pair=(A#0, B#1)",
+		"x=1":                      "x=1",
+		"t=role Broken#0 (fields(": "t=Broken#0 (fields(",
+	} {
+		if got := shortChoice(in); got != want {
+			t.Errorf("shortChoice(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

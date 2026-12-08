@@ -1,17 +1,31 @@
 package modelchecker
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 )
 
 // FoldChoiceSteps returns the failure path for display, with each choice
-// step ("Any:x=v", a oneof or a MANY group split) folded into the step
-// before it: "Getter#0.Get" then "Any:Getter left=1" shows as one step,
-// "Getter#0.Get [Getter left=1]", ending at the state after the choice.
-// The links are copied; the path and the graph are not changed.
+// link folded into the step it was made in: "Delete" then "Any:id=0"
+// shows as one step, "Delete [id=0]", ending at the state after the
+// choice. The links are copied; the path and the graph are not changed.
+//
+// A choice link is a fork inside a step: "Any:x=v" (a oneof or any, or
+// a split of a MANY thread or role group), "Stmt:N" (a branch of a oneof
+// block) and "For:v" (an iteration of a parallel for). The model checker
+// adds one only while the step that forked is still running, so the link
+// before it in a path is always that step's action or continuation link,
+// or a choice link already folded into it. The states between the links
+// are the middle of one step, where no other thread can run; the json
+// keeps them.
 func FoldChoiceSteps(path []*Link) []*Link {
-	return foldChoiceSteps(path, appendChoice)
+	return foldChoiceSteps(path, func(name, choice string, first bool) string {
+		if first {
+			return name + " [" + choice + "]"
+		}
+		return strings.TrimSuffix(name, "]") + "; " + choice + "]"
+	})
 }
 
 // FoldChoiceStepsLines is FoldChoiceSteps for the console: each choice goes
@@ -19,68 +33,100 @@ func FoldChoiceSteps(path []*Link) []*Link {
 // does not hide the action.
 //
 //	Getter#0.Get
-//	    Getter left=1
+//	    id=0
 //	    t=Putter#0
 func FoldChoiceStepsLines(path []*Link) []*Link {
-	return foldChoiceSteps(path, func(name, choice string) string {
+	return foldChoiceSteps(path, func(name, choice string, _ bool) string {
 		return name + "\n    " + choice
 	})
 }
 
-func foldChoiceSteps(path []*Link, join func(name, choice string) string) []*Link {
+func isChoiceLink(name string) bool {
+	return strings.HasPrefix(name, "Any:") || strings.HasPrefix(name, "Stmt:") || strings.HasPrefix(name, "For:")
+}
+
+// choiceText is how a choice link reads inside its step: "Any:" dropped,
+// "Stmt:" and "For:" kept, as the rest says nothing alone.
+func choiceText(name string) string {
+	return shortChoice(strings.TrimPrefix(name, "Any:"))
+}
+
+func foldChoiceSteps(path []*Link, join func(name, choice string, first bool) string) []*Link {
 	out := make([]*Link, 0, len(path))
+	choices := 0 // choices folded into out's last link
 	for _, link := range path {
 		if link == nil {
 			continue
 		}
-		if len(out) > 0 && strings.HasPrefix(link.Name, "Any:") {
-			prev := out[len(out)-1]
-			merged := *link
-			merged.Name = join(prev.Name, shortChoice(strings.TrimPrefix(link.Name, "Any:")))
-			out[len(out)-1] = &merged
+		if len(out) == 0 || !isChoiceLink(link.Name) {
+			out = append(out, link)
+			choices = 0
 			continue
 		}
-		out = append(out, link)
+		out[len(out)-1] = foldLink(out[len(out)-1], link, join(out[len(out)-1].Name, choiceText(link.Name), choices == 0))
+		choices++
 	}
 	return out
 }
 
-func appendChoice(name, choice string) string {
-	if strings.HasSuffix(name, "]") {
-		return name[:len(name)-1] + "; " + choice + "]"
-	}
-	return name + " [" + choice + "]"
-}
-
-var (
-	roleWithFields = regexp.MustCompile(`role (\S+#\d+) \(fields\([^()]*\)\)`)
-	bareRole       = regexp.MustCompile(`role (\S+#\d+)`)
-	populationVal  = regexp.MustCompile(`population\(\[([^\[\]]*)\]\)`)
-	roleName       = regexp.MustCompile(`(\w+)#\d+`)
-)
-
-// shortChoice shortens the values a choice prints: a role as its name,
-// without its fields, and a population as {members}.
-func shortChoice(s string) string {
-	s = roleWithFields.ReplaceAllString(s, "$1")
-	s = bareRole.ReplaceAllString(s, "$1")
-	s = populationVal.ReplaceAllStringFunc(s, func(m string) string {
-		return "{" + strings.Join(roleNamesIn(m), ", ") + "}"
-	})
-	return s
-}
-
-// roleNamesIn lists the role names in a population's text once each, in
-// order: "population([Getter#0 ×MANY, Getter#14 ×1])" gives [Getter]. The
-// instance ids and copy counts say nothing to a reader of a choice.
-func roleNamesIn(pop string) []string {
-	var names []string
-	seen := map[string]bool{}
-	for _, m := range roleName.FindAllStringSubmatch(pop, -1) {
-		if !seen[m[1]] {
-			seen[m[1]] = true
-			names = append(names, m[1])
+// foldLink is the step link step followed by its choice link: it ends where
+// choice ends and carries what both carry.
+func foldLink(step, choice *Link, name string) *Link {
+	merged := *choice
+	merged.Name = name
+	merged.Type = step.Type
+	merged.Labels = append(append([]string(nil), step.Labels...), choice.Labels...)
+	merged.Messages = append(append(merged.Messages[:0:0], step.Messages...), choice.Messages...)
+	if len(step.Returns) > 0 {
+		merged.Returns = maps.Clone(step.Returns)
+		for k, v := range choice.Returns {
+			merged.Returns[k] = v
 		}
 	}
-	return names
+	if len(step.FailedInvariants) > 0 {
+		merged.FailedInvariants = map[int][]int{}
+		for _, m := range []map[int][]int{step.FailedInvariants, choice.FailedInvariants} {
+			for k, v := range m {
+				merged.FailedInvariants[k] = append(merged.FailedInvariants[k], v...)
+			}
+		}
+	}
+	return &merged
+}
+
+var roleStart = regexp.MustCompile(`role (\S+#\d+) \(`)
+
+// shortChoice prints a role in a choice as its reference, "Getter#0",
+// without its params and fields: the state under the step shows them.
+func shortChoice(s string) string {
+	var b strings.Builder
+	for {
+		m := roleStart.FindStringSubmatchIndex(s)
+		if m == nil {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:m[0]])
+		b.WriteString(s[m[2]:m[3]])
+		// Skip the parenthesized params and fields, nested parentheses and
+		// all. Unbalanced text is kept as it is.
+		depth, end := 0, -1
+		for i := m[1] - 1; i < len(s); i++ {
+			switch s[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			if depth == 0 {
+				end = i + 1
+				break
+			}
+		}
+		if end < 0 {
+			b.WriteString(s[m[3]:])
+			return b.String()
+		}
+		s = s[end:]
+	}
 }
