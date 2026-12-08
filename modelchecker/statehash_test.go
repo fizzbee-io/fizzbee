@@ -191,3 +191,26 @@ func TestReturnedIdReservesItsNumber(t *testing.T) {
 	defer func() { excludeReturnsFromState = false }()
 	assert.Empty(t, p.roleIdsInUse("Worker"), "returns aren't state in this mode")
 }
+
+// Every walk over the state agrees on what it holds: the symmetry visitor
+// sees a value only a pending message's frame holds, and a returned value
+// only while returns are part of the state.
+func TestAcceptVisitorUsesStateRoots(t *testing.T) {
+	used := func(p *Process) map[int64]bool {
+		c := NewUsedSymmetricValuesCollector()
+		p.AcceptVisitor(c)
+		return c.usedValues["node"]
+	}
+	p := NewProcess("", nil, nil)
+	p.ChannelMessages[0] = []*ChannelMessage{{
+		receiver: "Other#0", function: "Ping",
+		params: starlark.StringDict{},
+		frame:  &CallFrame{vars: starlark.StringDict{"n": lib.NewSymmetricValue("node", 1)}, scope: &Scope{vars: starlark.StringDict{}}},
+	}}
+	p.Returns = starlark.StringDict{"Make": lib.NewSymmetricValue("node", 2)}
+	assert.Equal(t, map[int64]bool{1: true, 2: true}, used(p))
+
+	excludeReturnsFromState = true
+	defer func() { excludeReturnsFromState = false }()
+	assert.Equal(t, map[int64]bool{1: true}, used(p), "returns aren't state in this mode")
+}

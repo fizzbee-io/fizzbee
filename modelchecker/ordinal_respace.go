@@ -34,7 +34,7 @@ func (p *Process) respaceOrdinalIDs() bool {
 		UsedSymmetricValuesCollector: NewUsedSymmetricValuesCollector(),
 		segmentIDs:                   make(map[string]map[int64]bool),
 	}
-	p.AcceptVisitor(collector)
+	p.acceptVisitorWithReturns(collector)
 	newIDs := make(map[string]map[int64]int64)
 	for name := range ordinalDomains {
 		ids := collector.GetUsedIds(name)
@@ -82,9 +82,8 @@ func (p *Process) respaceOrdinalIDs() bool {
 			remap(sv)
 		}
 	}
-	// Returns are not cloned with the state, so values that appear only
-	// there are not in refs. Add them so the clone of Returns below can
-	// find them by value.
+	// Every value the collector saw, Returns included, so the clone of
+	// Returns below can find each one by value.
 	for _, byID := range collector.pointers {
 		for _, sv := range byID {
 			remap(sv)
