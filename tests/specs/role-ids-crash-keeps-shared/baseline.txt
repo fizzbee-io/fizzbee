@@ -1,0 +1,19 @@
+Model checking tests/specs/role-ids-crash-keeps-shared/Crash.json
+configFileName: tests/specs/role-ids-crash-keeps-shared/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} action_options:{key:"Make" value:{max_actions:1}} action_options:{key:"Run" value:{max_actions:1}} deadlock_detection:false
+Nodes: 33, queued: 0, elapsed: 1.842452ms
+Peak (new): queue=13 pendingActionStarts=3
+Time taken for model checking: 1.937756ms
+Writen graph dotfile: tests/specs/role-ids-crash-keeps-shared/out/run_2026-12-08_23-16-30/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-ids-crash-keeps-shared/out/run_2026-12-08_23-16-30/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-ids-crash-keeps-shared/out/run_2026-12-08_23-16-30/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-ids-crash-keeps-shared/out/run_2026-12-08_23-16-30/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 33 Unique states: 31
+Checking eventually always SharedFinishes
+IsLive: true
+Time taken to check liveness: 843.745µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-ids-crash-keeps-shared/out/run_2026-12-08_23-16-30

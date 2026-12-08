@@ -10,8 +10,10 @@ action_options:
 # only the crashed thread held become free there. Run keeps a task in a
 # local; when its thread crashes, the task is gone, and Make's new task
 # takes id 0 again. Before the fix, the crash state still held id 0, and
-# Make's task took id 1: {kept: Task#1} with nothing else alive was a
-# separate state from {kept: Task#0} (12 unique states instead of 11).
+# Make's task took id 1 (LowestFreeId failed; 12 unique states instead
+# of 11).
+import threads
+
 role Task:
     action Init:
         self.status = "running"
@@ -21,10 +23,18 @@ action Init:
     count = 0
 
 action Run:
-    t = Task()
-    count += 1
-    count += 1
+    body:
+        t = Task()
+        count += 1
+        count += 1
 
 atomic action Make:
     require count == 0
     kept = Task()
+
+# With no Run thread holding its task, no other task is alive, so Make's
+# task takes the lowest id.
+transition assertion LowestFreeId(before, after):
+    if before.kept == None and after.kept != None and not threads.of(before).inside("Run.body"):
+        return str(after.kept.__id__) == "Task0"
+    return True
