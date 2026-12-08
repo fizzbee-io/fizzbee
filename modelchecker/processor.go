@@ -3164,6 +3164,9 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	// Reset ephemeral variables
 	p.ResetEphemeralVariables(crashNode, role)
 	crashNode.Enable()
+	// A crash state is a state between steps: deleted roles leave the role
+	// list, and their ids become free, as in processNode.
+	crashNode.Process.pruneDeadRoles()
 
 	failedInvariants := CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))
 	p.accumulateExistsWitness(crashFork)
@@ -3216,6 +3219,10 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	if !p.ShouldScheduleNode(crashNode) {
 		return
 	}
+	// A crash state is a state between steps: the roles that only the
+	// crashed thread held leave the role list, and their ids become free,
+	// as in processNode.
+	crashFork.pruneDeadRoles()
 	// TODO: We could just copy the failed invariants from the parent
 	// instead of checking again
 	CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))

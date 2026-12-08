@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+action_options:
+    "Run":
+        max_actions: 1
+    "Make":
+        max_actions: 1
+---
+# A crash state is a state between steps, so the ids of the roles that
+# only the crashed thread held become free there. Run keeps a task in a
+# local; when its thread crashes, the task is gone, and Make's new task
+# takes id 0 again. Before the fix, the crash state still held id 0, and
+# Make's task took id 1: {kept: Task#1} with nothing else alive was a
+# separate state from {kept: Task#0} (12 unique states instead of 11).
+role Task:
+    action Init:
+        self.status = "running"
+
+action Init:
+    kept = None
+    count = 0
+
+action Run:
+    t = Task()
+    count += 1
+    count += 1
+
+atomic action Make:
+    require count == 0
+    kept = Task()
