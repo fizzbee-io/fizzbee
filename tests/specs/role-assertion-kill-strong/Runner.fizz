@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+---
+# Start, Kill, Start, Kill... never lets any runner finish, and with reused
+# ids every runner is TaskRunner#0. A file-level assertion over the runner
+# variable passes here, because strong fairness on Finish is judged per id.
+# The role assertion follows each instance, so it fails: the first runner is
+# killed while running.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair<strong> action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = None
+
+atomic fair action Start:
+    require runner == None
+    runner = TaskRunner()
+
+atomic action Kill:
+    require runner != None
+    runner = None

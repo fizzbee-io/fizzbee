@@ -18,6 +18,9 @@ type InvariantPosition struct {
 	// Note explains a counterexample, such as where a possibly fails, one
 	// line per point. It is a string so positions stay comparable.
 	Note string
+	// Name names an assertion that isn't one of the file's, such as a role
+	// assertion (Role.Name); InvariantIndex is -1 then.
+	Name string
 }
 
 func NewInvariantPosition(fileIndex, invariantIndex int) *InvariantPosition {
@@ -27,13 +30,19 @@ func NewInvariantPosition(fileIndex, invariantIndex int) *InvariantPosition {
 	}
 }
 
-// RejectRoleInvariants returns an error when any role declares an assertion.
-// Only file-level invariants are evaluated, so a role-scoped assertion would
-// never run and the spec would pass vacuously.
+// RejectRoleInvariants returns an error when any role declares an assertion
+// that isn't checked per instance. Only temporal role assertions are
+// (role_assertions.go); any other would never run, and the spec would pass
+// vacuously.
 func RejectRoleInvariants(file *ast.File) error {
 	offenders := make([]string, 0)
 	for _, role := range file.GetRoles() {
 		for _, invariant := range role.GetInvariants() {
+			if isRoleTemporal(invariant) {
+				// Temporal assertions in roles are checked per instance
+				// (role_assertions.go).
+				continue
+			}
 			name := "unnamed assertion"
 			if invariant.GetName() != "" {
 				name = fmt.Sprintf("assertion '%s'", invariant.GetName())
@@ -45,8 +54,9 @@ func RejectRoleInvariants(file *ast.File) error {
 	if len(offenders) == 0 {
 		return nil
 	}
-	return fmt.Errorf("assertions inside roles are not supported: %s. "+
-		"Declare them at the top level and loop over the role instances instead "+
+	return fmt.Errorf("only temporal assertions are supported inside roles, such as "+
+		"always eventually, eventually always and leadsto: %s. "+
+		"Declare safety assertions at the top level and loop over the role instances instead "+
 		"(see https://github.com/fizzbee-io/fizzbee/issues/179)", strings.Join(offenders, ", "))
 }
 
@@ -153,6 +163,11 @@ func CheckInvariantsWithProber(process *Process, prober NextStatesProber) map[in
 			}
 		}
 	}
+	if process.Atoms == nil && HasRoleFormulaAssertions(process.Files[0]) {
+		// Role assertions are evaluated per instance after exploration, on
+		// the states labeled here.
+		process.Atoms = make([]uint64, len(process.Files[0].Invariants))
+	}
 	return results
 }
 
@@ -193,7 +208,13 @@ func CheckAssertion(process *Process, invariant *ast.Invariant, index int, probe
 // assertionClone is the process an assertion body runs on: a clone of
 // process that can call fizz funcs, and see next_states() when prober is set.
 func assertionClone(process *Process, prober NextStatesProber) *Process {
-	cloned := process.CloneForAssert(nil, 0)
+	return assertionCloneWithRefs(process, prober, make(map[starlark.Value]starlark.Value))
+}
+
+// assertionCloneWithRefs is assertionClone that leaves in refs the clone of
+// each value of process it copied.
+func assertionCloneWithRefs(process *Process, prober NextStatesProber, refs map[starlark.Value]starlark.Value) *Process {
+	cloned := process.CloneWithRefs(nil, 0, refs)
 	cloned.enablePredicateCalls()
 	cloned.Heap.state["__returns__"] = NewDictFromStringDict(cloned.Returns)
 	if prober != nil {
@@ -255,10 +276,19 @@ func ExecFunction(process *Process, name string) starlark.Value {
 // execFunctionBlock runs the block at pc on a new thread, with vars (if any)
 // bound in its frame, and returns what it returns.
 func execFunctionBlock(cloned *Process, name string, pc string, vars starlark.StringDict) starlark.Value {
+	return execFunctionBlockOn(cloned, name, pc, vars, nil)
+}
+
+// execFunctionBlockOn is execFunctionBlock with self bound to obj, for a
+// block declared in a role, such as a role assertion.
+func execFunctionBlockOn(cloned *Process, name string, pc string, vars starlark.StringDict, obj *lib.Role) starlark.Value {
 	numThreads := cloned.GetThreadsCount()
 	assertThread := cloned.NewThread()
 	if vars != nil {
 		assertThread.currentFrame().vars = maps.Clone(vars)
+	}
+	if obj != nil {
+		assertThread.currentFrame().obj = obj
 	}
 
 	assertThread.currentFrame().pc = pc

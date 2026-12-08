@@ -4,8 +4,8 @@
 The generator writes small bounded specs with a TaskRunner role that is
 created, finished and deleted in different ways (in Init, by a Start
 action, by Kill or FinishAndRemove, within one atomic action, or held only
-by a local across a yield), and one temporal assertion
-about a runner. Each spec is written twice:
+by a local across a yield, once or twice, so the second reuses the id),
+and one temporal assertion about a runner. Each spec is written twice:
 
   role:   the assertion declared inside the role, over self. This needs a
           build with the per-instance tracker.
@@ -34,14 +34,16 @@ Usage:
     # Ghost side only, against the worked examples of the design:
     python3 tests/differential_role_assertions.py --examples
 
-    # Both sides; GHOST_FIZZ runs the ghost specs, ROLE_FIZZ the role specs:
-    GHOST_FIZZ=./fizz ROLE_FIZZ=/path/to/tracker/fizz \\
-        python3 tests/differential_role_assertions.py [--limit N] [--keep DIR]
+    # Both sides; GHOST_FIZZ runs the ghost specs, ROLE_FIZZ the role specs
+    # (CI runs a fixed sample with --limit):
+    GHOST_FIZZ=./fizz ROLE_FIZZ=./fizz \\
+        python3 tests/differential_role_assertions.py [--limit N] [--jobs N] [--keep DIR]
 
 It prints each spec whose verdicts differ and a summary.
 """
 
 import argparse
+import concurrent.futures
 import itertools
 import os
 import random
@@ -93,10 +95,11 @@ class Shape:
     kill: str            # "none", "once" or "any": Kill pops the oldest runner
     finish_remove: bool  # FinishAndRemove: status = "done", then pop
     temp: bool           # Temp creates and drops a runner in one atomic action
-    hold: bool = False   # Hold keeps a runner only in a local across a yield
+    holds: int = 0       # max_actions of Hold, which keeps a runner only in a
+                         # local across a yield; a second Hold reuses the id
 
     def generations(self):
-        return self.init_runners + self.starts + (1 if self.hold else 0)
+        return self.init_runners + self.starts + self.holds
 
 
 @dataclass(frozen=True)
@@ -127,9 +130,9 @@ def frontmatter(shape):
     if shape.temp:
         opts.append('    "Temp":')
         opts.append("        max_actions: 1")
-    if shape.hold:
+    if shape.holds:
         opts.append('    "Hold":')
-        opts.append("        max_actions: 1")
+        opts.append(f"        max_actions: {shape.holds}")
     return "---\n" + "\n".join(opts) + "\n---\n"
 
 
@@ -154,26 +157,32 @@ def role_block(shape, ghost, assertion):
 
 def actions_block(shape, ghost):
     """The top-level actions. In the ghost spec, each creation passes the
-    next generation, and each drop records the snapshot."""
+    next generation, and each drop records the snapshot.
+
+    Both specs count creations in next_gen, so their state graphs match.
+    Without it, the role spec would merge states the ghost keeps apart (the
+    ghost's next generation differs), and a reused id could close a loop
+    that exists only in the role spec, such as two Holds that recreate the
+    same state. That loop is a real behavior, so the verdicts could differ
+    for a reason other than the tracker. Loops through reused ids are
+    tested by the role-ids-restart-* specs."""
     out = []
 
     def new_runner():
         return "TaskRunner(gen=next_gen)" if ghost else "TaskRunner()"
 
-    init = ["action Init:", "    runners = []"]
+    init = ["action Init:", "    runners = []", "    next_gen = 0"]
     if ghost:
-        init += ["    next_gen = 0", "    snap = {}", "    held = {}"]
+        init += ["    snap = {}", "    held = {}"]
     for _ in range(shape.init_runners):
         init.append(f"    runners.append({new_runner()})")
-        if ghost:
-            init.append("    next_gen += 1")
+        init.append("    next_gen += 1")
     out.append("\n".join(init))
 
     start = [f"atomic {'fair ' if shape.start_fair else ''}action Start:",
              f"    require len(runners) < {shape.capacity}",
-             f"    runners.append({new_runner()})"]
-    if ghost:
-        start.append("    next_gen += 1")
+             f"    runners.append({new_runner()})",
+             "    next_gen += 1"]
     out.append("\n".join(start))
 
     def drop(prefix=""):
@@ -198,7 +207,7 @@ def actions_block(shape, ghost):
         # would fail on its frozen status.
         temp += ["    t = None"]
         out.append("\n".join(temp))
-    if shape.hold:
+    if shape.holds:
         # A plain action: the runner is reachable only through the local h
         # at the state between the two steps, so it is born there, and it
         # dies when h is dropped. The ghost keeps it in held while the
@@ -217,7 +226,9 @@ def actions_block(shape, ghost):
         else:
             out.append("\n".join([
                 "action Hold:",
-                "    h = TaskRunner()",
+                "    atomic:",
+                "        h = TaskRunner()",
+                "        next_gen += 1",
                 "    h = None"]))
     return "\n\n".join(out) + "\n"
 
@@ -249,10 +260,10 @@ def spec(shape, assertion, ghost):
 
 
 def shapes():
-    for finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp, hold in itertools.product(
+    for finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp, holds in itertools.product(
             ["fair", "strong", "unfair"], [1, 2], [0, 1], [1, 2], [True, False],
-            ["none", "once", "any"], [False, True], [False, True], [False, True]):
-        yield Shape(finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp, hold)
+            ["none", "once", "any"], [False, True], [False, True], [0, 1, 2]):
+        yield Shape(finish, capacity, init_runners, starts, start_fair, kill, finish_remove, temp, holds)
 
 
 def assertions():
@@ -306,36 +317,43 @@ EXAMPLES = [
     (Shape("unfair", 1, 0, 1, True, "none", False, False), "FAIL", "FAIL"),
     # Hold's runner, held only by a local across a yield, is observed while
     # running and dropped before Finish must run.
-    (Shape("fair", 1, 0, 1, True, "none", True, False, hold=True), "FAIL", "PASS"),
+    (Shape("fair", 1, 0, 1, True, "none", True, False, holds=1), "FAIL", "PASS"),
+    # Twice: the second Hold's runner reuses the first one's id, and each
+    # is its own instance.
+    (Shape("fair", 1, 0, 1, True, "none", True, False, holds=2), "FAIL", "PASS"),
 ]
 
 
-def check_examples(ghost_fizz):
+def check_examples(ghost_fizz, role_fizz):
+    """Checks the ghost side, and the role side when role_fizz is set,
+    against the worked examples."""
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         for shape, finishes, unless_deleted in EXAMPLES:
             for assertion, want in ((Assertion("leadsto", "running", "done"), finishes),
                                     (Assertion("leadsto", "running", "done_or_deleted"), unless_deleted)):
-                (got, detail), _ = run_pair(shape, assertion, ghost_fizz, None, tmp)
-                ok = got == want
+                (got, detail), role = run_pair(shape, assertion, ghost_fizz, role_fizz, tmp)
+                ok = got == want and (role is None or role[0] == want)
                 failures += not ok
-                print(f"{'ok  ' if ok else 'FAIL'} {assertion.name():40} {shape}: want {want}, got {got} {detail}")
+                rgot = f", role {role[0]} {role[1]}" if role else ""
+                print(f"{'ok  ' if ok else 'FAIL'} {assertion.name():40} {shape}: want {want}, got {got} {detail}{rgot}")
     print(f"{len(EXAMPLES) * 2 - failures} of {len(EXAMPLES) * 2} examples as expected")
     return failures == 0
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--examples", action="store_true", help="check the ghost side against the worked examples")
+    ap.add_argument("--examples", action="store_true", help="check against the worked examples: the ghost side, and the role side when ROLE_FIZZ is set")
     ap.add_argument("--limit", type=int, default=0, help="run a random sample of this many pairs (0: all)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--keep", help="directory to write the differing specs to")
+    ap.add_argument("--jobs", type=int, default=1, help="pairs to run at once")
     args = ap.parse_args()
 
     ghost_fizz = os.environ.get("GHOST_FIZZ", DEFAULT_FIZZ)
     role_fizz = os.environ.get("ROLE_FIZZ")
     if args.examples:
-        sys.exit(0 if check_examples(ghost_fizz) else 1)
+        sys.exit(0 if check_examples(ghost_fizz, role_fizz) else 1)
 
     pairs = list(itertools.product(shapes(), assertions()))
     if args.limit:
@@ -343,9 +361,15 @@ def main():
         pairs = pairs[:args.limit]
     differ = errors = 0
     counts = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        for i, (shape, assertion) in enumerate(pairs):
-            (gv, gdetail), role = run_pair(shape, assertion, ghost_fizz, role_fizz, tmp)
+
+    def run(i):
+        shape, assertion = pairs[i]
+        with tempfile.TemporaryDirectory() as tmp:
+            return run_pair(shape, assertion, ghost_fizz, role_fizz, tmp)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        for i, ((gv, gdetail), role) in enumerate(pool.map(run, range(len(pairs)))):
+            shape, assertion = pairs[i]
             rv, rdetail = role if role else (None, "")
             counts[gv] = counts.get(gv, 0) + 1
             if gv == "ERROR" or rv == "ERROR":

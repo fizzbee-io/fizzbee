@@ -1,0 +1,27 @@
+---
+deadlock_detection: false
+---
+# Two deletions reach the same state: one with the holder's two dicts
+# distinct, the other after making them one dict. The assertion writes
+# self.a and reads self.b, so the two snapshots give different answers
+# and must not be merged. FAILS whichever deletion is explored first.
+role Holder:
+    action Init:
+        self.a = {"x": 1}
+        self.b = {"x": 1}
+
+    assertion Separate:
+        self.a["x"] = 2
+        return always eventually self.b["x"] == 1
+
+action Init:
+    holder = Holder()
+
+atomic action Delete:
+    require holder != None
+    holder = None
+
+atomic action ShareAndDelete:
+    require holder != None
+    holder.b = holder.a
+    holder = None

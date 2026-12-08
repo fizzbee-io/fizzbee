@@ -1,0 +1,21 @@
+Model checking tests/specs/role-assertion-private-copy/Log.json
+configFileName: tests/specs/role-assertion-private-copy/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 3, queued: 0, elapsed: 725.351µs
+Peak (new): queue=2 pendingActionStarts=2
+Time taken for model checking: 801.327µs
+Writen graph dotfile: tests/specs/role-assertion-private-copy/out/run_2026-12-08_21-52-12/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-private-copy/out/run_2026-12-08_21-52-12/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-private-copy/out/run_2026-12-08_21-52-12/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-private-copy/out/run_2026-12-08_21-52-12/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 3 Unique states: 3
+Checking always eventually NoGlobalWrites
+Checking role assertion Worker.Appends
+Checking role assertion Worker.Empty
+IsLive: true
+Time taken to check liveness: 616.029µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-assertion-private-copy/out/run_2026-12-08_21-52-12

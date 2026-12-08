@@ -45,11 +45,18 @@ jobs:
         run: |
           FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/test_oneof_vs_constant.py
 
-      # The ghost side only, against the design's worked examples. The
-      # role side joins when the per-instance tracker lands.
+      # Role assertions against their ghost encoding: both sides on the
+      # design's worked examples, then a fixed sample of the generated
+      # pairs (the whole set takes hours).
       - name: Role assertion ghost encoding examples
         run: |
-          GHOST_FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/differential_role_assertions.py --examples
+          GHOST_FIZZ=./fizzbee-test-linux_x86/fizz ROLE_FIZZ=./fizzbee-test-linux_x86/fizz \
+            python3 tests/differential_role_assertions.py --examples
+
+      - name: Role assertion differential test
+        run: |
+          GHOST_FIZZ=./fizzbee-test-linux_x86/fizz ROLE_FIZZ=./fizzbee-test-linux_x86/fizz \
+            python3 tests/differential_role_assertions.py --limit 400 --seed 1 --jobs 4
 
       # Only the maintained unit tests run here. The older tests in
       # //lib and //modelchecker have stale expectations and need their
@@ -60,4 +67,4 @@ jobs:
           bazel test --test_output=errors //lib:lib_test \
             --test_filter='^(TestSnapshotKey|TestRoleDeletedField|TestStateEncoder)'
           bazel test --test_output=errors //modelchecker:modelchecker_test \
-            --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestOrdinalRespace|TestSymmetricFairActions|TestRoleLifetimes|TestAcceptVisitorUsesStateRoots)'
+            --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestOrdinalRespace|TestSymmetricFairActions|TestRoleLifetimes|TestAcceptVisitorUsesStateRoots|TestRejectRoleInvariants)'

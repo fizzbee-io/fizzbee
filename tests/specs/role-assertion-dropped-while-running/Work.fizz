@@ -1,0 +1,32 @@
+---
+deadlock_detection: false
+options:
+    crash_on_yield: false
+action_options:
+    "Drop":
+        max_actions: 1
+    "Task#0.Work":
+        max_actions: 1
+---
+# Drop removes the last global reference to the task while its serial
+# action Work is running. The running action still holds the task, so
+# it stays alive until Work ends, finishes its work, and dies done.
+# Crashes are off, so Work always completes.
+role Task:
+    action Init:
+        self.status = "idle"
+
+    fair action Work:
+        require self.status == "idle"
+        self.status = "working"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "working" leadsto self.status == "done"
+
+action Init:
+    task = Task()
+
+atomic action Drop:
+    require task != None
+    task = None

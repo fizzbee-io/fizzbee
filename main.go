@@ -117,7 +117,14 @@ func main() {
 	// --experimental_no_graph cannot support liveness checks (no graph to
 	// run SCC/cycle detection on). Refuse upfront if the spec declares any
 	// always-eventually / eventually-always / eventually invariants.
+	if simulation && modelchecker.HasRoleFormulaAssertions(f) {
+		fmt.Println("WARNING: role assertions are not checked in simulation mode.")
+	}
 	if experimentalNoGraph {
+		if modelchecker.HasRoleFormulaAssertions(f) {
+			fmt.Println("--experimental_no_graph refused: a role declares a temporal assertion. The no-graph mode keeps no state graph, so liveness checks cannot run.")
+			os.Exit(1)
+		}
 		for _, inv := range f.Invariants {
 			if inv.Formula != nil {
 				fmt.Printf("--experimental_no_graph refused: spec declares temporal formula assertion '%s'. The no-graph mode keeps no state graph, so liveness checks cannot run.\n", inv.Name)
@@ -995,11 +1002,14 @@ func modelCheckSingleSpec(f *ast.File, stateConfig *ast.StateSpaceOptions, dirPa
 					default:
 						failurePath, failedInvariant, err = modelchecker.CheckStrictLivenessScc(rootNode, nodes)
 					}
+					if err == nil && failedInvariant == nil {
+						failurePath, failedInvariant, err = modelchecker.CheckRoleAssertions(rootNode, nodes)
+					}
 					if err != nil {
 						printTraceAndExit(fmt.Errorf("liveness check: %w", err))
 					}
 				} else if stateConfig.GetLiveness() == "eventual" || stateConfig.GetLiveness() == "nondeterministic" {
-					if modelchecker.HasFormulaAssertions(f) {
+					if modelchecker.HasFormulaAssertions(f) || modelchecker.HasRoleFormulaAssertions(f) {
 						printTraceAndExit(fmt.Errorf("liveness: %s doesn't check temporal formula assertions; use the default strict liveness", stateConfig.GetLiveness()))
 					}
 					failurePath, failedInvariant = modelchecker.CheckFastLiveness(nodes)
@@ -1675,6 +1685,8 @@ func reportLivenessFailure(f *ast.File, sourceFileName string, failurePath []*mo
 	fmt.Println("FAILED: Liveness check failed")
 	if failedInvariant.FileIndex > 0 {
 		fmt.Printf("Only one file expected. Got %d\n", failedInvariant.FileIndex)
+	} else if failedInvariant.InvariantIndex < 0 {
+		fmt.Printf("Invariant: %s\n", failedInvariant.Name)
 	} else {
 		fmt.Printf("Invariant: %s\n", f.Invariants[failedInvariant.InvariantIndex].Name)
 	}
