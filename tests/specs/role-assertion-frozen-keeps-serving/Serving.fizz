@@ -2,8 +2,9 @@
 deadlock_detection: false
 ---
 # Frozen fields: a server deleted while serving reads "serving" forever, so
-# this passes although the killed server never serves again. Guarding with
-# self.__deleted__ in the strict mode makes it fail.
+# this passes although the killed server never serves again (the known
+# cost of "keeps being X" after deletion; requiring not self.__deleted__
+# in the eventually part makes it fail).
 # A server alternates between serving and idle. Kill only happens while it
 # is serving. Does each server keep serving?
 role Server:
