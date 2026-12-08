@@ -20,7 +20,11 @@ import (
 // while they are part of the state, the values actions returned. These are
 // the roots a clone copies from (CloneWithRefs).
 func (p *Process) visitStateRoots(visitor StateVisitor) {
-	visited := make(map[starlark.Value]bool)
+	p.visitStateRootsFrom(visitor, make(map[starlark.Value]bool))
+}
+
+// visitStateRootsFrom is visitStateRoots sharing visited with the caller.
+func (p *Process) visitStateRootsFrom(visitor StateVisitor, visited map[starlark.Value]bool) {
 	visitStringDict(p.Heap.state, visitor, visited)
 	if !excludeReturnsFromState {
 		visitStringDict(p.Returns, visitor, visited)

@@ -257,39 +257,16 @@ func visitStringDict(dict starlark.StringDict, visitor StateVisitor, visited map
 
 // AcceptVisitor traverses the entire process state calling visitor for each SymmetricValue
 func (p *Process) AcceptVisitor(visitor StateVisitor) {
+	// The same roots allocation and pruning use (visitStateRoots), so every
+	// walk agrees on what the state is, then the role list, which also
+	// holds roles deleted earlier in the current step.
 	visited := make(map[starlark.Value]bool)
-
-	visitStringDict(p.Heap.state, visitor, visited)
-
-	for _, thread := range p.Threads {
-		if thread == nil {
-			continue
-		}
-		frames := thread.Stack.RawArray()
-		for _, frame := range frames {
-			visitStringDict(frame.vars, visitor, visited)
-			if frame.obj != nil {
-				visitStarlarkValue(frame.obj, visitor, visited)
-			}
-			visitScope(frame.scope, visitor, visited)
-		}
-	}
-
+	p.visitStateRootsFrom(visitor, visited)
 	for _, role := range p.Roles {
 		if role != nil {
 			visitStarlarkValue(role, visitor, visited)
 		}
 	}
-
-	for _, messages := range p.ChannelMessages {
-		for _, msg := range messages {
-			if msg != nil {
-				visitStringDict(msg.params, visitor, visited)
-			}
-		}
-	}
-
-	visitStringDict(p.Returns, visitor, visited)
 }
 
 func visitScope(scope *Scope, visitor StateVisitor, visited map[starlark.Value]bool) {
