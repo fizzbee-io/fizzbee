@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"go.starlark.net/starlark"
 )
@@ -124,7 +125,41 @@ func (r *Role) AttrNames() []string {
 	return BuiltinAttrNames(r.RoleMethods)
 }
 
+// rolesBeingPrinted holds the roles whose String or MarshalJSON call is in
+// progress. Roles can refer to each other (a.peer = b; b.peer = a), and the
+// field printers recurse into nested values, so a role met again while it is
+// still being printed is written as a short reference instead of recursing
+// forever.
+var (
+	rolesBeingPrintedMu sync.Mutex
+	rolesBeingPrinted   = map[*Role]int{}
+)
+
+// enterPrint marks r as being printed and reports whether it already was.
+func (r *Role) enterPrint() (already bool) {
+	rolesBeingPrintedMu.Lock()
+	defer rolesBeingPrintedMu.Unlock()
+	already = rolesBeingPrinted[r] > 0
+	rolesBeingPrinted[r]++
+	return already
+}
+
+func (r *Role) exitPrint() {
+	rolesBeingPrintedMu.Lock()
+	defer rolesBeingPrintedMu.Unlock()
+	if rolesBeingPrinted[r] <= 1 {
+		delete(rolesBeingPrinted, r)
+	} else {
+		rolesBeingPrinted[r]--
+	}
+}
+
 func (r *Role) String() string {
+	already := r.enterPrint()
+	defer r.exitPrint()
+	if already {
+		return r.RefString()
+	}
 	b := strings.Builder{}
 	b.WriteString(fmt.Sprintf("role %s#%d (", r.Name, r.GetRef()))
 	if len(r.Params.AttrNames()) > 0 {
@@ -134,6 +169,14 @@ func (r *Role) String() string {
 	b.WriteString(r.Fields.String())
 	b.WriteString(")")
 	return b.String()
+}
+
+// FieldsString prints r's fields with r marked as being printed, so a field
+// that leads back to r prints as a short reference.
+func (r *Role) FieldsString() string {
+	r.enterPrint()
+	defer r.exitPrint()
+	return r.Fields.String()
 }
 
 func (r *Role) MarshalJSON() ([]byte, error) {

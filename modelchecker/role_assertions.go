@@ -433,7 +433,7 @@ func roleNote(ra roleAssertion, fromInit bool, end trackKey, steps []trackKey, s
 		b.WriteString(", present from Init (step 0)")
 	}
 	if died > 0 && snap != nil {
-		fmt.Fprintf(&b, ", deleted at step %d with %s", died, snap.Fields.String())
+		fmt.Fprintf(&b, ", deleted at step %d with %s", died, snap.FieldsString())
 	}
 	return b.String()
 }
