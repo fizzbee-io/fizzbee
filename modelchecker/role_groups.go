@@ -42,7 +42,7 @@ package modelchecker
 //     member starts with that state. An Init whose effect depends on how
 //     many members there are (such as a global counter it increments) is
 //     applied once, not once per member.
-//   - distinct() returns one instance per group: len() of it, or a loop
+//   - representatives() returns one instance per group: len() of it, or a loop
 //     that counts it, counts groups, not members.
 //   - Action limits. max_concurrent_actions counts threads, and each thread
 //     runs on one split-off member, so it bounds members mid-action as it

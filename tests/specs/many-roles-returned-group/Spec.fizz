@@ -15,4 +15,4 @@ action Init:
 atomic action Pick:
     require not done
     done = True
-    return ws.distinct()[0]
+    return ws.representatives()[0]

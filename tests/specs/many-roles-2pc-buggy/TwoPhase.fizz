@@ -52,8 +52,8 @@ action Init:
     rms = cardinality.many(ResourceManager)
 
 always assertion ResMgrsConsistent:
-    for rm1 in rms.distinct():
-        for rm2 in rms.distinct():
+    for rm1 in rms.representatives():
+        for rm2 in rms.representatives():
             if rm1.state == 'committed' and rm2.state == 'aborted':
                 return False
     return True

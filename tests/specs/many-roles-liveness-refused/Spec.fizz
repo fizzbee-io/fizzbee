@@ -15,4 +15,4 @@ action Init:
     ws = cardinality.many(W)
 
 eventually always assertion AllDone:
-    return all([w.done for w in ws.distinct()])
+    return all([w.done for w in ws.representatives()])

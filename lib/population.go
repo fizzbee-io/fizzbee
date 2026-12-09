@@ -12,7 +12,7 @@ import (
 // an element may be a MANY group standing for any number of identical
 // members. The spec cannot count or index it, and cannot iterate it
 // directly, since each of those would see groups instead of members.
-// Membership (`x in p`) works, oneof picks one member, and distinct()
+// Membership (`x in p`) works, oneof picks one member, and representatives()
 // returns one representative per group, which is enough for quantifiers
 // such as all(...) and any(...).
 //
@@ -40,7 +40,7 @@ type Population struct {
 }
 
 var populationMethods = map[string]*starlark.Builtin{
-	"distinct": starlark.NewBuiltin("distinct", population_distinct),
+	"representatives": starlark.NewBuiltin("representatives", population_representatives),
 }
 
 func NewPopulation(elems []starlark.Value) *Population {
@@ -54,7 +54,7 @@ func PopulationFromSortedSlice(elems []starlark.Value) *Population {
 }
 
 // Elems returns the elements, one per instance (a group counts once). For
-// the engine only: the spec sees them through distinct().
+// the engine only: the spec sees them through representatives().
 func (p *Population) Elems() []starlark.Value {
 	return p.bag.elems
 }
@@ -97,7 +97,7 @@ func (p *Population) AttrNames() []string {
 	return BuiltinAttrNames(populationMethods)
 }
 
-func population_distinct(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+func population_representatives(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
 		return nil, err
 	}

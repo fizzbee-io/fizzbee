@@ -19,4 +19,4 @@ action Init:
     ws = cardinality.many(W)
 
 always assertion KnownStates:
-    return all([w.state in ("idle", "busy", "done") for w in ws.distinct()])
+    return all([w.state in ("idle", "busy", "done") for w in ws.representatives()])

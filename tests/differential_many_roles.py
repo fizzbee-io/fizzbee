@@ -4,7 +4,7 @@
 Each case is one spec template, written twice:
 
   many:   the members are `cardinality.many(W)`; quantifiers read
-          `ws.distinct()`.
+          `ws.representatives()`.
   exact:  the members are N plain instances, `set([W() for i in range(N)])`,
           for N = 2 .. MAX_N.
 
@@ -233,7 +233,7 @@ def check_case(name, template, max_n, work):
     d.mkdir(parents=True, exist_ok=True)
     many = d / "many" / "Spec.fizz"
     many.parent.mkdir(exist_ok=True)
-    write_spec(template, "cardinality.many(W)", "ws.distinct()", many)
+    write_spec(template, "cardinality.many(W)", "ws.representatives()", many)
     abstract = reached(many)
     union = set()
     for n in range(2, max_n + 1):
