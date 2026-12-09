@@ -124,7 +124,8 @@ role Server:
 
 **Key rules:**
 - `self.*` = role state; local vars are not part of state
-- `self.__id__` = auto-generated unique ID (read-only)
+- `self.__id__` = auto-generated ID (read-only); unique among live instances, reused after deletion
+- `self.__deleted__` is reserved (read-only, see "Assertions inside a role")
 - Functions can only be called from atomic context or inside roles
 - `result = role.fn()` works; `self.x = role.fn()` crashes — use a local var first
 
@@ -184,6 +185,28 @@ eventually always assertion Stabilizes:  # eventually stable (needs fairness)
 always eventually assertion Progresses: # always makes progress (needs strong fairness)
     return processed > 0
 ```
+
+**Assertions inside a role** are checked per instance, with `self` the
+instance. Only temporal ones are accepted there: formulas (`leadsto`,
+`until`, `unless`, ...) and prefixed `always eventually` /
+`eventually always`. Prefixed `always`, `exists` and `transition` inside a
+role are rejected; write those at the top level and loop over instances.
+
+```python
+role TaskRunner:
+    assertion FinishesUnlessDeleted:   # checked from each instance's creation
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+```
+
+- The check starts at the step that creates the instance; earlier states
+  don't count (also for safety formulas such as `unless`).
+- An instance is deleted when nothing reaches it anymore (globals, other
+  roles, messages, a running thread's locals). After that, `self` keeps the
+  values it had at deletion and `self.__deleted__` is `True`; globals keep
+  changing. Add `or self.__deleted__` if deletion is allowed.
+- A new instance that reuses an old `__id__` is checked separately.
+- Not checked in simulation; not supported on `symmetric` roles or with
+  `possibly`. Example: `examples/references/09-23-role-assertions`.
 
 ### Symmetry Reduction
 

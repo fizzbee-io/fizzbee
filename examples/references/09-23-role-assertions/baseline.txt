@@ -1,0 +1,19 @@
+Model checking examples/references/09-23-role-assertions/Runners.json
+configFileName: examples/references/09-23-role-assertions/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
+Nodes: 13, queued: 0, elapsed: 1.334431ms
+Peak (new): queue=4 pendingActionStarts=4
+Time taken for model checking: 1.483488ms
+Writen graph dotfile: examples/references/09-23-role-assertions/out/run_2026-12-09_19-47-09/graph.dot
+To generate svg, run: 
+dot -Tsvg examples/references/09-23-role-assertions/out/run_2026-12-09_19-47-09/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: examples/references/09-23-role-assertions/out/run_2026-12-09_19-47-09/communication.dot
+To generate svg, run: 
+dot -Tsvg examples/references/09-23-role-assertions/out/run_2026-12-09_19-47-09/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 13 Unique states: 13
+Checking role assertion TaskRunner.FinishesUnlessDeleted
+IsLive: true
+Time taken to check liveness: 1.371594ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir examples/references/09-23-role-assertions/out/run_2026-12-09_19-47-09

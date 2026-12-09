@@ -1,0 +1,33 @@
+---
+deadlock_detection: false
+---
+# Example: Assertions Inside a Role (per-instance liveness)
+# A temporal assertion declared inside a role is checked for every instance
+# on its own, from the step that creates it. After the instance is deleted,
+# self keeps the values it had when it was deleted, and self.__deleted__
+# reads True. Kill can delete a runner while it is still running, so
+# "every running runner finishes" alone would fail; allowing deletion
+# makes it pass.
+# Demonstrates: role assertion, leadsto, self.__deleted__
+
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion FinishesUnlessDeleted:
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+
+action Init:
+    runners = []
+
+atomic action Start:
+    require len(runners) < 2
+    runners.append(TaskRunner())
+
+atomic action Kill:
+    require len(runners) > 0
+    runners.pop(0)
