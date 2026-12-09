@@ -30,12 +30,39 @@ package modelchecker
 // inside any other value type is an error, not skipped: a reference left
 // behind would silently change the state space.
 //
-// Liveness is not covered yet.
+// What a MANY role means, and what it does not cover:
+//
+//   - Over-approximation. Every state an exact run with two or more
+//     members reaches is reached (tests/differential_many_roles.py checks
+//     this against N = 2..5). The converse does not always hold: after two
+//     members merge, the group only knows it has two or more, and a later
+//     split may leave MANY behind, as if there had been three. A violation
+//     found with MANY can then be spurious; check it with a fixed N.
+//   - Initialization. The role's Init runs once, for the group, and every
+//     member starts with that state. An Init whose effect depends on how
+//     many members there are (such as a global counter it increments) is
+//     applied once, not once per member.
+//   - distinct() returns one instance per group: len() of it, or a loop
+//     that counts it, counts groups, not members.
+//   - Action limits. max_concurrent_actions counts threads, and each thread
+//     runs on one split-off member, so it bounds members mid-action as it
+//     would with fixed roles. max_actions counts the actions on a path; a
+//     MANY group may stand for more members than that many actions could
+//     have produced. Limits keyed by one instance ("W#0.Work") and
+//     max_concurrent_actions: -1 are refused (checkManyRoleOptions).
+//   - Liveness assertions are refused: the split before a member acts is a
+//     choice the concrete system does not make, and fairness is not yet
+//     shown to carry over.
+//   - Cost. Symmetry reduction tries every ordering of the role instances
+//     in a state, so a state with many distinct instances (groups of
+//     different states plus members held mid-action) is slow to store:
+//     about 8 instances is the practical limit today.
 
 import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -86,6 +113,11 @@ func (p *Process) stateRoots() []starlark.Value {
 			for _, v := range m.params {
 				roots = append(roots, v)
 			}
+		}
+	}
+	if !excludeReturnsFromState {
+		for _, v := range p.Returns {
+			roots = append(roots, v)
 		}
 	}
 	return roots
@@ -279,11 +311,16 @@ func isLeaf(v starlark.Value) bool {
 // holdsGroup reports whether a value of a type the walks do not open
 // reaches a MANY role group, looking through whatever it exposes.
 func holdsGroup(v starlark.Value, depth int) bool {
-	if depth > 20 || isLeaf(v) {
-		if r, ok := v.(*lib.Role); ok {
-			return r.Copies != nil
-		}
+	if r, ok := v.(*lib.Role); ok {
+		return r.Copies != nil
+	}
+	if isLeaf(v) {
 		return false
+	}
+	if depth > 20 {
+		// Fail closed: a value nested too deep to look through could hold
+		// a group whose references would not follow a split or merge.
+		return true
 	}
 	switch x := v.(type) {
 	case starlark.IterableMapping:
@@ -318,7 +355,7 @@ func (p *Process) checkOpaque(v starlark.Value) {
 		return
 	}
 	p.PanicIfFalse(!holdsGroup(v, 0), nil,
-		fmt.Sprintf("A MANY role group is referenced from inside a %s, which cardinality.many does not support yet. "+
+		fmt.Sprintf("A MANY role group is, or may be, referenced from inside a %s (or nested more than 20 levels deep inside it), which cardinality.many does not support yet. "+
 			"Keep group members in a set, bag, dict key, list, tuple or record.", v.Type()))
 }
 
@@ -460,6 +497,48 @@ func (p *Processor) uncappedConcurrencySetting() string {
 		}
 	}
 	return ""
+}
+
+// checkManyRoleOptions stops the run on spec options that MANY role
+// groups cannot honour:
+//   - Liveness (eventually) assertions: the split before a member acts is
+//     an extra choice, and fairness is not yet shown to carry over.
+//   - action_options keyed by one instance, such as "Worker#0.Work": a
+//     group's members share one ID until they split, and IDs are renamed
+//     by symmetry reduction, so the key names no fixed member. Keys by
+//     role ("Worker.Work", "Worker#.Work") count threads and executions
+//     as they do without groups.
+func (p *Processor) checkManyRoleOptions(proc *Process) {
+	if p.manyOptionsChecked.Load() {
+		return
+	}
+	for _, file := range p.Files {
+		invariants := slices.Clone(file.Invariants)
+		for _, role := range file.Roles {
+			invariants = append(invariants, role.Invariants...)
+		}
+		for _, inv := range invariants {
+			if inv.Eventually || slices.Contains(inv.TemporalOperators, "eventually") {
+				proc.PanicIfFalse(false, inv.GetSourceInfo(), fmt.Sprintf("cardinality.many does not support liveness assertions yet (%s). "+
+					"Check liveness with a fixed number of roles.", inv.Name))
+			}
+		}
+	}
+	many := map[string]bool{}
+	for _, r := range proc.Roles {
+		if r != nil && r.Copies != nil {
+			many[r.Name] = true
+		}
+	}
+	for key := range p.config.GetActionOptions() {
+		name, rest, ok := strings.Cut(key, "#")
+		if !ok || !many[name] || rest == "" || rest[0] < '0' || rest[0] > '9' {
+			continue
+		}
+		proc.PanicIfFalse(false, nil, fmt.Sprintf("action_options key %q names one instance of %s, a role created with cardinality.many: "+
+			"its members have no fixed IDs. Use %q or %q instead.", key, name, name+"."+key[strings.Index(key, ".")+1:], name+"#."+key[strings.Index(key, ".")+1:]))
+	}
+	p.manyOptionsChecked.Store(true)
 }
 
 var splitLeftCounts = []*lib.CardinalityCounter{lib.NewCardinalityCounter(1), lib.NewCardinalityCounter(2)}
@@ -670,6 +749,16 @@ func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where s
 		r.Fields.EachField(func(name string, fv starlark.Value) {
 			check(fv, false, "Field "+r.RefStringShort()+"."+name)
 		})
+		r.Params.EachField(func(name string, pv starlark.Value) {
+			check(pv, false, "Param "+r.RefStringShort()+"."+name)
+		})
+	}
+	// Returns are part of the state unless excluded: a returned group is an
+	// individual reference like any other.
+	if !excludeReturnsFromState {
+		for name, v := range p.Returns {
+			check(v, false, "Return "+name)
+		}
 	}
 	checkFrame := func(f *CallFrame, where string) {
 		if f == nil {

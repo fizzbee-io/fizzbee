@@ -27,6 +27,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -1472,6 +1473,9 @@ type Processor struct {
 	// recordRoleLifetimes records the role instances born and died on each
 	// link (Link.Born, Link.Died). Off unless something reads them.
 	recordRoleLifetimes bool
+
+	// manyOptionsChecked is set once checkManyRoleOptions has passed.
+	manyOptionsChecked atomic.Bool
 	// Lazy action forks (see lazyfork.go).
 	lazyForks          bool
 	scratch            *Process // clean clone of scratchParent, free for reuse
@@ -3238,6 +3242,7 @@ func (p *Processor) normalizeRoleGroups(proc *Process) {
 			"each member with an action in flight is kept apart from its group, so the state space has no bound. "+
 			"Set a fixed max_concurrent_actions, or use a fixed number of roles.", where))
 	}
+	p.checkManyRoleOptions(proc)
 	proc.mergeRoleGroups()
 	proc.checkGroupReferences()
 }

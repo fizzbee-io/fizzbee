@@ -1,0 +1,18 @@
+---
+deadlock_detection: false
+---
+# An action that returns a MANY group: the return holds the group where one
+# member is expected, which is an error (returns are part of the state).
+
+symmetric role W:
+    action Init:
+        self.on = False
+
+action Init:
+    ws = cardinality.many(W)
+    done = False
+
+atomic action Pick:
+    require not done
+    done = True
+    return ws.distinct()[0]

@@ -64,6 +64,9 @@ const (
 	tagSegment byte = 'G'
 	tagOther   byte = 'X'
 	tagCard    byte = 'K'
+	// tagPopulation marks cardinality.many's population, which behaves
+	// differently from a set or bag holding the same elements.
+	tagPopulation byte = 'P'
 )
 
 var encoderPool = sync.Pool{New: func() any { return &StateEncoder{buf: make([]byte, 0, 4096)} }}
@@ -324,7 +327,11 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 		}
 	case "set", "genericset", "bag", "population":
 		elems := collect(v)
-		e.buf = append(e.buf, tagSet)
+		if v.Type() == "population" {
+			e.buf = append(e.buf, tagPopulation)
+		} else {
+			e.buf = append(e.buf, tagSet)
+		}
 		e.buf = binary.AppendUvarint(e.buf, uint64(len(elems)))
 		e.sortedEntries(len(elems), func(emit func()) {
 			for _, el := range elems {

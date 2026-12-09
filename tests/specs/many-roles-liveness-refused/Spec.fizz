@@ -1,0 +1,18 @@
+---
+deadlock_detection: false
+---
+# cardinality.many does not support liveness assertions yet: the run stops
+# with an error instead of checking them.
+
+symmetric role W:
+    action Init:
+        self.done = False
+
+    atomic fair action Finish:
+        self.done = True
+
+action Init:
+    ws = cardinality.many(W)
+
+eventually always assertion AllDone:
+    return all([w.done for w in ws.distinct()])

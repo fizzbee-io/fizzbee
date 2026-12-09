@@ -50,7 +50,7 @@ import (
 
 // StateCodecVersion is the first byte of every encoded state. Bump it on any
 // change that an older reader would misread.
-const StateCodecVersion byte = 1
+const StateCodecVersion byte = 2
 
 // Value tags. A tag is one byte; tagExt is reserved so tags never run out.
 const (
