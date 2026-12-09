@@ -1,0 +1,34 @@
+Model checking ok.json
+configFileName: fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+Nodes: 14, queued: 47, elapsed: 1.298125ms
+Time taken for model checking: 1.311542ms
+Writen graph dotfile: /tmp/fz/out-ok/graph.dot
+To generate svg, run: 
+dot -Tsvg /tmp/fz/out-ok/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  maxParallelProvisions
+------
+Init
+--
+state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":20},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":0}}
+------
+reconcileFleet
+--
+state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":20},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":20}}
+------
+updateMaxParallelProvision
+--
+state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":20},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":20}}
+------
+Any:proposed=5
+--
+state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":5},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":20}}
+------
+Writen graph json: /tmp/fz/out-ok/error-graph.json
+Writen graph dotfile: /tmp/fz/out-ok/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg /tmp/fz/out-ok/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: /tmp/fz/out-ok/error-states.html
+To open: 
+open /tmp/fz/out-ok/error-states.html
