@@ -1,10 +1,27 @@
 ---
 deadlock_detection: false
 ---
-# Two deletions reach the same state: one with the holder's two dicts
-# distinct, the other after making them one dict. The assertion writes
-# self.a and reads self.b, so the two snapshots give different answers
-# and must not be merged. FAILS whichever deletion is explored first.
+# Snapshots that differ only in aliasing must not be merged.
+#
+# Holder starts with two distinct dicts, a and b, both {"x": 1}. Two
+# actions delete it and reach the same state (holder = None):
+#   Delete:         a and b stay two dicts.
+#   ShareAndDelete: b = a first, so a and b are one dict.
+# The two frozen snapshots print the same, a = {"x": 1}, b = {"x": 1}.
+#
+# Separate writes self.a["x"] = 2 and then reads self.b["x"]. The write is
+# made on a private copy and discarded after the evaluation, so it never
+# reaches the state or the next evaluation; it only exists to make the
+# aliasing observable, which in Starlark takes a write followed by a read
+# (there is no `is`). After Delete, b still reads 1 and the assertion
+# holds; after ShareAndDelete, b reads 2 forever, so `always eventually`
+# fails. The trace ends in a stutter because nothing happens after the
+# deletion; it fails only on the ShareAndDelete path.
+#
+# If the tracker merged the two snapshots (say by their printed values),
+# it would keep whichever came first, and the verdict would depend on
+# exploration order. This spec explores ShareAndDelete first; its twin,
+# role-assertion-aliasing-plain-first, the other one. Both must FAIL.
 role Holder:
     action Init:
         self.a = {"x": 1}
