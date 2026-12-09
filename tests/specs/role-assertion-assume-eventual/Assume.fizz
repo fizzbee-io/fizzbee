@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+liveness: eventual
+---
+# role-assertion-assume under liveness: eventual, which checks neither
+# role assertions nor @assume: the spec is refused.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    @assume(weak_fair=["TaskRunner.Finish"])
+    assertion FinishesIfFair:
+        return self.status == "running" leadsto self.status == "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = TaskRunner()

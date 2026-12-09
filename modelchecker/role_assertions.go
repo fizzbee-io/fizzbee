@@ -38,9 +38,16 @@ import (
 // the instance in it, or, after the deletion, of the state and, separately,
 // of the snapshot. Anything it writes is discarded.
 //
+// Which assertions: any temporal formula (`return P leadsto Q`, `return
+// P unless Q`, ...), and the prefixed always-eventually and
+// eventually-always forms. A safety property written as a formula, such as
+// weak until, is checked like any formula, from the instance's birth. The
+// prefixed `always` assertion (`return always P`, per-instance safety) is
+// still rejected (RejectRoleInvariants); it comes with per-instance safety
+// assertions.
+//
 // Not supported yet: symmetric roles (a symmetric link renames ids, which
-// isn't followed yet, issue #427), `possibly` inside role assertions, and
-// plain `always` role assertions (per-instance safety).
+// isn't followed yet, issue #427) and `possibly` inside role assertions.
 
 type roleAssertion struct {
 	roleIndex, invIndex int

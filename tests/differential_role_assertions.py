@@ -25,6 +25,7 @@ The ghost encoding rules are in the design doc ("Ghost encoding rules"):
   - formulas are guarded by birth, so an unborn generation passes and the
     states before the birth don't count:
         always P           -> always (not born or P)   (safety: later)
+        P unless Q         -> (not born) unless (born and (P unless Q))
         eventually P       -> (not born) unless (eventually (born and P))
         P leadsto Q        -> (born and P) leadsto (born and Q)
         always eventually P -> always eventually (not born or P)
@@ -70,9 +71,12 @@ PREDICATES = {
 }
 
 # Temporal templates: name -> (role formula, ghost formula), over P and Q.
-# "always P" is a safety property; per-instance safety assertions come later
-# (design doc), so it is left out until they do:
+# The prefixed "always P" is a safety assertion; per-instance safety
+# assertions come later (design doc), and role assertions reject it, so it
+# is left out until they do:
 #     "always": ("always ({P})", "always (not v.born or ({P}))"),
+# A safety property written as a formula, such as weak until, is checked
+# by the tracker like any formula, so "unless" is in.
 TEMPLATES = {
     # Not "born leadsto (born and P)": that asks for P again after every
     # later state. Weak until stops at the birth, and eventually counts
@@ -81,6 +85,7 @@ TEMPLATES = {
     "leadsto": ("({P}) leadsto ({Q})", "(v.born and ({P})) leadsto (v.born and ({Q}))"),
     "always_eventually": ("always eventually ({P})", "always eventually (not v.born or ({P}))"),
     "eventually_always": ("eventually always ({P})", "eventually always (not v.born or ({P}))"),
+    "unless": ("({P}) unless ({Q})", "(not v.born) unless (v.born and (({P}) unless ({Q})))"),
 }
 
 
@@ -269,7 +274,7 @@ def shapes():
 def assertions():
     for template in TEMPLATES:
         for p in PREDICATES:
-            if template == "leadsto":
+            if template in ("leadsto", "unless"):
                 for q in PREDICATES:
                     if q != p:
                         yield Assertion(template, p, q)
