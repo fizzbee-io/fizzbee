@@ -1,8 +1,6 @@
 import { RunStatus } from './run-status.js'
 
 const ERROR_GUTTER = 'error-gutter'
-const Theme = { DARK: 'dark', LIGHT: 'light' }
-const THEME_STORAGE_KEY = 'fizz-playground-theme'
 const FIZZ_KEYWORDS = [
   'action', 'always', 'any', 'assertion', 'atomic', 'eventually', 'exists', 'fair', 'func', 'invariants',
   'oneof', 'parallel', 'require', 'role', 'serial', 'strong', 'weak',
@@ -18,32 +16,14 @@ const create = (tag, className, text = '') => {
   return node
 }
 
-class ThemeSwitch {
-  constructor(button, storage) {
-    this.button = button
-    this.storage = storage
-  }
-
-  start() {
-    this.#apply(this.storage.getItem(THEME_STORAGE_KEY) ?? Theme.DARK)
-    this.button.addEventListener('click', () => this.#apply(this.#other()))
-  }
-
-  #other() {
-    return document.documentElement.dataset.theme === Theme.DARK ? Theme.LIGHT : Theme.DARK
-  }
-
-  #apply(theme) {
-    document.documentElement.dataset.theme = theme
-    this.storage.setItem(THEME_STORAGE_KEY, theme)
-    this.button.textContent = `Theme: ${theme}`
-  }
+const applyTheme = (theme) => {
+  document.documentElement.dataset.theme = localStorage.theme = theme
+  element('theme').textContent = `Theme: ${theme}`
 }
 
 class Playground {
   #path = null
   #latestRun = 0
-  #savedGeneration = 0
 
   constructor(editor) {
     this.editor = editor
@@ -63,7 +43,7 @@ class Playground {
       }
     })
     window.addEventListener('beforeunload', (event) => {
-      if (this.#isUnsaved()) {
+      if (!this.editor.isClean()) {
         event.preventDefault()
       }
     })
@@ -76,9 +56,11 @@ class Playground {
   }
 
   async open(path) {
-    if (this.#isUnsaved() && !confirm('Discard unsaved changes?')) {
+    if (!this.editor.isClean() && !confirm('Discard unsaved changes?')) {
       return
     }
+
+    this.#latestRun++ // a run still in flight belongs to the previous file
 
     try {
       const file = await this.#post('/api/open', { path })
@@ -86,8 +68,9 @@ class Playground {
       element('path').value = file.path
       this.editor.setValue(file.content)
       this.editor.clearHistory()
-      this.#markSaved()
-      this.#render({ status: '', message: [], trace: [], raw: '' })
+      this.editor.markClean()
+      this.#showSaveState()
+      this.#render()
     } catch (error) {
       this.#renderFailure(error)
     }
@@ -102,8 +85,9 @@ class Playground {
 
     try {
       await this.#post('/api/save', { path: this.#path, content: this.editor.getValue() })
-      this.#markSaved()
-      this.#render({ status: RunStatus.RUNNING, message: [], trace: [], raw: '' })
+      this.editor.markClean()
+      this.#showSaveState()
+      this.#render({ status: RunStatus.RUNNING })
       const result = await this.#post('/api/run', { path: this.#path })
 
       // A newer run superseded this one; its result is the one to show.
@@ -130,26 +114,15 @@ class Playground {
     return data
   }
 
-  #isUnsaved() {
-    return !this.editor.isClean(this.#savedGeneration)
-  }
-
-  #markSaved() {
-    this.#savedGeneration = this.editor.changeGeneration(true)
-    this.#showSaveState()
-  }
-
   #showSaveState() {
-    const unsaved = this.#isUnsaved()
-    element('save-state').textContent = unsaved ? '● unsaved' : 'saved'
-    element('save-state').classList.toggle('unsaved', unsaved)
+    element('save-state').textContent = this.editor.isClean() ? 'saved' : '● unsaved'
   }
 
   #renderFailure(error) {
-    this.#render({ status: RunStatus.ERROR, message: [{ text: error.message, line: null }], trace: [], raw: '' })
+    this.#render({ status: RunStatus.ERROR, message: [{ text: error.message }] })
   }
 
-  #render({ status, invariant, message, trace, raw, durationMs }) {
+  #render({ status = '', invariant, message = [], trace = [], raw = '', durationMs } = {}) {
     element('badge').className = `badge ${status}`
     element('badge').textContent = invariant ? `${status} (${invariant})` : status
     element('duration').textContent = durationMs === undefined ? '' : `${durationMs} ms`
@@ -225,7 +198,6 @@ const editor = CodeMirror(element('editor'), {
   extraKeys: { Tab: 'insertSoftTab' },
 })
 
-const playground = new Playground(editor)
-window.playground = playground // lets you poke at the editor from devtools
-playground.start()
-new ThemeSwitch(element('theme'), localStorage).start()
+element('theme').addEventListener('click', () => applyTheme(localStorage.theme === 'light' ? 'dark' : 'light'))
+applyTheme(localStorage.theme ?? 'dark')
+new Playground(editor).start()

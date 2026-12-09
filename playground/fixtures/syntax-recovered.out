@@ -11,25 +11,3 @@ dot -Tsvg /tmp/fz/o4/graph.dot -o graph.svg && open graph.svg
 FAILED: Model checker failed. Invariant:  maxParallelProvisions
 ------
 Init
---
-state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":20},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":0}}
-------
-reconcileFleet
---
-state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":20},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":20}}
-------
-updateMaxParallelProvision
---
-state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":20},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":20}}
-------
-Any:proposed=5
---
-state: {"config":{"FLEET_CAPACITY":50,"MAX_PARALLEL_PROVISIONS":5},"fleet":{"claimed":0,"cold_launch_provisioning":0,"failed":0,"orphaned":0,"ready":0,"warm_provisioning":20}}
-------
-Writen graph json: /tmp/fz/o4/error-graph.json
-Writen graph dotfile: /tmp/fz/o4/error-graph.dot
-To generate an image file, run: 
-dot -Tsvg /tmp/fz/o4/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: /tmp/fz/o4/error-states.html
-To open: 
-open /tmp/fz/o4/error-states.html

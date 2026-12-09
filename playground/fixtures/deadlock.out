@@ -11,21 +11,3 @@ DEADLOCK detected
 FAILED: Model checker failed
 ------
 Init
---
-state: {"x":0}
-------
-Inc
---
-state: {"x":1}
-------
-Inc
---
-state: {"x":2}
-------
-Writen graph json: /tmp/fz/out-deadlock/error-graph.json
-Writen graph dotfile: /tmp/fz/out-deadlock/error-graph.dot
-To generate an image file, run: 
-dot -Tsvg /tmp/fz/out-deadlock/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: /tmp/fz/out-deadlock/error-states.html
-To open: 
-open /tmp/fz/out-deadlock/error-states.html

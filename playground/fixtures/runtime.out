@@ -8,27 +8,3 @@ panic: Line 5: Error evaluating expr: y <= 2
 goroutine 1 [running]:
 github.com/fizzbee-io/fizzbee/modelchecker.(*Process).PanicOnError(...)
 	modelchecker/processor.go:853
-github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).executeStatement(0x4c3015bac280)
-	modelchecker/thread.go:829 +0x3968
-github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Execute(0x4c3015bac280)
-	modelchecker/thread.go:507 +0x330
-github.com/fizzbee-io/fizzbee/modelchecker.execFunctionBlock(0x4c3015bb0340, {0x4c3015ad6974, 0x5}, {0x4c3015ba8241, 0xd})
-	modelchecker/invariants.go:207 +0xf0
-github.com/fizzbee-io/fizzbee/modelchecker.execAssertionFunction(0x4c3015bb0340, 0x4c3015b94930?, 0x4c3015c14630)
-	modelchecker/invariants.go:189 +0x74
-github.com/fizzbee-io/fizzbee/modelchecker.CheckAssertion(0x4c3015bb0000, 0x4c3015c14630, 0x0, 0x4c3015b948a0)
-	modelchecker/invariants.go:185 +0x280
-github.com/fizzbee-io/fizzbee/modelchecker.CheckInvariantsWithProber(0x4c3015bb0000, 0x4c3015b948a0)
-	modelchecker/invariants.go:104 +0x2b0
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).processNode(0x4c3015bae000, 0x4c3015bb4080)
-	modelchecker/processor.go:2460 +0x780
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).expandToYield(0x4c3015bae000, 0x4c3015c69314?, {0x4c3015c692e8?, 0x6622bae084df1?, 0x1035612c0?}, 0x4c3015c69308)
-	modelchecker/processor.go:1627 +0x24c
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0x4c3015bae000)
-	modelchecker/processor.go:1560 +0x120
-main.startModelChecker(0x4c3015bae000)
-	main.go:1164 +0x8c
-main.modelCheckSingleSpec(0x4c3015c38a20, 0x4c3015cae780, {0x103123cd0, 0x1}, {0x16d07a9cb, 0x40}, {0x4c3015ad70a0, 0xc}, {0x16d07aa0c, 0xc}, ...)
-	main.go:709 +0x80c
-main.main()
-	main.go:130 +0x58c

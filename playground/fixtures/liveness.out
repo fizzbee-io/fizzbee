@@ -15,17 +15,3 @@ FAILED: Liveness check failed
 Invariant: Done
 ------
 Init
---
-state: {"x":0}
-------
-stutter
---
-state: {"x":0}
-------
-Writen graph json: /tmp/fz/out-liveness/error-graph.json
-Writen graph dotfile: /tmp/fz/out-liveness/error-graph.dot
-To generate an image file, run: 
-dot -Tsvg /tmp/fz/out-liveness/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: /tmp/fz/out-liveness/error-states.html
-To open: 
-open /tmp/fz/out-liveness/error-states.html

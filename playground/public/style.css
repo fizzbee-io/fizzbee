@@ -1,56 +1,21 @@
 :root {
-  /* VS Code "Dark+" (default dark) palette */
-  --bg: #1e1e1e;
-  --panel: #252526;
-  --titlebar: #323233;
-  --border: #3c3c3c;
-  --text: #d4d4d4;
-  --muted: #858585;
-  --green: #89d185;
-  --red: #f14c4c;
-  --amber: #cca700;
-  --blue: #3794ff;
-  --button: #0e639c;
-  --badge-text: #000;
-  --cursor: #aeafad;
-  --selection: #264f78;
-  --token-keyword: #569cd6;
-  --token-function: #dcdcaa;
-  --token-builtin: #4ec9b0;
-  --token-variable: #9cdcfe;
-  --token-string: #ce9178;
-  --token-number: #b5cea8;
-  --token-comment: #6a9955;
-  --token-meta: #c586c0;
+  /* VS Code default palettes: light-dark(Light+, Dark+) */
   color-scheme: dark;
+  --bg: light-dark(#ffffff, #1e1e1e);
+  --panel: light-dark(#f3f3f3, #252526);
+  --titlebar: light-dark(#dddddd, #323233);
+  --border: light-dark(#c8c8c8, #3c3c3c);
+  --text: light-dark(#000000, #d4d4d4);
+  --muted: light-dark(#6e7681, #858585);
+  --green: light-dark(#388a34, #89d185);
+  --red: light-dark(#e51400, #f14c4c);
+  --amber: light-dark(#bf8803, #cca700);
+  --blue: light-dark(#1a85ff, #3794ff);
+  --button: light-dark(#007acc, #0e639c);
+  --badge-text: light-dark(#fff, #000);
 }
 
-:root[data-theme="light"] {
-  /* VS Code "Light+" (default light) palette */
-  --bg: #ffffff;
-  --panel: #f3f3f3;
-  --titlebar: #dddddd;
-  --border: #c8c8c8;
-  --text: #000000;
-  --muted: #6e7681;
-  --green: #388a34;
-  --red: #e51400;
-  --amber: #bf8803;
-  --blue: #1a85ff;
-  --button: #007acc;
-  --badge-text: #fff;
-  --cursor: #000000;
-  --selection: #add6ff;
-  --token-keyword: #0000ff;
-  --token-function: #795e26;
-  --token-builtin: #267f99;
-  --token-variable: #001080;
-  --token-string: #a31515;
-  --token-number: #098658;
-  --token-comment: #008000;
-  --token-meta: #af00db;
-  color-scheme: light;
-}
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -89,7 +54,6 @@ button { cursor: pointer; }
 #run { background: var(--button); border-color: var(--button); color: #fff; font-weight: 600; }
 
 #save-state { color: var(--muted); white-space: nowrap; }
-#save-state.unsaved { color: var(--amber); }
 
 main { flex: 1; display: flex; min-height: 0; }
 #editor { flex: 3; min-width: 0; }
@@ -139,22 +103,16 @@ main { flex: 1; display: flex; min-height: 0; }
 #raw { white-space: pre-wrap; color: var(--muted); }
 summary { cursor: pointer; color: var(--muted); }
 
-/* CodeMirror theme "vscode": colors come from the active palette */
+/* CodeMirror theme "vscode" */
 .cm-s-vscode.CodeMirror { background: var(--bg); color: var(--text); }
 .cm-s-vscode .CodeMirror-gutters { background: var(--bg); border-right: 0; }
 .cm-s-vscode .CodeMirror-linenumber { color: var(--muted); }
-.cm-s-vscode .CodeMirror-cursor { border-left: 2px solid var(--cursor); }
-.cm-s-vscode .CodeMirror-selected,
-.cm-s-vscode.CodeMirror-focused .CodeMirror-selected { background: var(--selection); }
-.cm-s-vscode .cm-keyword { color: var(--token-keyword); }
-.cm-s-vscode .cm-def { color: var(--token-function); }
-.cm-s-vscode .cm-builtin { color: var(--token-builtin); }
-.cm-s-vscode .cm-variable,
-.cm-s-vscode .cm-variable-2,
-.cm-s-vscode .cm-property { color: var(--token-variable); }
-.cm-s-vscode .cm-string { color: var(--token-string); }
-.cm-s-vscode .cm-number { color: var(--token-number); }
-.cm-s-vscode .cm-comment { color: var(--token-comment); }
-.cm-s-vscode .cm-operator,
-.cm-s-vscode .cm-punctuation { color: var(--text); }
-.cm-s-vscode .cm-meta { color: var(--token-meta); }
+.cm-s-vscode .CodeMirror-cursor { border-left: 2px solid var(--text); }
+.cm-s-vscode .CodeMirror-selected { background: light-dark(#add6ff, #264f78); }
+.cm-s-vscode .cm-keyword { color: light-dark(#0000ff, #569cd6); }
+.cm-s-vscode .cm-def { color: light-dark(#795e26, #dcdcaa); }
+.cm-s-vscode .cm-builtin { color: light-dark(#267f99, #4ec9b0); }
+.cm-s-vscode .cm-variable, .cm-s-vscode .cm-variable-2, .cm-s-vscode .cm-property { color: light-dark(#001080, #9cdcfe); }
+.cm-s-vscode .cm-string { color: light-dark(#a31515, #ce9178); }
+.cm-s-vscode .cm-number { color: light-dark(#098658, #b5cea8); }
+.cm-s-vscode .cm-comment { color: light-dark(#008000, #6a9955); }
