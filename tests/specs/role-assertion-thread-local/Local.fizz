@@ -1,0 +1,26 @@
+---
+deadlock_detection: false
+options:
+    crash_on_yield: false
+action_options:
+    "Run":
+        max_actions: 1
+---
+# The task lives only in a local of the running action, across the
+# states between its statements, and finishes before the action ends.
+# Crashes are off: role-assertion-thread-crash is the same spec with them.
+role Task:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    count = 0
+
+fair action Run:
+    t = Task()
+    count += 1
+    t.status = "done"
+    count += 1

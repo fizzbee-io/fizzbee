@@ -1,0 +1,40 @@
+---
+deadlock_detection: false
+options:
+    crash_on_yield: false
+action_options:
+    "Client#0.Send":
+        max_actions: 1
+---
+# The client creates a task, keeps it only in a local, and passes it to
+# the server in a call. During the call the task is reachable through the
+# call's frame and the client's; the server finishes it, and it dies done
+# when the client's action ends. Crashes are off, so the call always
+# completes.
+role Task:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+role Server:
+    action Init:
+        self.handled = 0
+
+    func Handle(t):
+        t.status = "done"
+        self.handled += 1
+
+role Client:
+    action Init:
+        self.sent = 0
+
+    fair action Send:
+        t = Task()
+        self.sent += 1
+        server.Handle(t)
+
+action Init:
+    server = Server()
+    client = Client()

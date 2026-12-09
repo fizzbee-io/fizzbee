@@ -1,0 +1,12 @@
+Simulation mode is enabled
+Model checking tests/specs/role-assertion-assume-simulation/Assume.json
+WARNING: role assertions are not checked in simulation mode.
+configFileName: tests/specs/role-assertion-assume-simulation/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+WARNING: simulation doesn't apply @assume on assertions; run without --simulation to check liveness under the assumptions.
+Seed: 1
+Stopped after 1 runs at  2026-12-09 01:29:01.651357634 +0000 UTC m=+0.004656656
+Writen graph dotfile: tests/specs/role-assertion-assume-simulation/out/run_2026-12-09_01-29-01/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-assume-simulation/out/run_2026-12-09_01-29-01/graph.dot -o graph.svg && open graph.svg

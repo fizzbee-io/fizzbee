@@ -1,0 +1,34 @@
+---
+deadlock_detection: false
+action_options:
+    "Run":
+        max_actions: 1
+---
+# A task created and dropped inside a nested atomic block is never in a
+# state between steps, so it is never observed and its assertion is
+# skipped. The task created in the second atomic block is kept, observed,
+# and finishes.
+role Task:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    kept = None
+    count = 0
+
+fair action Run:
+    atomic:
+        t = Task()
+        count += 1
+        t = None
+    count += 1
+    atomic:
+        kept = Task()
+        count += 1

@@ -1,0 +1,21 @@
+---
+deadlock_detection: false
+---
+# No runner is ever deleted, and Finish is fair: every runner finishes.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runners = []
+
+atomic action Start:
+    require len(runners) < 2
+    runners.append(TaskRunner())

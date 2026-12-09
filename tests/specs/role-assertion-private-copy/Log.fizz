@@ -1,0 +1,33 @@
+---
+deadlock_detection: false
+---
+# A role assertion runs on a private copy of the state and of the
+# instance. Writes, to self or to global state, are discarded: Appends
+# always sees one entry, Empty sees none, and the global list stays empty.
+role Worker:
+    action Init:
+        self.log = []
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Appends:
+        self.log.append(1)
+        seen.append(self.__id__)
+        return always eventually len(self.log) == 1
+
+    assertion Empty:
+        return always eventually len(self.log) == 0
+
+always eventually assertion NoGlobalWrites:
+    return len(seen) == 0
+
+action Init:
+    seen = []
+    worker = Worker()
+
+atomic action Delete:
+    require worker != None
+    worker = None

@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+action_options:
+    "Kill":
+        max_actions: 1
+---
+# Two runners at a time; Kill deletes one at most once, and Start refills
+# the slot with a reused id. Per instance, the killed runner never finishes,
+# even though a new runner with its id does.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runners = []
+
+atomic fair action Start:
+    require len(runners) < 2
+    runners.append(TaskRunner())
+
+atomic action Kill:
+    require len(runners) > 0
+    runners.pop(0)

@@ -1,0 +1,47 @@
+Model checking tests/specs/role-assertion-thread-local-dropped/Local.json
+configFileName: tests/specs/role-assertion-thread-local-dropped/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  action_options:{key:"Run"  value:{max_actions:1}}  deadlock_detection:false
+Nodes: 5, queued: 0, elapsed: 479.743µs
+Peak (new): queue=2 pendingActionStarts=1
+Time taken for model checking: 538.02µs
+Writen graph dotfile: tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 5 Unique states: 4
+Checking role assertion Task.Finishes
+IsLive: false
+Time taken to check liveness: 1.168792ms
+FAILED: Liveness check failed
+Invariant: Task.Finishes
+Note: the instance is Task#0, created at step 1 (Init is step 0), deleted at step 3 with fields(status = "running")
+------
+Init
+--
+state: {"count":0}
+------
+Run
+--
+state: {"count":0}
+Task#0: fields(status = "running")
+------
+thread-0
+--
+state: {"count":1}
+Task#0: fields(status = "running")
+------
+crash
+--
+state: {"count":1}
+------
+stutter
+--
+state: {"count":1}
+------
+Writen graph json: tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/error-graph.json
+Writen graph dotfile: tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/error-states.html
+To open: 
+open tests/specs/role-assertion-thread-local-dropped/out/run_2026-12-08_21-52-14/error-states.html
