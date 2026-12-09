@@ -1,0 +1,132 @@
+package lib
+
+import (
+	"fmt"
+	"strings"
+
+	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
+)
+
+// rolePrinter formats a value that may contain roles. Roles can refer to
+// each other (a.peer = b; b.peer = a), so a role met again while it is
+// still being printed is written as a short reference ("role A#0") instead
+// of recursing forever. The set of roles being printed belongs to one print
+// operation, so independent prints never affect each other.
+//
+// The containers that can hold roles are walked here with the same output
+// as their own String methods; any other value prints with its String.
+type rolePrinter struct {
+	visiting map[*Role]bool
+}
+
+func newRolePrinter() *rolePrinter {
+	return &rolePrinter{visiting: map[*Role]bool{}}
+}
+
+func (p *rolePrinter) String(v starlark.Value) string {
+	b := &strings.Builder{}
+	p.write(b, v)
+	return b.String()
+}
+
+func (p *rolePrinter) writeSeq(b *strings.Builder, open, close string, elems []starlark.Value) {
+	b.WriteString(open)
+	for i, e := range elems {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		p.write(b, e)
+	}
+	b.WriteString(close)
+}
+
+func (p *rolePrinter) writeStruct(b *strings.Builder, s *Struct) {
+	if c, ok := s.constructor.(starlark.String); ok {
+		b.WriteString(c.GoString())
+	} else {
+		b.WriteString(s.constructor.String())
+	}
+	b.WriteByte('(')
+	for i, e := range s.entries {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(e.name)
+		b.WriteString(" = ")
+		p.write(b, e.value)
+	}
+	b.WriteByte(')')
+}
+
+func (p *rolePrinter) write(b *strings.Builder, v starlark.Value) {
+	switch x := v.(type) {
+	case *Role:
+		if p.visiting[x] {
+			b.WriteString(x.RefString())
+			return
+		}
+		p.visiting[x] = true
+		defer delete(p.visiting, x)
+		fmt.Fprintf(b, "role %s#%d (", x.Name, x.GetRef())
+		if len(x.Params.AttrNames()) > 0 {
+			p.writeStruct(b, x.Params)
+			b.WriteString(",")
+		}
+		p.writeStruct(b, x.Fields)
+		b.WriteString(")")
+	case *Struct:
+		p.writeStruct(b, x)
+	case starlark.String:
+		b.WriteString(syntax.Quote(string(x), false))
+	case *starlark.List:
+		elems := make([]starlark.Value, x.Len())
+		for i := range elems {
+			elems[i] = x.Index(i)
+		}
+		p.writeSeq(b, "[", "]", elems)
+	case starlark.Tuple:
+		if len(x) == 1 {
+			p.writeSeq(b, "(", ",)", x)
+		} else {
+			p.writeSeq(b, "(", ")", x)
+		}
+	case *starlark.Set:
+		var elems []starlark.Value
+		iter := x.Iterate()
+		var e starlark.Value
+		for iter.Next(&e) {
+			elems = append(elems, e)
+		}
+		iter.Done()
+		p.writeSeq(b, "set([", "])", elems)
+	case *starlark.Dict:
+		p.writeItems(b, x.Items())
+	case *GenericMap:
+		p.writeItems(b, sortByKeys(x.entries))
+	case *GenericSet:
+		sorted := sortByKeys(x.dict.entries)
+		elems := make([]starlark.Value, len(sorted))
+		for i, entry := range sorted {
+			elems[i] = entry[0]
+		}
+		p.writeSeq(b, "{", "}", elems)
+	case *Bag:
+		p.writeSeq(b, "[", "]", x.elems)
+	default:
+		b.WriteString(v.String())
+	}
+}
+
+func (p *rolePrinter) writeItems(b *strings.Builder, items []starlark.Tuple) {
+	b.WriteByte('{')
+	for i, item := range items {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		p.write(b, item[0])
+		b.WriteString(": ")
+		p.write(b, item[1])
+	}
+	b.WriteByte('}')
+}

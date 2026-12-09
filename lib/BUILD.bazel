@@ -15,6 +15,7 @@ go_library(
         "permutations.go",
         "queue.go",
         "randomqueue.go",
+        "role_printer.go",
         "snapshot_key.go",
         "stack.go",
         "starlark_channels.go",
