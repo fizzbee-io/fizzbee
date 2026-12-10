@@ -922,6 +922,12 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Key concepts**: `cardinality.many(Role)`, `representatives()`, split on act, merge of interchangeable members
 - **Status**: ✅ PASSED
 
+### 17-04-bounded-buffer: Cargill's Bounded Buffer (any number of threads)
+- **State space**: 1362 nodes
+- **Purpose**: The notify() deadlock in a Java bounded buffer, found with no thread count or capacity chosen; with `NOTIFY_ALL = True` it passes for every count and capacity (110 nodes)
+- **Key concepts**: `cardinality.many` for putters and getters, `cardinality.counter` for the items, capacity 1 or MANY, deadlock detection
+- **Status**: ❌ DEADLOCK (intentional with `NOTIFY_ALL = False`)
+
 ### 19-01-labels: Block Labels and the threads Module
 - **State space**: 19 nodes, 19 unique states
 - **Purpose**: A lock checked by asking where threads are, with no in_cs or waiting variables

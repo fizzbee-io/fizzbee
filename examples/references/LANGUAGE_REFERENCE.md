@@ -2299,6 +2299,7 @@ Most specs need a bound: three clients, two requests in flight. A bug that needs
 | Cardinality counter | A plain number: readers, messages, items | `cardinality.counter(0)`, `inc()`, `oneof c.dec()` | [17-01](17-01-cardinality-counter/) |
 | Capped threads | Concurrent runs of the same action | `max_concurrent_actions: -1` | [17-02](17-02-capped-threads/) |
 | MANY roles | Identical instances of a symmetric role | `cardinality.many(Role)` | [17-03](17-03-many-roles/) |
+| All three together | Cargill's bounded buffer: any number of putters and getters, any capacity | | [17-04](17-04-bounded-buffer/) |
 
 All three follow the same rules:
 - **MANY means two or more, nothing else.** You can't ask how many. Write properties that hold for every count: "no client is ahead", "some thread is waiting", not "exactly three".
