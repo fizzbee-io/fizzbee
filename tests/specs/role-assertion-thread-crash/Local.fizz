@@ -1,0 +1,24 @@
+---
+deadlock_detection: false
+action_options:
+    "Run":
+        max_actions: 1
+---
+# role-assertion-thread-local with crashes: the thread can crash
+# between its statements, which drops its locals, so the task dies there,
+# on the crash link, still running.
+role Task:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    count = 0
+
+fair action Run:
+    t = Task()
+    count += 1
+    t.status = "done"
+    count += 1

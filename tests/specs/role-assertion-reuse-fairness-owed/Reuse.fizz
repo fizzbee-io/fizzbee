@@ -1,0 +1,38 @@
+---
+deadlock_detection: false
+---
+# Fairness after a deletion belongs to the live instances, not to the
+# tracked one. Kill deletes the first runner while it runs; Start makes a
+# replacement that reuses its id. The killed runner's assertion reads its
+# frozen snapshot from then on, but the system keeps running, and the
+# replacement's weakly fair Finish is owed: it finishes, so finished
+# becomes true and SomeoneFinishes passes for every instance, the killed
+# one included. If fairness followed the tracked instance (dead, so owing
+# nothing), the loop where the replacement never finishes would count as
+# fair, and the killed runner's assertion would fail.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+        finished = True
+
+    assertion SomeoneFinishes:
+        return eventually finished
+
+action Init:
+    finished = False
+    killed = False
+    runner = TaskRunner()
+
+# Once, kept in the state (max_actions isn't, so it could loop).
+atomic action Kill:
+    require not killed and runner != None and runner.status == "running"
+    runner = None
+    killed = True
+
+atomic fair action Start:
+    require runner == None
+    runner = TaskRunner()

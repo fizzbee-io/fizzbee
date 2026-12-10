@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+---
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = TaskRunner()
+
+atomic fair action End:
+    require runner != None
+    oneof:
+        atomic:
+            # FinishAndRemove: mark it done, then delete it
+            runner.status = "done"
+            runner = None
+        atomic:
+            # Kill: delete it while it is still running
+            runner = None

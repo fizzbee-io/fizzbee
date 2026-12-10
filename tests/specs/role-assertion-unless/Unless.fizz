@@ -1,0 +1,32 @@
+---
+deadlock_detection: false
+---
+# A safety property written as a formula is checked per instance like any
+# formula, from the instance's birth. Add sets phase to 1 and creates the
+# task in the same step, and the task steps v from 0 to 1, then 2.
+# Pending: "v stays 0 unless it becomes 2" fails, since v passes through 1.
+# InPhase: "phase stays 1 unless v becomes 2" holds: phase was 0 before
+# the task was born, and those states don't count. (The prefixed
+# `return always P` is still rejected: role-assertion-rejected.)
+role Task:
+    action Init:
+        self.v = 0
+
+    atomic action Bump:
+        require self.v < 2
+        self.v += 1
+
+    assertion InPhase:
+        return (phase == 1) unless (self.v == 2)
+
+    assertion Pending:
+        return (self.v == 0) unless (self.v == 2)
+
+action Init:
+    phase = 0
+    tasks = []
+
+atomic action Add:
+    require len(tasks) < 1
+    phase = 1
+    tasks.append(Task())

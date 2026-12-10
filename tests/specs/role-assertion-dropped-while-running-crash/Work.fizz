@@ -1,0 +1,32 @@
+---
+deadlock_detection: false
+action_options:
+    "Drop":
+        max_actions: 1
+    "Task#0.Work":
+        max_actions: 1
+---
+# role-assertion-dropped-while-running with crashes on, and Drop fair.
+# Work's thread can crash between "working" and "done", so the task may
+# never finish. Drop then deletes it (or, if Drop came first, the crash
+# drops the last reference and it dies on the crash link), frozen at
+# "working". Finishes fails. role-assertion-dropped-while-running-crash-
+# deleted accepts deletion.
+role Task:
+    action Init:
+        self.status = "idle"
+
+    fair action Work:
+        require self.status == "idle"
+        self.status = "working"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "working" leadsto self.status == "done"
+
+action Init:
+    task = Task()
+
+atomic fair action Drop:
+    require task != None
+    task = None

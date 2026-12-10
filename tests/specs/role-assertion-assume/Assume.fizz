@@ -1,0 +1,24 @@
+---
+deadlock_detection: false
+---
+# @assume on a role assertion: Finish is unfair, so a runner may stay
+# running forever and Finishes fails; FinishesIfFair assumes Finish weakly
+# fair and passes. Both are checked per instance, each under its own
+# fairness.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    @assume(weak_fair=["TaskRunner.Finish"])
+    assertion FinishesIfFair:
+        return self.status == "running" leadsto self.status == "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = TaskRunner()

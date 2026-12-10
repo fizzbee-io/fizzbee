@@ -1,0 +1,53 @@
+Model checking tests/specs/role-assertion-reuse-fairness-not-transferred/Restart.json
+configFileName: tests/specs/role-assertion-reuse-fairness-not-transferred/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 4, queued: 0, elapsed: 443.714µs
+Peak (new): queue=2 pendingActionStarts=2
+Time taken for model checking: 514.387µs
+Writen graph dotfile: tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 4 Unique states: 4
+Checking role assertion TaskRunner.SomeoneFinishes
+IsLive: false
+Time taken to check liveness: 465.835µs
+FAILED: Liveness check failed
+Invariant: TaskRunner.SomeoneFinishes
+Note: the instance is TaskRunner#1, created at step 1 (Init is step 0), deleted at step 2 with fields(status = "running")
+------
+Init
+--
+state: {"finished":false,"runner":"role TaskRunner#0"}
+TaskRunner#0: fields(status = "running")
+------
+Restart
+--
+state: {"finished":false,"runner":"role TaskRunner#1"}
+TaskRunner#1: fields(status = "running")
+------
+Restart
+--
+state: {"finished":false,"runner":"role TaskRunner#0"}
+TaskRunner#0: fields(status = "running")
+------
+Restart
+--
+state: {"finished":false,"runner":"role TaskRunner#1"}
+TaskRunner#1: fields(status = "running")
+------
+Restart
+--
+state: {"finished":false,"runner":"role TaskRunner#0"}
+TaskRunner#0: fields(status = "running")
+------
+Writen graph json: tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/error-graph.json
+Writen graph dotfile: tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/error-states.html
+To open: 
+open tests/specs/role-assertion-reuse-fairness-not-transferred/out/run_2026-12-09_01-29-02/error-states.html

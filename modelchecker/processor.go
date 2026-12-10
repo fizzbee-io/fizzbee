@@ -1866,6 +1866,9 @@ func NewProcessorWithVisitedTracking(files []*ast.File, options *ast.StateSpaceO
 		preinitHookContent: preinitHookContent,
 
 		visitedMapTracking: visitedMapTracking,
+
+		// The role assertion tracker reads births and deaths from links.
+		recordRoleLifetimes: !simulation && len(files) > 0 && HasRoleFormulaAssertions(files[0]),
 	}
 }
 
@@ -2883,14 +2886,12 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 			node.Inbound[0].Returns = returns
 		}
 	}
-	if p.recordRoleLifetimes && !transient && len(node.Inbound) > 0 {
+	if !transient {
 		// Against the link's start, which is the nearest kept ancestor when
 		// steps were collapsed, so an instance created and deleted within
 		// collapsed steps is neither born nor died. Before the pruning
 		// below, which drops the deleted roles this needs from the list.
-		if parent := node.Inbound[0].Node; parent != nil && parent.Process != nil {
-			node.Inbound[0].Born, node.Inbound[0].Died = roleLifetimes(parent.Process, node.Process)
-		}
+		p.recordLifetimes(node)
 	}
 
 	// If the node is already visited, merge the nodes and return
@@ -3149,6 +3150,19 @@ func sameRoleInstance(a, b *lib.Role) bool {
 	return err == nil && eq
 }
 
+// recordLifetimes records on node's inbound link the role instances born
+// and died on it (Link.Born, Link.Died), when recordRoleLifetimes is set.
+// Every link the graph keeps must go through it: the role assertion
+// tracker reads lifetimes only from links.
+func (p *Processor) recordLifetimes(node *Node) {
+	if !p.recordRoleLifetimes || len(node.Inbound) == 0 {
+		return
+	}
+	if parent := node.Inbound[0].Node; parent != nil && parent.Process != nil {
+		node.Inbound[0].Born, node.Inbound[0].Died = roleLifetimes(parent.Process, node.Process)
+	}
+}
+
 func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	if role == nil || !p.durabilitySpec.HasDurabilitySpec(role.Name) {
 		return nil, nil
@@ -3176,6 +3190,8 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	p.ResetEphemeralVariables(crashNode, role)
 	p.normalizeRoleGroups(crashNode.Process)
 	crashNode.Enable()
+	// Lifetimes before the pruning, which drops the deleted roles they need.
+	p.recordLifetimes(crashNode)
 	// A crash state is a state between steps: deleted roles leave the role
 	// list, and their ids become free, as in processNode.
 	crashNode.Process.pruneDeadRoles()
@@ -3257,6 +3273,9 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	if !p.ShouldScheduleNode(crashNode) {
 		return
 	}
+	// A crashed thread drops its locals, so roles only they held die here.
+	// Lifetimes before the pruning, which drops the deleted roles they need.
+	p.recordLifetimes(crashNode)
 	// A crash state is a state between steps: the roles that only the
 	// crashed thread held leave the role list, and their ids become free,
 	// as in processNode.

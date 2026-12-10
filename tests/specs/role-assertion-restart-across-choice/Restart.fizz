@@ -1,0 +1,25 @@
+---
+deadlock_detection: false
+action_options:
+    "Restart":
+        max_actions: 3
+---
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = None
+    x = any [1, 2]
+
+atomic fair action Restart:
+    runner = None
+    x = any [1, 2]
+    runner = TaskRunner()

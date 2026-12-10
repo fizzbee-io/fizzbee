@@ -908,6 +908,11 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 						t.Process.Returns[convertToFunction(function).Name] = val
 						return nil, true
 					}
+					if inv, ok := GetProtoFieldByPath(fileAst, actionPath).(*ast.Invariant); ok {
+						// A role assertion, evaluated on one instance.
+						t.Process.Returns[inv.Name] = val
+						return nil, true
+					}
 					action1 = GetProtoFieldByPath(fileAst, actionPath).(*ast.Action)
 					t.Process.Returns[oldFrame.obj.RefStringShort()+"."+convertToAction(action1).Name] = val
 					t.Process.Enable()

@@ -433,7 +433,7 @@ func GenerateFailurePath(nodes []*Link, name string, invariant *InvariantPositio
 			color := "black"
 			if node.Process.HasFailedInvariants() {
 				color = "red"
-			} else if invariant != nil && node.Process.Witness != nil && node.Process.Witness[invariant.FileIndex][invariant.InvariantIndex] {
+			} else if invariant != nil && invariant.InvariantIndex >= 0 && node.Process.Witness != nil && node.Process.Witness[invariant.FileIndex][invariant.InvariantIndex] {
 				color = "green"
 			}
 			penwidth := 1
