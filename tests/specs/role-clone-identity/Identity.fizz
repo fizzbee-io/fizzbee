@@ -6,7 +6,9 @@ deadlock_detection: false
 # the fix a role reached back through a cycle (a.peer.peer, s.me, the
 # list in c) got a second role object. It shared the fields, so writes
 # looked right, but == told the two copies apart.
-# Covers a two-role cycle, a self reference and a cycle through a list,
+# Covers a two-role cycle, a self reference, a cycle through a list and one
+# through an immutable struct (which is copied by value, so only the role
+# in it needs to stay the same object),
 # both in assertions (which run on another copy) and in an action, after
 # a step has copied the state.
 
@@ -14,6 +16,7 @@ role Node:
     action Init:
         self.peer = None
         self.n = 0
+        self.config = None
 
 action Init:
     a = Node()
@@ -24,6 +27,8 @@ action Init:
     s.peer = s
     c = Node()
     c.peer = [c]
+    t = struct(owner=a)
+    a.config = t
     phase = 0
     seen = True
 
@@ -33,14 +38,15 @@ atomic action Tick:
 
 atomic action Write:
     require phase == 1
-    seen = a.peer.peer == a and s.peer == s and c.peer[0] == c
+    seen = a.peer.peer == a and s.peer == s and c.peer[0] == c and a.config.owner == a and t.owner == a
     a.peer.peer.n = 5
     s.peer.n = 6
     c.peer[0].n = 7
     phase = 2
 
 always assertion Identity:
-    return a.peer.peer == a and b.peer.peer == b and s.peer == s and c.peer[0] == c
+    return (a.peer.peer == a and b.peer.peer == b and s.peer == s and c.peer[0] == c
+            and a.config.owner == a and t.owner == a and t == a.config)
 
 always assertion IdentityInAction:
     return seen
