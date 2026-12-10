@@ -2,86 +2,105 @@ Model checking examples/references/17-04-bounded-buffer/Buffer.json
 configFileName: examples/references/17-04-bounded-buffer/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
-Nodes: 1362, queued: 16, elapsed: 246.290598ms
-Peak (new): queue=32 pendingActionStarts=4
-Time taken for model checking: 246.605404ms
+Nodes: 798, queued: 9, elapsed: 152.314234ms
+Peak (new): queue=18 pendingActionStarts=4
+Time taken for model checking: 152.540216ms
 DEADLOCK detected (early)
 FAILED: Model checker failed
 ------
 Init
-    capacity_is_one=True
 --
-state: {"buf":"0","capacity_is_one":true,"getters":["role Getter#0"],"putters":["role Putter#0"]}
+state: {"buf":0,"getters":["role Getter#0"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = True)
 Getter#0 ×MANY: fields(awake = True)
 ------
 Getter#0.Get
     Getter left=1
 --
-state: {"buf":"0","capacity_is_one":true,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
+state: {"buf":0,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = True)
 Getter#0 ×1: fields(awake = True)
 Getter#1 ×1: fields(awake = False)
 ------
 Getter#0.Get
 --
-state: {"buf":"0","capacity_is_one":true,"getters":["role Getter#0"],"putters":["role Putter#0"]}
+state: {"buf":0,"getters":["role Getter#0"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = True)
 Getter#0 ×MANY: fields(awake = False)
 ------
 Putter#0.Put
     Putter left=1
-    pool=population([Getter#0 ×MANY])
-    t=Getter#0 ×MANY left=1
+    group=population([Getter#0 ×MANY])
+    t=Getter#0 ×MANY left=MANY
 --
-state: {"buf":"1","capacity_is_one":true,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
+state: {"buf":1,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = True)
-Getter#0 ×1: fields(awake = False)
+Getter#0 ×MANY: fields(awake = False)
 Getter#1 ×1: fields(awake = True)
 ------
 Putter#0.Put
     Putter left=1
+    group=population([Getter#0 ×MANY, Getter#1 ×1])
+    t=Getter#0 ×MANY left=MANY
 --
-state: {"buf":"1","capacity_is_one":true,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0","role Putter#1"]}
+state: {"buf":2,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
+Putter#0 ×MANY: fields(awake = True)
+Getter#0 ×MANY: fields(awake = False)
+Getter#1 ×MANY: fields(awake = True)
+------
+Putter#0.Put
+    Putter left=1
+--
+state: {"buf":2,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0","role Putter#1"]}
 Putter#0 ×1: fields(awake = True)
-Getter#0 ×1: fields(awake = False)
-Getter#1 ×1: fields(awake = True)
+Getter#0 ×MANY: fields(awake = False)
+Getter#1 ×MANY: fields(awake = True)
 Putter#1 ×1: fields(awake = False)
 ------
 Putter#0.Put
 --
-state: {"buf":"1","capacity_is_one":true,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
+state: {"buf":2,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = False)
-Getter#0 ×1: fields(awake = False)
-Getter#1 ×1: fields(awake = True)
+Getter#0 ×MANY: fields(awake = False)
+Getter#1 ×MANY: fields(awake = True)
 ------
 Getter#1.Get
-    buf=0
-    pool=population([Getter#0 ×1, Getter#1 ×1])
+    Getter left=1
+    group=population([Getter#0 ×MANY, Getter#1 ×1, Getter#2 ×1])
+    t=Getter#0 ×MANY left=1
+--
+state: {"buf":1,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
+Putter#0 ×MANY: fields(awake = False)
+Getter#0 ×1: fields(awake = False)
+Getter#1 ×MANY: fields(awake = True)
+------
+Getter#1.Get
+    Getter left=1
+    group=population([Getter#0 ×1, Getter#1 ×1, Getter#2 ×1])
     t=Getter#0 ×1
 --
-state: {"buf":"0","capacity_is_one":true,"getters":["role Getter#0"],"putters":["role Putter#0"]}
+state: {"buf":0,"getters":["role Getter#0"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = False)
 Getter#0 ×MANY: fields(awake = True)
 ------
 Getter#0.Get
     Getter left=1
 --
-state: {"buf":"0","capacity_is_one":true,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
+state: {"buf":0,"getters":["role Getter#0","role Getter#1"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = False)
 Getter#0 ×1: fields(awake = True)
 Getter#1 ×1: fields(awake = False)
 ------
 Getter#0.Get
 --
-state: {"buf":"0","capacity_is_one":true,"getters":["role Getter#0"],"putters":["role Putter#0"]}
+state: {"buf":0,"getters":["role Getter#0"],"putters":["role Putter#0"]}
 Putter#0 ×MANY: fields(awake = False)
 Getter#0 ×MANY: fields(awake = False)
 ------
-Writen graph json: examples/references/17-04-bounded-buffer/out/run_2026-12-10_21-51-22/error-graph.json
-Writen graph dotfile: examples/references/17-04-bounded-buffer/out/run_2026-12-10_21-51-22/error-graph.dot
+Writen graph json: examples/references/17-04-bounded-buffer/out/run_2026-12-10_22-49-59/error-graph.json
+Writen graph dotfile: examples/references/17-04-bounded-buffer/out/run_2026-12-10_22-49-59/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg examples/references/17-04-bounded-buffer/out/run_2026-12-10_21-51-22/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: examples/references/17-04-bounded-buffer/out/run_2026-12-10_21-51-22/error-states.html
+dot -Tsvg examples/references/17-04-bounded-buffer/out/run_2026-12-10_22-49-59/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: examples/references/17-04-bounded-buffer/out/run_2026-12-10_22-49-59/error-states.html
 To open: 
-open examples/references/17-04-bounded-buffer/out/run_2026-12-10_21-51-22/error-states.html
+open examples/references/17-04-bounded-buffer/out/run_2026-12-10_22-49-59/error-states.html

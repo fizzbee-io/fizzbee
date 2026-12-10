@@ -1,22 +1,23 @@
 # Example 17-04: Cargill's bounded buffer, for any number of threads
-# Uses all of 0, 1, MANY: MANY roles for the threads, a cardinality counter
-# for the items in the buffer, and capacity 1 or MANY.
+# Demonstrates: cardinality.many for a pool of identical threads, a
+# deadlock found without choosing how many threads there are.
 #
 # A Java bounded buffer whose put() and get() share one monitor:
 #   put(): synchronized { while (full)  wait(); add item;    notify(); }
 #   get(): synchronized { while (empty) wait(); remove item; notify(); }
 # notify() wakes one waiting thread, any one: a getter can wake another
-# getter instead of a putter. Then everyone can end up asleep. Testing took
-# 11 threads and hours to hit this; here no thread count or capacity is
-# chosen at all.
+# getter instead of a putter. Then everyone can end up asleep. With a fixed
+# number of threads, the deadlock needs at least 2 * CAPACITY + 1 of them;
+# here the number of putters and getters is not chosen at all.
 #
 # With NOTIFY_ALL = False the checker reports a DEADLOCK: every thread is
 # waiting. Set NOTIFY_ALL = True (Java's notifyAll()) and it PASSES, for
-# every number of putters and getters and every capacity.
+# every number of putters and getters.
 #
 # After Hillel Wayne's PlusCal spec in "Augmenting Agile with Formal
 # Methods". Each action is one synchronized method call, so it is atomic.
 
+CAPACITY = 2
 NOTIFY_ALL = False
 
 symmetric role Putter:
@@ -25,11 +26,10 @@ symmetric role Putter:
 
     atomic action Put:
         require self.awake
-        full = is_full()
-        if full:
+        if buf == CAPACITY:
             self.awake = False      # wait()
         else:
-            buf = buf.inc()
+            buf += 1
             notify()
 
 symmetric role Getter:
@@ -38,40 +38,28 @@ symmetric role Getter:
 
     atomic action Get:
         require self.awake
-        if buf.is_zero():
+        if buf == 0:
             self.awake = False      # wait()
         else:
-            buf = oneof buf.dec()
+            buf -= 1
             notify()
-
-# The buffer holds 0, 1 or MANY items, and its capacity is 1 or MANY. With
-# capacity MANY, a buffer of MANY items may or may not be full.
-atomic func is_full():
-    if capacity_is_one:
-        return buf.is_one()
-    if not buf.is_many():
-        return False
-    full = oneof [True, False]
-    return full
 
 atomic func notify():
     if NOTIFY_ALL:
         # notifyAll(): wake every waiting thread. Setting a field on a
         # representative sets it for every member of its group.
-        for t in putters.representatives():
-            t.awake = True
-        for t in getters.representatives():
+        for t in putters.representatives() + getters.representatives():
             t.awake = True
         return
     # notify(): wake one waiting thread, any one, if there is one.
-    if any([not t.awake for t in putters.representatives()]) or any([not t.awake for t in getters.representatives()]):
-        pool = oneof [putters, getters]
-        t = oneof pool
+    sleeping = [t for t in putters.representatives() + getters.representatives() if not t.awake]
+    if sleeping:
+        group = oneof [putters, getters]
+        t = oneof group                 # one member splits off the group
         require not t.awake
         t.awake = True
 
 action Init:
-    buf = cardinality.counter()
-    capacity_is_one = oneof [True, False]
+    buf = 0
     putters = cardinality.many(Putter)
     getters = cardinality.many(Getter)
