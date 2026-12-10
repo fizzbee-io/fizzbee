@@ -2,24 +2,24 @@ Model checking tests/specs/role-string-cycle/RoleStringCycle.json
 configFileName: tests/specs/role-string-cycle/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
-Nodes: 1, queued: 0, elapsed: 783.431µs
+Nodes: 1, queued: 0, elapsed: 552.852µs
 Peak (new): queue=0 pendingActionStarts=0
-Time taken for model checking: 944.297µs
-Writen graph dotfile: tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/graph.dot
+Time taken for model checking: 626.125µs
+Writen graph dotfile: tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/graph.dot
 To generate svg, run: 
-dot -Tsvg tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/graph.dot -o graph.svg && open graph.svg
+dot -Tsvg tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/graph.dot -o graph.svg && open graph.svg
 FAILED: Model checker failed. Invariant:  FailToPrintTheState
 ------
 Init
 --
-state: {"a":"role A#0","b":"role A#1"}
-A#0: fields(peer = role A#1 (fields(peer = role A#0, peers = [role A#0, role A#1])), peers = [])
-A#1: fields(peer = role A#0 (fields(peer = role A#1, peers = [])), peers = [role A#0 (fields(peer = role A#1, peers = [])), role A#1])
+state: {"a":"role A#0","b":"role A#1","ch":{"id":0}}
+A#0: fields(config = struct(owner = role A#0), link = None, peer = role A#1 (fields(config = None, link = RoleStub(role=A#1, channel=channel#0, rolevalue=role A#1), peer = role A#0, peers = [role A#0, role A#1])), peers = [])
+A#1: fields(config = None, link = RoleStub(role=A#1, channel=channel#0, rolevalue=role A#1), peer = role A#0 (fields(config = struct(owner = role A#0), link = None, peer = role A#1, peers = [])), peers = [role A#0 (fields(config = struct(owner = role A#0), link = None, peer = role A#1, peers = [])), role A#1])
 ------
-Writen graph json: tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/error-graph.json
-Writen graph dotfile: tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/error-graph.dot
+Writen graph json: tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/error-graph.json
+Writen graph dotfile: tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/error-states.html
+dot -Tsvg tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/error-states.html
 To open: 
-open tests/specs/role-string-cycle/out/run_2026-12-09_19-38-43/error-states.html
+open tests/specs/role-string-cycle/out/run_2026-12-10_17-08-35/error-states.html

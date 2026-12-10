@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 )
 
@@ -14,8 +15,9 @@ import (
 // of recursing forever. The set of roles being printed belongs to one print
 // operation, so independent prints never affect each other.
 //
-// The containers that can hold roles are walked here with the same output
-// as their own String methods; any other value prints with its String.
+// The values that can hold roles (containers, both struct types, role
+// stubs) are walked here with the same output as their own String methods;
+// any other value prints with its String.
 type rolePrinter struct {
 	visiting map[*Role]bool
 }
@@ -41,12 +43,18 @@ func (p *rolePrinter) writeSeq(b *strings.Builder, open, close string, elems []s
 	b.WriteString(close)
 }
 
-func (p *rolePrinter) writeStruct(b *strings.Builder, s *Struct) {
-	if c, ok := s.constructor.(starlark.String); ok {
-		b.WriteString(c.GoString())
+// writeConstructor writes a struct's constructor as both struct types do:
+// a string constructor without quotes.
+func (p *rolePrinter) writeConstructor(b *strings.Builder, c starlark.Value) {
+	if s, ok := c.(starlark.String); ok {
+		b.WriteString(s.GoString())
 	} else {
-		b.WriteString(s.constructor.String())
+		b.WriteString(c.String())
 	}
+}
+
+func (p *rolePrinter) writeStruct(b *strings.Builder, s *Struct) {
+	p.writeConstructor(b, s.constructor)
 	b.WriteByte('(')
 	for i, e := range s.entries {
 		if i > 0 {
@@ -77,8 +85,27 @@ func (p *rolePrinter) write(b *strings.Builder, v starlark.Value) {
 		b.WriteString(")")
 	case *Struct:
 		p.writeStruct(b, x)
+	case *starlarkstruct.Struct:
+		// The immutable struct(...) value. It can't refer to itself, but it
+		// can hold a role whose field holds the struct.
+		p.writeConstructor(b, x.Constructor())
+		b.WriteByte('(')
+		for i := 0; i < x.Len(); i++ {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			name, value := x.AttrAt(i)
+			b.WriteString(name)
+			b.WriteString(" = ")
+			p.write(b, value)
+		}
+		b.WriteByte(')')
 	case starlark.String:
 		b.WriteString(syntax.Quote(string(x), false))
+	case *RoleStub:
+		fmt.Fprintf(b, "RoleStub(role=%s, channel=%s, rolevalue=", x.Role.RefStringShort(), x.Channel.RefStringShort())
+		p.write(b, x.Role)
+		b.WriteString(")")
 	case *starlark.List:
 		elems := make([]starlark.Value, x.Len())
 		for i := range elems {
