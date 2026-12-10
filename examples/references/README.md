@@ -442,6 +442,12 @@ Examples use **hierarchical numbering** (e.g., `01-01`, `13-02-01`, `99-01`):
 - **Key concepts**: `for` clauses on prefixed and formula assertions, `if` filters, nested clauses, tuple targets, instance names like `Copied[a, 1]`
 - **Status**: ✅ PASSED
 
+### 09-23-role-assertions: Assertions Inside a Role
+- **State space**: 13 nodes, 13 unique states
+- **Purpose**: A temporal assertion declared in a role is checked for every instance, from its creation; a deleted instance keeps its last values and reads `self.__deleted__` as True
+- **Key concepts**: per-instance `leadsto`, deletion, `self.__deleted__`
+- **Status**: ✅ PASSED
+
 ### 10-01-unfair-action: Unfair Action (Default)
 - **State space**: 108 nodes, 46 unique states
 - **Purpose**: Unfair actions have no fairness guarantees

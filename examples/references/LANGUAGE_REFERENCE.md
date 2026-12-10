@@ -537,7 +537,13 @@ action Init:
 - Using instance ID in message routing
 - Debugging and visualization
 
-**Note**: `__id__` is read-only and unique across all role instances
+**Note**: `__id__` is read-only. Live instances of a role have distinct
+ids, but an id can be reused once its instance is deleted.
+
+**`self.__deleted__`** - `True` once the instance has been deleted. It is
+only ever `True` inside an [assertion in a role](#assertions-inside-a-role)
+checking a deleted instance; everywhere else it reads `False`. The name is
+reserved: assigning `self.__deleted__` is an error.
 
 ### Durable vs Ephemeral State
 
@@ -1248,6 +1254,73 @@ assertion WillLeave:
   for `possibly`, `09-16` (passing) and `09-17` (a violation); for
   `unless`, `09-18`; for a property that starts from a condition, `09-20`;
   for `for` clauses, `09-21`.
+
+### Assertions Inside a Role
+
+A temporal assertion declared inside a role is checked for **every instance
+of the role on its own**. `self` is the instance being checked.
+
+```python
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion FinishesUnlessDeleted:
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+```
+
+**Which assertions.** Any formula assertion (`leadsto`, `until`,
+`unless`, `always (...)`, `eventually (...)`, ...) and the prefixed
+`always eventually` and `eventually always` forms. Prefixed `always`,
+`exists` and `transition` assertions are rejected inside a role for now;
+declare them at the top level and loop over the instances (see
+[Workarounds](#workarounds)).
+
+**When an instance's check starts.** At the step that creates it (or at
+`Init`). States before that don't count, so a formula is judged from the
+instance's birth. This also holds for safety properties written as
+formulas: `return (phase == 1) unless self.done` only looks at states from
+the instance's creation on.
+
+**What counts as alive.** An instance is alive while it can be reached from
+the state: a global, another role's field, a message, or a local of a
+thread that is still running (so a running action keeps its role alive
+until it ends). It is deleted at the step where it stops being reachable.
+A role held only by a thread that crashes is deleted at the crash. An
+instance created and dropped inside one atomic step is never seen between
+steps, and its assertion is skipped.
+
+**After deletion.** The rest of the system keeps running, under the same
+fairness, and the assertion keeps being checked:
+- `self` keeps the values it had at the end of the step that deleted it.
+  Everything reached through `self`, including other roles, stays as it
+  was then. Globals keep changing.
+- `self.__deleted__` reads `True` (and `False` while the instance is
+  alive). Use it to allow deletion, as above: without
+  `or self.__deleted__`, a runner killed while running never finishes and
+  the assertion fails.
+- Because fields freeze, "keeps being X" properties can pass for a deleted
+  instance that stopped being X only in the sense of no longer existing.
+  Add `not self.__deleted__` where that matters.
+- A new instance that reuses a deleted one's `__id__` is a different
+  instance. It is checked on its own, and fairness owed to the old one
+  does not pass to it.
+
+**Fairness and `@assume`.** Role actions are fair per instance, as usual.
+`@assume` works on role assertions the same way as on top-level ones.
+
+**Limitations.**
+- Not checked in simulation mode (the run prints a warning). Refused with
+  `liveness: eventual` and with `--experimental_no_graph`, which keep no
+  graph to check them on.
+- Not supported yet on `symmetric` roles, or with `possibly`.
+- An assertion runs on a private copy of the state: anything it writes is
+  discarded.
+- Reference example: `09-23`.
 
 ### Incremental Liveness Checking (experimental)
 
@@ -2815,7 +2888,7 @@ Supported methods (registered in `lib/starlark_types.go`):
 
 **Line numbers in error messages**: Line numbers may be incorrect in some error messages (known issue, to be fixed)
 
-**Assertions within roles**: Assertions within role definitions are not yet fully supported. Use top-level assertions instead.
+**Assertions within roles**: Temporal assertions inside a role are checked per instance (see [Assertions Inside a Role](#assertions-inside-a-role)). Prefixed `always`, `exists` and `transition` assertions are not supported inside a role yet. Use top-level assertions for those.
 
 **Interactive commands**: Commands requiring interactive input (e.g., `git rebase -i`, `git add -i`) are not supported in model checking context
 
@@ -2832,7 +2905,7 @@ For a complete list of gotchas and workarounds, see **[Gotchas and Common Issues
 
 ### Workarounds
 
-**For role assertions**: Define assertions at top level and reference role state:
+**For safety assertions on roles**: Define assertions at top level and reference role state:
 
 ```python
 role Server:

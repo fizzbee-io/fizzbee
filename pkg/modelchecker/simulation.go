@@ -51,6 +51,24 @@ type SimulationResult struct {
 
 	// Error is any error that occurred during simulation
 	Error error
+
+	// Warnings lists parts of the spec that this run did not check, such as
+	// role assertions, which simulation mode skips.
+	Warnings []string
+}
+
+// RoleAssertionsSkippedWarning is reported when a role declares a temporal
+// assertion: those are checked per instance over the whole state graph, which
+// a simulation run does not build.
+const RoleAssertionsSkippedWarning = "role assertions are not checked in simulation mode"
+
+// simulationWarnings lists what a simulation run of file leaves unchecked.
+func simulationWarnings(file *ast.File) []string {
+	var warnings []string
+	if modelchecker.HasRoleFormulaAssertions(file) {
+		warnings = append(warnings, RoleAssertionsSkippedWarning)
+	}
+	return warnings
 }
 
 // RunSimulation performs a single simulation run on the given specification.
@@ -110,6 +128,7 @@ func RunSimulation(specData []byte, config *SimulationConfig) *SimulationResult 
 		InitNode:   initNode,
 		FailedNode: failedNode,
 		Error:      err,
+		Warnings:   simulationWarnings(file),
 	}
 }
 
