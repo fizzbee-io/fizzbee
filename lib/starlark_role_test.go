@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
 )
 
 func mkPrintRole(id int64) *Role {
@@ -38,7 +39,8 @@ func TestRoleStringCycle(t *testing.T) {
 }
 
 // TestRoleStringCycleContainers: cycles through every container the printer
-// walks (dict, tuple, set, record, genericmap, genericset, bag) terminate.
+// walks (dict, tuple, record, genericmap, genericset, bag, the immutable
+// struct and a channel stub) terminate.
 func TestRoleStringCycleContainers(t *testing.T) {
 	a := mkPrintRole(0)
 	d := starlark.NewDict(1)
@@ -54,6 +56,8 @@ func TestRoleStringCycleContainers(t *testing.T) {
 		"genericmap": gm,
 		"genericset": gs,
 		"bag":        NewBag([]starlark.Value{a}),
+		"struct":     starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"owner": a}),
+		"stub":       NewRoleStub(a, &Channel{Id: 3}),
 	}
 	want := map[string]string{
 		"dict":       `{"me": role A#0}`,
@@ -62,6 +66,8 @@ func TestRoleStringCycleContainers(t *testing.T) {
 		"genericmap": `{1: role A#0}`,
 		"genericset": `{role A#0}`,
 		"bag":        `[role A#0]`,
+		"struct":     `struct(owner = role A#0)`,
+		"stub":       `RoleStub(role=A#0, channel=channel#3, rolevalue=role A#0)`,
 	}
 	for name, c := range containers {
 		require.NoError(t, a.Fields.SetField("c", c))
@@ -91,6 +97,8 @@ func TestRolePrinterMatchesString(t *testing.T) {
 		d, set, gm, gs, NewBag([]starlark.Value{starlark.MakeInt(1), starlark.MakeInt(1)}),
 		FromStringDict(starlark.String("rec"), starlark.StringDict{"x": d, "y": starlark.None}),
 		FromStringDict(starlark.None, starlark.StringDict{"x": starlark.MakeInt(1)}),
+		starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"b": d, "a": starlark.None}),
+		starlarkstruct.FromStringDict(starlark.String("point"), starlark.StringDict{"x": starlark.MakeInt(1)}),
 	}
 	for _, v := range values {
 		assert.Equal(t, v.String(), newRolePrinter().String(v), v.Type())
