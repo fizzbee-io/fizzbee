@@ -1,0 +1,32 @@
+---
+deadlock_detection: false
+---
+# Transition assertions and next_states() on a MANY role group. Both see
+# the after-state as the step produced it, before the member that acted
+# merges back into an equal group. The second Finish splits a second
+# member off, which then merges with the first finished one.
+
+symmetric role W:
+    action Init:
+        self.state = "idle"
+
+    atomic action Finish:
+        require self.state == "idle"
+        self.state = "done"
+
+action Init:
+    ws = cardinality.many(W)
+
+def states(group):
+    return set([w.state for w in group.representatives()])
+
+# Monotonic: once some worker is done, some worker stays done.
+transition assertion DoneStays(before, after):
+    return ("done" not in states(before.ws)) or ("done" in states(after.ws))
+
+# One-step lookahead: while a worker is idle, some next state has a
+# finished worker.
+always assertion CanFinish:
+    if "idle" not in states(ws):
+        return True
+    return any([("done" in states(n.state.ws)) for n in next_states()])

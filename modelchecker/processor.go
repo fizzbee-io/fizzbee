@@ -2532,13 +2532,9 @@ func (p *Processor) probeNextStates(process *Process) []*NextTransition {
 				}
 				continue
 			}
-			// The stored state has its MANY role groups merged and
-			// checked, as processNode does.
-			if n.Process.hasRoleGroups() {
-				p.normalizeRoleGroups(n.Process)
-				n.CachedHashCode = ""
-				h = n.HashCode()
-			}
+			// MANY role groups are left unmerged, as the step produced
+			// them: like transition assertions, next_states() sees the
+			// raw after-state.
 			// Key on (transition name, state hash): two different actions
 			// reaching the same state are distinct transitions, and name
 			// filtering in assertions must see both.
@@ -2853,8 +2849,16 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		p.offerScratch(node.Process)
 		return false, false
 	}
+	// Transition assertions see the after-state as the step produced it,
+	// before MANY role groups are merged: a check never depends on which
+	// interchangeable group a merge kept. Forks inside an atomic step are
+	// not transitions of their own.
+	var failedTransitions map[int][]int
 	if yield {
 		node.Process.mergeCopies()
+		if node.actionDepth > 0 {
+			failedTransitions = CheckTransitionInvariants(node.Process)
+		}
 		p.normalizeRoleGroups(node.Process)
 	}
 	if node.ThreadProgress {
@@ -2913,13 +2917,9 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	// determined by the statement, and we include program counter in the hash code,
 	// this may not be an issue.
 	if node.actionDepth > 0 {
-		// Forks inside an atomic step are not transitions of their own.
-		var failedInvariants map[int][]int
-		if yield {
-			failedInvariants = CheckTransitionInvariants(node.Process)
-		}
-		if len(failedInvariants[0]) > 0 {
-			node.Inbound[0].FailedInvariants = failedInvariants
+		// The transition assertions ran above, before the merge.
+		if len(failedTransitions[0]) > 0 {
+			node.Inbound[0].FailedInvariants = failedTransitions
 			if !p.config.ContinuePathOnInvariantFailures {
 				if yield {
 					node.Name = "yield"
