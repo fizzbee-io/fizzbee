@@ -681,7 +681,14 @@ func (p *Process) mergeRoleGroups() {
 // population, or a dict key, or inside a tuple or record that is one) and
 // where it was found. A thread's self is an individual reference.
 func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where string)) {
-	seen := map[starlark.Value]bool{}
+	// A container is visited once per context: the same value can be
+	// reached both as a population reference (inside a set element) and as
+	// an individual one (a variable), and each path must be checked.
+	type visitKey struct {
+		v          starlark.Value
+		population bool
+	}
+	seen := map[visitKey]bool{}
 	var check func(v starlark.Value, population bool, where string)
 	check = func(v starlark.Value, population bool, where string) {
 		switch x := v.(type) {
@@ -694,42 +701,43 @@ func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where s
 			}
 			return
 		}
-		if seen[v] {
+		key := visitKey{v, population}
+		if seen[key] {
 			return
 		}
 		switch x := v.(type) {
 		case *lib.Population:
-			seen[v] = true
+			seen[key] = true
 			for _, e := range x.Elems() {
 				check(e, true, where)
 			}
 		case *starlark.Set, *lib.Bag, *lib.GenericSet:
-			seen[v] = true
+			seen[key] = true
 			for _, e := range iterElems(x.(starlark.Iterable)) {
 				check(e, true, where)
 			}
 		case *starlark.List:
-			seen[v] = true
+			seen[key] = true
 			for _, e := range iterElems(x) {
 				check(e, false, where)
 			}
 		case *starlark.Dict:
-			seen[v] = true
+			seen[key] = true
 			for _, item := range x.Items() {
 				check(item[0], true, where)
 				check(item[1], false, where)
 			}
 		case *lib.GenericMap:
-			seen[v] = true
+			seen[key] = true
 			for _, item := range x.Items() {
 				check(item[0], true, where)
 				check(item[1], false, where)
 			}
 		case *lib.Struct:
-			seen[v] = true
+			seen[key] = true
 			x.EachField(func(_ string, fv starlark.Value) { check(fv, population, where) })
 		case *starlarkstruct.Struct:
-			seen[v] = true
+			seen[key] = true
 			for _, name := range x.AttrNames() {
 				fv, _ := x.Attr(name)
 				check(fv, population, where)
