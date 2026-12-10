@@ -27,6 +27,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -1476,6 +1477,9 @@ type Processor struct {
 
 	// manyOptionsChecked is set once checkManyRoleOptions has passed.
 	manyOptionsChecked atomic.Bool
+	// manyRolesChecked holds the role names whose action_options
+	// checkManyRoleOptions has checked.
+	manyRolesChecked sync.Map
 	// Lazy action forks (see lazyfork.go).
 	lazyForks          bool
 	scratch            *Process // clean clone of scratchParent, free for reuse
@@ -2527,6 +2531,13 @@ func (p *Processor) probeNextStates(process *Process) []*NextTransition {
 					stack = append(stack, n.ForkForAlternatePaths(fork, fork.Name))
 				}
 				continue
+			}
+			// The stored state has its MANY role groups merged and
+			// checked, as processNode does.
+			if n.Process.hasRoleGroups() {
+				p.normalizeRoleGroups(n.Process)
+				n.CachedHashCode = ""
+				h = n.HashCode()
 			}
 			// Key on (transition name, state hash): two different actions
 			// reaching the same state are distinct transitions, and name

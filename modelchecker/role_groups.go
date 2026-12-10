@@ -97,6 +97,8 @@ func (p *Process) stateRoots() []starlark.Value {
 			for _, v := range s.vars {
 				roots = append(roots, v)
 			}
+			// The values a for loop has yet to reach are state too.
+			roots = append(roots, s.loopRange...)
 		}
 	}
 	for _, t := range p.Threads {
@@ -149,6 +151,9 @@ func containsRole(v starlark.Value, r *lib.Role, seen map[starlark.Value]bool) b
 	switch x := v.(type) {
 	case *lib.Role:
 		return x == r
+	case *lib.RoleStub:
+		// A stub names its role, like a plain reference.
+		return x.Role == r
 	case starlark.Tuple:
 		for _, e := range x {
 			if containsRole(e, r, seen) {
@@ -297,7 +302,7 @@ func iterElems(v starlark.Iterable) []starlark.Value {
 func isLeaf(v starlark.Value) bool {
 	switch v.(type) {
 	case nil, starlark.String, starlark.Int, starlark.Bool, starlark.NoneType, starlark.Float, starlark.Bytes,
-		*lib.ModelValue, *lib.SymmetricValue, *lib.CardinalityCounter, *lib.Role,
+		*lib.ModelValue, *lib.SymmetricValue, *lib.CardinalityCounter, *lib.Role, *lib.RoleStub, *lib.Channel,
 		*starlark.Function, *starlark.Builtin:
 		return true
 	}
@@ -313,6 +318,9 @@ func isLeaf(v starlark.Value) bool {
 func holdsGroup(v starlark.Value, depth int) bool {
 	if r, ok := v.(*lib.Role); ok {
 		return r.Copies != nil
+	}
+	if st, ok := v.(*lib.RoleStub); ok {
+		return st.Role != nil && st.Role.Copies != nil
 	}
 	if isLeaf(v) {
 		return false
@@ -356,7 +364,7 @@ func (p *Process) checkOpaque(v starlark.Value) {
 	}
 	p.PanicIfFalse(!holdsGroup(v, 0), nil,
 		fmt.Sprintf("A MANY role group is, or may be, referenced from inside a %s (or nested more than 20 levels deep inside it), which cardinality.many does not support yet. "+
-			"Keep group members in a set, bag, dict key, list, tuple or record.", v.Type()))
+			"Keep group members in a set, bag or population, or as dict keys (a tuple or record inside one of those is fine).", v.Type()))
 }
 
 // unsupportedRef fails when a container the walks open but cannot update
@@ -503,42 +511,52 @@ func (p *Processor) uncappedConcurrencySetting() string {
 // groups cannot honour:
 //   - Liveness (eventually) assertions: the split before a member acts is
 //     an extra choice, and fairness is not yet shown to carry over.
-//   - action_options keyed by one instance, such as "Worker#0.Work": a
-//     group's members share one ID until they split, and IDs are renamed
-//     by symmetry reduction, so the key names no fixed member. Keys by
-//     role ("Worker.Work", "Worker#.Work") count threads and executions
-//     as they do without groups.
+//   - action_options that apply per instance: keys naming one instance
+//     ("Worker#0.Work") and the per-instance keys "Worker#.Work". A group's
+//     members share one ID until they split, so a per-instance count is
+//     kept for the group, not its members, and IDs are renamed by symmetry
+//     reduction. Role-wide keys ("Worker.Work") count all of the role's
+//     threads and executions, as they do without groups.
+//
+// The liveness check runs once. The options are checked for each role name
+// the first time it has a group, since cardinality.many may run in any
+// action, not only Init.
 func (p *Processor) checkManyRoleOptions(proc *Process) {
-	if p.manyOptionsChecked.Load() {
-		return
-	}
-	for _, file := range p.Files {
-		invariants := slices.Clone(file.Invariants)
-		for _, role := range file.Roles {
-			invariants = append(invariants, role.Invariants...)
-		}
-		for _, inv := range invariants {
-			if inv.Eventually || slices.Contains(inv.TemporalOperators, "eventually") {
-				proc.PanicIfFalse(false, inv.GetSourceInfo(), fmt.Sprintf("cardinality.many does not support liveness assertions yet (%s). "+
-					"Check liveness with a fixed number of roles.", inv.Name))
+	if !p.manyOptionsChecked.Load() {
+		for _, file := range p.Files {
+			invariants := slices.Clone(file.Invariants)
+			for _, role := range file.Roles {
+				invariants = append(invariants, role.Invariants...)
+			}
+			for _, inv := range invariants {
+				if inv.Eventually || slices.Contains(inv.TemporalOperators, "eventually") {
+					proc.PanicIfFalse(false, inv.GetSourceInfo(), fmt.Sprintf("cardinality.many does not support liveness assertions yet (%s). "+
+						"Check liveness with a fixed number of roles.", inv.Name))
+				}
 			}
 		}
+		p.manyOptionsChecked.Store(true)
 	}
-	many := map[string]bool{}
 	for _, r := range proc.Roles {
-		if r != nil && r.Copies != nil {
-			many[r.Name] = true
-		}
-	}
-	for key := range p.config.GetActionOptions() {
-		name, rest, ok := strings.Cut(key, "#")
-		if !ok || !many[name] || rest == "" || rest[0] < '0' || rest[0] > '9' {
+		if r == nil || r.Copies == nil {
 			continue
 		}
-		proc.PanicIfFalse(false, nil, fmt.Sprintf("action_options key %q names one instance of %s, a role created with cardinality.many: "+
-			"its members have no fixed IDs. Use %q or %q instead.", key, name, name+"."+key[strings.Index(key, ".")+1:], name+"#."+key[strings.Index(key, ".")+1:]))
+		if _, done := p.manyRolesChecked.LoadOrStore(r.Name, true); done {
+			continue
+		}
+		for key := range p.config.GetActionOptions() {
+			name, rest, ok := strings.Cut(key, "#")
+			if !ok || name != r.Name {
+				continue
+			}
+			action := rest
+			if k := strings.Index(rest, "."); k >= 0 {
+				action = rest[k+1:]
+			}
+			proc.PanicIfFalse(false, nil, fmt.Sprintf("action_options key %q applies per instance of %s, a role created with cardinality.many: "+
+				"its members have no fixed IDs until they split. Use %q, which counts the whole role, instead.", key, name, name+"."+action))
+		}
 	}
-	p.manyOptionsChecked.Store(true)
 }
 
 var splitLeftCounts = []*lib.CardinalityCounter{lib.NewCardinalityCounter(1), lib.NewCardinalityCounter(2)}
@@ -578,6 +596,8 @@ func splitPickedRole(fork *Process, r *lib.Role) ([]*Process, []*lib.Role) {
 		f.Parent = fork.Parent
 		n := f.splitRole(f.findRole(r), left)
 		f.Name = fork.Name + " left=" + left.String()
+		f.Enabled = fork.Enabled
+		f.ChoiceFairness = fork.ChoiceFairness
 		forks = append(forks, f)
 		picked = append(picked, n)
 	}
@@ -695,6 +715,10 @@ func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where s
 		case *lib.Role:
 			visit(x, population, where)
 			return
+		case *lib.RoleStub:
+			// A stub names its role, like a plain reference.
+			visit(x.Role, population, where)
+			return
 		case starlark.Tuple:
 			for _, e := range x {
 				check(e, population, where)
@@ -781,6 +805,9 @@ func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where s
 		for sc := f.scope; sc != nil; sc = sc.parent {
 			for name, v := range sc.vars {
 				check(v, false, where+" local "+name)
+			}
+			for _, v := range sc.loopRange {
+				check(v, false, where+" loop range")
 			}
 		}
 	}
