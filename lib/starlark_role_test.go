@@ -100,9 +100,30 @@ func TestRolePrinterMatchesString(t *testing.T) {
 		starlarkstruct.FromStringDict(starlarkstruct.Default, starlark.StringDict{"b": d, "a": starlark.None}),
 		starlarkstruct.FromStringDict(starlark.String("point"), starlark.StringDict{"x": starlark.MakeInt(1)}),
 	}
+	// Lists and dicts that hold themselves.
+	selfList := starlark.NewList(nil)
+	require.NoError(t, selfList.Append(starlark.MakeInt(1)))
+	require.NoError(t, selfList.Append(selfList))
+	selfDict := starlark.NewDict(1)
+	require.NoError(t, selfDict.SetKey(starlark.String("me"), selfDict))
+	values = append(values, selfList, selfDict, starlark.NewList([]starlark.Value{selfList, selfDict}))
 	for _, v := range values {
 		assert.Equal(t, v.String(), newRolePrinter().String(v), v.Type())
 	}
+}
+
+// TestRoleStringSelfContainingList: a role holding a list that holds both
+// itself and the role prints without recursing forever.
+func TestRoleStringSelfContainingList(t *testing.T) {
+	a := mkPrintRole(0)
+	items := starlark.NewList(nil)
+	require.NoError(t, items.Append(items))
+	require.NoError(t, items.Append(a))
+	d := starlark.NewDict(1)
+	require.NoError(t, d.SetKey(starlark.String("me"), d))
+	require.NoError(t, a.Fields.SetField("items", items))
+	require.NoError(t, a.Fields.SetField("d", d))
+	assert.Equal(t, `role A#0 (fields(d = {"me": {...}}, items = [[...], role A#0]))`, a.String())
 }
 
 // TestRoleStringConcurrent: prints of the same roles on several goroutines

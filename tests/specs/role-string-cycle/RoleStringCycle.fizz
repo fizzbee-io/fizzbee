@@ -1,6 +1,6 @@
 # Two roles that refer to each other, and a role that refers to itself,
 # directly, through a list, through an immutable struct(...) and through a
-# channel stub. Printing such a state (the dot file, the error trace) used
+# channel stub, and a list that holds itself and its role. Printing such a state (the dot file, the error trace) used
 # to recurse forever through Role.String and overflow the stack. A role met
 # again while it is still being printed is now written as a short reference.
 # The assertion fails on purpose, so the error trace prints the state.
@@ -11,6 +11,7 @@ role A:
         self.peers = []
         self.config = None
         self.link = None
+        self.items = []
 
 action Init:
     ch = Channel(ordering="unordered", delivery="exactly_once", blocking="fire_and_forget")
@@ -21,6 +22,8 @@ action Init:
     b.peers = [a, b]
     a.config = struct(owner=a)
     b.link = ch.stub(b)
+    a.items.append(a.items)
+    a.items.append(a)
 
 atomic action Noop:
     pass

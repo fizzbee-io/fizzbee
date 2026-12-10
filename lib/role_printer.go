@@ -17,13 +17,37 @@ import (
 //
 // The values that can hold roles (containers, both struct types, role
 // stubs) are walked here with the same output as their own String methods;
-// any other value prints with its String.
+// any other value prints with its String. Mutable containers are tracked
+// as well, so a container that holds itself doesn't recurse forever either.
 type rolePrinter struct {
 	visiting map[*Role]bool
+	// containers holds the mutable containers being printed. A list or dict
+	// can hold itself (xs.append(xs)); one met again prints as "[...]" or
+	// "{...}", as starlark prints a list or dict that contains itself.
+	containers map[starlark.Value]bool
 }
 
 func newRolePrinter() *rolePrinter {
-	return &rolePrinter{visiting: map[*Role]bool{}}
+	return &rolePrinter{visiting: map[*Role]bool{}, containers: map[starlark.Value]bool{}}
+}
+
+// enterContainer marks a mutable container as being printed. It reports
+// false, having written a placeholder, when the container is already being
+// printed.
+func (p *rolePrinter) enterContainer(b *strings.Builder, v starlark.Value) bool {
+	if p.containers[v] {
+		switch v.(type) {
+		case *starlark.List, *Bag:
+			b.WriteString("[...]")
+		case *starlark.Dict, *GenericMap, *GenericSet:
+			b.WriteString("{...}")
+		default:
+			b.WriteString("...")
+		}
+		return false
+	}
+	p.containers[v] = true
+	return true
 }
 
 func (p *rolePrinter) String(v starlark.Value) string {
@@ -68,6 +92,13 @@ func (p *rolePrinter) writeStruct(b *strings.Builder, s *Struct) {
 }
 
 func (p *rolePrinter) write(b *strings.Builder, v starlark.Value) {
+	switch v.(type) {
+	case *Struct, *starlark.List, *starlark.Dict, *starlark.Set, *GenericMap, *GenericSet, *Bag:
+		if !p.enterContainer(b, v) {
+			return
+		}
+		defer delete(p.containers, v)
+	}
 	switch x := v.(type) {
 	case *Role:
 		if p.visiting[x] {
