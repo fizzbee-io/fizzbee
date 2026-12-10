@@ -13,6 +13,7 @@ go_library(
         "modules.go",
         "pair.go",
         "permutations.go",
+        "population.go",
         "queue.go",
         "randomqueue.go",
         "snapshot_key.go",

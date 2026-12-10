@@ -1,0 +1,20 @@
+---
+deadlock_detection: false
+action_options:
+  W#.Work:
+    max_actions: 1
+---
+# "W#.Work" limits each instance of W on its own. A MANY group's members
+# share one ID until they split, so the count would be kept for the group,
+# not its members: the run stops with an error.
+
+symmetric role W:
+    action Init:
+        self.n = 0
+
+    atomic action Work:
+        require self.n < 1
+        self.n += 1
+
+action Init:
+    ws = cardinality.many(W)
