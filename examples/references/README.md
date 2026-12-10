@@ -910,6 +910,18 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Key concepts**: `cardinality.counter`, `inc()`, `oneof c.dec()`, `is_zero()`
 - **Status**: ✅ PASSED
 
+### 17-02-capped-threads: Capped Threads (any number of concurrent actions)
+- **State space**: 10 nodes
+- **Purpose**: A check-then-act race on an account, found with any number of concurrent Withdraw requests and no thread count chosen
+- **Key concepts**: `max_concurrent_actions: -1`, threads merged into ONE or MANY copies, `copies left=` in traces
+- **Status**: ❌ FAILED (intentional: NeverOverdrawn fails with two copies)
+
+### 17-03-many-roles: MANY Roles (any number of identical role instances)
+- **State space**: 64 nodes, 30 unique states
+- **Purpose**: Any number of clients syncing to a config server's latest version
+- **Key concepts**: `cardinality.many(Role)`, `representatives()`, split on act, merge of interchangeable members
+- **Status**: ✅ PASSED
+
 ### 19-01-labels: Block Labels and the threads Module
 - **State space**: 19 nodes, 19 unique states
 - **Purpose**: A lock checked by asking where threads are, with no in_cs or waiting variables
