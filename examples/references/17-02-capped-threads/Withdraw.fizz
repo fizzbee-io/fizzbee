@@ -1,0 +1,32 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+action_options:
+  Withdraw:
+    max_concurrent_actions: -1
+---
+# Example 17-02: Capped threads (any number of concurrent actions)
+# Any number of Withdraw requests run at once against one account.
+# Demonstrates: max_concurrent_actions: -1, threads merged into ONE or MANY
+# copies, a check-then-act race found without picking a thread count.
+#
+# With max_concurrent_actions: -1, threads of Withdraw that are at the same
+# point with the same locals merge into one group standing for ONE or MANY
+# copies (ONE + ONE is MANY). The state space stays finite, and the result
+# holds for every number of concurrent requests.
+#
+# The check and the debit are separate steps, so two requests can both
+# see balance == 1 and both debit it: NeverOverdrawn FAILS, with a trace of
+# two copies. To fix it, check and debit in one atomic step.
+
+action Init:
+    balance = 1
+
+serial action Withdraw:
+    ok = balance > 0            # check
+    if ok:
+        balance -= 1            # debit
+
+always assertion NeverOverdrawn:
+    return balance >= 0

@@ -1,0 +1,65 @@
+# Example 17-04: Cargill's bounded buffer, for any number of threads
+# Demonstrates: cardinality.many for a pool of identical threads, a
+# deadlock found without choosing how many threads there are.
+#
+# A Java bounded buffer whose put() and get() share one monitor:
+#   put(): synchronized { while (full)  wait(); add item;    notify(); }
+#   get(): synchronized { while (empty) wait(); remove item; notify(); }
+# notify() wakes one waiting thread, any one: a getter can wake another
+# getter instead of a putter. Then everyone can end up asleep. With a fixed
+# number of threads, the deadlock needs at least 2 * CAPACITY + 1 of them;
+# here the number of putters and getters is not chosen at all.
+#
+# With NOTIFY_ALL = False the checker reports a DEADLOCK: every thread is
+# waiting. Set NOTIFY_ALL = True (Java's notifyAll()) and it PASSES, for
+# every number of putters and getters.
+#
+# After Hillel Wayne's PlusCal spec in "Augmenting Agile with Formal
+# Methods". Each action is one synchronized method call, so it is atomic.
+
+CAPACITY = 2
+NOTIFY_ALL = False
+
+symmetric role Putter:
+    action Init:
+        self.awake = True
+
+    atomic action Put:
+        require self.awake
+        if buf == CAPACITY:
+            self.awake = False      # wait()
+        else:
+            buf += 1
+            notify()
+
+symmetric role Getter:
+    action Init:
+        self.awake = True
+
+    atomic action Get:
+        require self.awake
+        if buf == 0:
+            self.awake = False      # wait()
+        else:
+            buf -= 1
+            notify()
+
+atomic func notify():
+    threads = putters.representatives() + getters.representatives()
+    if NOTIFY_ALL:
+        # notifyAll(): wake every waiting thread. Setting a field on a
+        # representative sets it for every member of its group.
+        for t in threads:
+            t.awake = True
+        return
+    # notify(): wake one waiting thread, any one, if there is one. Picking
+    # a group with oneof splits one member off, so only that one wakes.
+    sleeping = [t for t in threads if not t.awake]
+    if sleeping:
+        t = oneof sleeping
+        t.awake = True
+
+action Init:
+    buf = 0
+    putters = cardinality.many(Putter)
+    getters = cardinality.many(Getter)
