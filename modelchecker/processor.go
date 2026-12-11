@@ -1882,6 +1882,13 @@ func (p *Processor) GetVisitedNodesCount() int {
 	return len(p.visited) + p.stepNodes
 }
 
+// startsWithInit reports whether the file's first top-level action is Init.
+// A file with no top-level actions (only a role, or only an assertion) is
+// not an Init spec: state is initialized and there is nothing to schedule.
+func startsWithInit(file *ast.File) bool {
+	return len(file.Actions) > 0 && file.Actions[0].Name == "Init"
+}
+
 func (p *Processor) InitializeNode() (*Node, *Node, error) {
 	process := NewProcess("init", p.Files, nil)
 	process.durabilitySpec = p.durabilitySpec
@@ -1927,7 +1934,7 @@ func (p *Processor) InitializeNode() (*Node, *Node, error) {
 		process.Witness[i] = make([]bool, len(file.Invariants))
 	}
 
-	if p.Files[0].Actions[0].Name != "Init" {
+	if !startsWithInit(p.Files[0]) {
 		globals, err := process.Evaluator.ExecInit(p.Files[0].States)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Error in executing init: ", p.Files[0].States, err)
@@ -1945,7 +1952,7 @@ func (p *Processor) InitializeNode() (*Node, *Node, error) {
 		}
 		process.NewThread()
 	} else {
-		// This is init node
+		// This is init node. startsWithInit guarantees Actions is non-empty.
 		action := p.Files[0].Actions[0]
 
 		thread := p.Init.Process.NewThread()
@@ -1975,7 +1982,10 @@ func (p *Processor) Start() (init *Node, failedNode *Node, err error) {
 	p.collapseActive = p.experimentalCollapseSteps && p.guidedTrace == nil && len(p.Files[0].Refinements) == 0
 	startTime := time.Now()
 	init, failedNode, err = p.InitializeNode()
-	if err != nil {
+	// A failing initial invariant returns before a thread exists. Keep going
+	// only when InitializeNode did not already fail the run; StartSimulation
+	// does the same. Indexing the empty thread list panics.
+	if err != nil || failedNode != nil {
 		return init, failedNode, err
 	}
 
@@ -2126,7 +2136,8 @@ func (p *Processor) startProcessedQueue() (init *Node, failedNode *Node, err err
 	p.collapseActive = p.experimentalCollapseSteps && p.experimentalNoGraph && p.guidedTrace == nil && len(p.Files[0].Refinements) == 0
 	startTime := time.Now()
 	init, failedNode, err = p.InitializeNode()
-	if err != nil {
+	// Same as Start: an initial invariant failure has no thread to execute.
+	if err != nil || failedNode != nil {
 		return init, failedNode, err
 	}
 
@@ -2838,7 +2849,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		return false, false
 	}
 	if node.Process.currentThread().currentPc() == "" && node.Name == "init" {
-		if node.Process.Files[0].Actions[0].Name != "Init" {
+		if !startsWithInit(node.Process.Files[0]) {
 			return p.processInit(node), false
 		}
 

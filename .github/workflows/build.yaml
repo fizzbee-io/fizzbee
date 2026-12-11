@@ -67,4 +67,4 @@ jobs:
           bazel test --test_output=errors //lib:lib_test \
             --test_filter='^(TestSnapshotKey|TestRoleDeletedField|TestStateEncoder)'
           bazel test --test_output=errors //modelchecker:modelchecker_test \
-            --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestOrdinalRespace|TestSymmetricFairActions|TestRoleLifetimes|TestAcceptVisitorUsesStateRoots|TestRejectRoleInvariants|TestValidateAssumptions|TestRoleAssertionAssumptions)'
+            --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestOrdinalRespace|TestSymmetricFairActions|TestRoleLifetimes|TestAcceptVisitorUsesStateRoots|TestRejectRoleInvariants|TestValidateAssumptions|TestRoleAssertionAssumptions|TestNoTopLevelAction)'
