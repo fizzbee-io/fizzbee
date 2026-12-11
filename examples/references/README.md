@@ -923,7 +923,7 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Status**: ✅ PASSED
 
 ### 17-04-bounded-buffer: Cargill's Bounded Buffer (any number of threads)
-- **State space**: 798 nodes
+- **State space**: 462 nodes
 - **Purpose**: The notify() deadlock in a Java bounded buffer, found without choosing how many putters and getters there are; with `NOTIFY_ALL = True` it passes for every count (39 nodes)
 - **Key concepts**: `cardinality.many` for a pool of identical threads, `oneof` on a population, `representatives()`, deadlock detection
 - **Status**: ❌ DEADLOCK (intentional with `NOTIFY_ALL = False`)

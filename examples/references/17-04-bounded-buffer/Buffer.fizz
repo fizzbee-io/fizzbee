@@ -45,18 +45,18 @@ symmetric role Getter:
             notify()
 
 atomic func notify():
+    threads = putters.representatives() + getters.representatives()
     if NOTIFY_ALL:
         # notifyAll(): wake every waiting thread. Setting a field on a
         # representative sets it for every member of its group.
-        for t in putters.representatives() + getters.representatives():
+        for t in threads:
             t.awake = True
         return
-    # notify(): wake one waiting thread, any one, if there is one.
-    sleeping = [t for t in putters.representatives() + getters.representatives() if not t.awake]
+    # notify(): wake one waiting thread, any one, if there is one. Picking
+    # a group with oneof splits one member off, so only that one wakes.
+    sleeping = [t for t in threads if not t.awake]
     if sleeping:
-        group = oneof [putters, getters]
-        t = oneof group                 # one member splits off the group
-        require not t.awake
+        t = oneof sleeping
         t.awake = True
 
 action Init:
