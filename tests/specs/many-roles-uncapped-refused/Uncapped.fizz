@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+action_options:
+  Tick:
+    max_concurrent_actions: -1
+---
+# cardinality.many cannot be used in a spec that sets
+# max_concurrent_actions: -1 anywhere, even on an action no MANY role runs.
+# A member with an action in flight stays apart from its group, so with no
+# limit the state space would have no bound. The run must stop with an
+# error at once instead of running forever.
+
+symmetric role Client:
+    action Init:
+        self.busy = False
+
+    action Send:
+        atomic:
+            require not self.busy
+            self.busy = True
+        atomic:
+            self.busy = False
+
+action Init:
+    clients = cardinality.many(Client)
+    ticks = 0
+
+atomic action Tick:
+    require ticks < 2
+    ticks += 1

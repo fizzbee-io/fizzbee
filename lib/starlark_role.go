@@ -48,6 +48,12 @@ type Role struct {
 	// the deletion, sets it. A role in the state never has it set.
 	Deleted bool
 
+	// Copies is set on an instance of a role created with
+	// cardinality.many: it stands for ONE or MANY identical members. Nil
+	// for an ordinary instance. Like Thread.Copies, the counter is
+	// immutable and shared between clones.
+	Copies *CardinalityCounter
+
 	// Ref field is removed. Use GetRef() to retrieve the integer ID from the ID field.
 }
 
@@ -131,6 +137,11 @@ func (r *Role) AttrNames() []string {
 // and the dot file print each role's fields once, on its own line
 // (role.Fields.String()), so they are one level deep.
 func (r *Role) String() string {
+	if r.Copies != nil {
+		// A MANY role (cardinality.many) shows its copies count, as on its
+		// own line in the trace.
+		return r.RefString() + " ×" + r.Copies.String()
+	}
 	return r.RefString()
 }
 
@@ -142,6 +153,10 @@ func (r *Role) MarshalJSON() ([]byte, error) {
 	b.WriteString(strconv.FormatInt(r.GetRef(), 10))
 	b.WriteString(",\"ref_string\": ")
 	WriteJSONString(&b, r.RefStringShort())
+	if r.Copies != nil {
+		b.WriteString(",\"copies\": ")
+		WriteJSONString(&b, r.Copies.String())
+	}
 	b.WriteString(",\"params\": ")
 	params, err := r.Params.MarshalJSON()
 	if err != nil {
@@ -242,6 +257,12 @@ func lowestUnusedRoleRef(t *starlark.Thread, name string, roles []*Role) int64 {
 			used = ctx.RoleIdsInUse(name)
 		}
 	}
+	return lowestRoleRefNotIn(name, roles, used)
+}
+
+// lowestRoleRefNotIn returns the lowest non-negative id of role name that
+// is neither in used (which it may change) nor in roles.
+func lowestRoleRefNotIn(name string, roles []*Role, used map[int64]bool) int64 {
 	if used == nil {
 		used = make(map[int64]bool, len(roles))
 	}
@@ -351,4 +372,35 @@ func resolveRole(roles *[]*Role, args starlark.Tuple) (starlark.Value, error) {
 		}
 		return nil, fmt.Errorf("role with id %d not found", idValue)
 	}
+}
+
+// SplitOff returns a new member split off a group: a ONE instance with a
+// fresh ID and a copy of r's params and fields, made by clone, which must
+// clone a struct the way the process clone does. The new role is added to
+// roles. r keeps its own ID; the caller sets the count it keeps.
+//
+// The new ID is the lowest one the state doesn't use, as for any new role:
+// used holds the IDs of r's role that the state refers to apart from its
+// role list (nil for none), and SplitOff may change it. The ID depends only
+// on the state, so replaying a trace gives the IDs the trace names.
+func (r *Role) SplitOff(roles *[]*Role, used map[int64]bool, clone func(starlark.Value) (starlark.Value, error)) (*Role, error) {
+	params, err := clone(r.Params)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := clone(r.Fields)
+	if err != nil {
+		return nil, err
+	}
+	nextRef := lowestRoleRefNotIn(r.Name, *roles, used)
+	var id starlark.Value
+	if r.Symmetric {
+		id = NewSymmetricValue(r.Name, nextRef)
+	} else {
+		id = NewModelValue(r.Name, nextRef)
+	}
+	n := &Role{ID: id, Name: r.Name, Symmetric: r.Symmetric, Params: params.(*Struct), Fields: fields.(*Struct),
+		Methods: r.Methods, RoleMethods: r.RoleMethods, InitValues: r.InitValues, Copies: NewCardinalityCounter(1)}
+	*roles = append(*roles, n)
+	return n, nil
 }
