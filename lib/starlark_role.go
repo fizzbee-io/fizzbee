@@ -130,20 +130,19 @@ func (r *Role) AttrNames() []string {
 	return BuiltinAttrNames(r.RoleMethods)
 }
 
+// String is the role's reference, "role A#0". A role inside another value
+// (a field, a list, a message) prints as its reference only, as in the JSON
+// export, and never expands its fields: roles can refer to each other
+// (a.peer = b; b.peer = a), and expanding them recursed forever. The trace
+// and the dot file print each role's fields once, on its own line
+// (role.Fields.String()), so they are one level deep.
 func (r *Role) String() string {
-	b := strings.Builder{}
-	b.WriteString(fmt.Sprintf("role %s#%d (", r.Name, r.GetRef()))
-	if len(r.Params.AttrNames()) > 0 {
-		b.WriteString(r.Params.String())
-		b.WriteString(",")
-	}
-	b.WriteString(r.Fields.String())
-	b.WriteString(")")
 	if r.Copies != nil {
-		b.WriteString(" ×")
-		b.WriteString(r.Copies.String())
+		// A MANY role (cardinality.many) shows its copies count, as on its
+		// own line in the trace.
+		return r.RefString() + " ×" + r.Copies.String()
 	}
-	return b.String()
+	return r.RefString()
 }
 
 func (r *Role) MarshalJSON() ([]byte, error) {
