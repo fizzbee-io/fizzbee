@@ -65,6 +65,6 @@ jobs:
         run: |
           bazel test --test_output=errors //modelchecker/liveness/... //parser/... //lib:symmetry_test //lib:starlarkstruct_test
           bazel test --test_output=errors //lib:lib_test \
-            --test_filter='^(TestSnapshotKey|TestRoleDeletedField|TestStateEncoder|TestRoleString|TestRolePrinter)'
+            --test_filter='^(TestSnapshotKey|TestRoleDeletedField|TestStateEncoder|TestRoleString)'
           bazel test --test_output=errors //modelchecker:modelchecker_test \
             --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestOrdinalRespace|TestSymmetricFairActions|TestRoleLifetimes|TestAcceptVisitorUsesStateRoots|TestRejectRoleInvariants|TestValidateAssumptions|TestRoleAssertionAssumptions)'

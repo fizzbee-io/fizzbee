@@ -1,8 +1,10 @@
 # Two roles that refer to each other, and a role that refers to itself,
 # directly, through a list, through an immutable struct(...) and through a
-# channel stub, and a list that holds itself and its role. Printing such a state (the dot file, the error trace) used
-# to recurse forever through Role.String and overflow the stack. A role met
-# again while it is still being printed is now written as a short reference.
+# channel stub, and a list that holds itself and its role. Printing such a
+# state (the dot file, the error trace) used to recurse forever through
+# Role.String and overflow the stack. A role
+# inside another value now prints as its reference only, as in the JSON
+# export; each role's fields are printed once, on its own line.
 # The assertion fails on purpose, so the error trace prints the state.
 
 role A:
