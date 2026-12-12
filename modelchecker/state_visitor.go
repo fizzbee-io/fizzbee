@@ -604,18 +604,15 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 			fmt.Fprintf(w, "returns: %s\n", strip(returns.String()))
 		}
 		for _, role := range node.Roles {
-			fieldsStr := role.FieldsString()
+			var fields starlark.Value = role.Fields
 			if perm != nil {
-				// Clone the role itself, not just its fields, so a field
-				// that leads back to it reaches the same clone and prints as
-				// a reference.
-				cloned, err := deepCloneStarlarkValueWithPermutations(role, refs, perm, 0)
+				cloned, err := deepCloneStarlarkValueWithPermutations(role.Fields, refs, perm, 0)
 				if err != nil {
 					panic(err)
 				}
-				fieldsStr = cloned.(*lib.Role).FieldsString()
+				fields = cloned
 			}
-			fmt.Fprintf(w, "%s: %s\n", role.RefStringShort(), strip(fieldsStr))
+			fmt.Fprintf(w, "%s: %s\n", role.RefStringShort(), strip(fields.String()))
 		}
 	}
 	fmt.Fprintln(w, "------")

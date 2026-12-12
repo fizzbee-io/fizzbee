@@ -643,7 +643,7 @@ func (n *Node) appendState(p *Process, buf *strings.Builder) {
 			buf.WriteString("\\n")
 			buf.WriteString(role.RefStringShort())
 			buf.WriteString(": ")
-			fieldsStr := role.FieldsString()
+			fieldsStr := role.Fields.String()
 			escapedFields := strings.ReplaceAll(fieldsStr, "\"", "\\\"")
 			buf.WriteString(escapedFields)
 		}
