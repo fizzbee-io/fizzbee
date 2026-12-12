@@ -1,0 +1,16 @@
+---
+deadlock_detection: false
+---
+# The same struct is both a set element (a population reference) and the
+# value of a variable (an individual reference). The variable holds the
+# MANY group where one member is expected, which is an error whichever
+# path the reference walk takes first.
+
+symmetric role W:
+    action Init:
+        self.on = False
+
+action Init:
+    ws = cardinality.many(W)
+    one = struct(w=ws.representatives()[0])
+    pop = set([one])

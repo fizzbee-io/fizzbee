@@ -27,6 +27,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -642,6 +644,10 @@ func (n *Node) appendState(p *Process, buf *strings.Builder) {
 		for _, role := range p.Roles {
 			buf.WriteString("\\n")
 			buf.WriteString(role.RefStringShort())
+			if role.Copies != nil {
+				buf.WriteString(" ×")
+				buf.WriteString(role.Copies.String())
+			}
 			buf.WriteString(": ")
 			fieldsStr := role.Fields.String()
 			escapedFields := strings.ReplaceAll(fieldsStr, "\"", "\\\"")
@@ -1468,6 +1474,12 @@ type Processor struct {
 	// recordRoleLifetimes records the role instances born and died on each
 	// link (Link.Born, Link.Died). Off unless something reads them.
 	recordRoleLifetimes bool
+
+	// manyOptionsChecked is set once checkManyRoleOptions has passed.
+	manyOptionsChecked atomic.Bool
+	// manyRolesChecked holds the role names whose action_options
+	// checkManyRoleOptions has checked.
+	manyRolesChecked sync.Map
 	// Lazy action forks (see lazyfork.go).
 	lazyForks          bool
 	scratch            *Process // clean clone of scratchParent, free for reuse
@@ -2520,6 +2532,9 @@ func (p *Processor) probeNextStates(process *Process) []*NextTransition {
 				}
 				continue
 			}
+			// MANY role groups are left unmerged, as the step produced
+			// them: like transition assertions, next_states() sees the
+			// raw after-state.
 			// Key on (transition name, state hash): two different actions
 			// reaching the same state are distinct transitions, and name
 			// filtering in assertions must see both.
@@ -2834,8 +2849,17 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		p.offerScratch(node.Process)
 		return false, false
 	}
+	// Transition assertions see the after-state as the step produced it,
+	// before MANY role groups are merged: a check never depends on which
+	// interchangeable group a merge kept. Forks inside an atomic step are
+	// not transitions of their own.
+	var failedTransitions map[int][]int
 	if yield {
 		node.Process.mergeCopies()
+		if node.actionDepth > 0 {
+			failedTransitions = CheckTransitionInvariants(node.Process)
+		}
+		p.normalizeRoleGroups(node.Process)
 	}
 	if node.ThreadProgress {
 		node.Enable()
@@ -2893,13 +2917,9 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	// determined by the statement, and we include program counter in the hash code,
 	// this may not be an issue.
 	if node.actionDepth > 0 {
-		// Forks inside an atomic step are not transitions of their own.
-		var failedInvariants map[int][]int
-		if yield {
-			failedInvariants = CheckTransitionInvariants(node.Process)
-		}
-		if len(failedInvariants[0]) > 0 {
-			node.Inbound[0].FailedInvariants = failedInvariants
+		// The transition assertions ran above, before the merge.
+		if len(failedTransitions[0]) > 0 {
+			node.Inbound[0].FailedInvariants = failedTransitions
 			if !p.config.ContinuePathOnInvariantFailures {
 				if yield {
 					node.Name = "yield"
@@ -3158,6 +3178,8 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	if role == nil || !p.durabilitySpec.HasDurabilitySpec(role.Name) {
 		return nil, nil
 	}
+	node.Process.PanicIfFalse(role.Copies == nil || !role.Copies.IsMany(), nil,
+		fmt.Sprintf("Crashing one member of the MANY role group %s is not supported yet", role.RefStringShort()))
 	crashFork := node.Process.Fork()
 	crashFork.Name = "crash"
 	crashFork.Labels = append(crashFork.Labels, fmt.Sprintf("crash-%s", role.RefString()))
@@ -3177,6 +3199,7 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	}
 	// Reset ephemeral variables
 	p.ResetEphemeralVariables(crashNode, role)
+	p.normalizeRoleGroups(crashNode.Process)
 	crashNode.Enable()
 	// Lifetimes before the pruning, which drops the deleted roles they need.
 	p.recordLifetimes(crashNode)
@@ -3227,10 +3250,36 @@ func (p *Processor) crashThread(node *Node) {
 	p.attachCrashFork(node, crashFork)
 }
 
+// normalizeRoleGroups merges interchangeable MANY role group instances
+// and checks the references to groups, at every state that is stored: a
+// yield or a crash.
+func (p *Processor) normalizeRoleGroups(proc *Process) {
+	if !proc.hasRoleGroups() {
+		return
+	}
+	// Each split mints a fresh role ID; only canonical renaming makes
+	// equal groups reached by different paths the same state. Without it
+	// the state space never closes.
+	proc.PanicIfFalse(!p.disableSymmetryReduction || p.simulation, nil,
+		"cardinality.many needs symmetry reduction: without it every split creates a new role ID and the state space is unbounded. Remove --no-symmetry-reduction, or use a fixed number of roles.")
+	// A member with an action in flight stays apart from its group, so with
+	// no limit on concurrent actions the number of members has no bound.
+	if where := p.uncappedConcurrencySetting(); where != "" {
+		proc.PanicIfFalse(false, nil, fmt.Sprintf("cardinality.many cannot be used with max_concurrent_actions: -1 (set in %s): "+
+			"each member with an action in flight is kept apart from its group, so the state space has no bound. "+
+			"Set a fixed max_concurrent_actions, or use a fixed number of roles.", where))
+	}
+	p.checkManyRoleOptions(proc)
+	proc.mergeRoleGroups()
+	proc.checkGroupReferences()
+}
+
 // attachCrashFork adds crashFork, a copy of node's process with the
 // crashed thread gone, as node's crash successor.
 func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	crashFork.Name = "crash"
+	// The crashed thread no longer holds its role: it may merge now.
+	p.normalizeRoleGroups(crashFork)
 	crashNode := node.ForkForAlternatePaths(crashFork, "crash")
 	if !p.ShouldScheduleNode(crashNode) {
 		return

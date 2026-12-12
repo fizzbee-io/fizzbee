@@ -103,6 +103,12 @@ func (w *snapshotWalker) value(v starlark.Value) {
 		w.value(x.GetId())
 		w.value(x.Params)
 		w.value(x.Fields)
+		// A MANY role group's count (ONE or MANY) is part of what it is.
+		if x.Copies != nil {
+			w.value(x.Copies)
+		} else {
+			w.value(starlark.None)
+		}
 	case *RoleStub:
 		w.tag(snapStub)
 		w.value(x.Role)

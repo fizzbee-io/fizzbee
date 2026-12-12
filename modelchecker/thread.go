@@ -462,6 +462,10 @@ func (t *Thread) Execute() ([]*Process, bool) {
 
 		switch msg := protobuf.(type) {
 		case *ast.Action:
+			if r := frame.obj; r != nil && r.Copies != nil && r.Copies.IsMany() {
+				// A member of a MANY role group acts: split it off first.
+				return t.splitRoleForAction(r), false
+			}
 			t.Fairness = msg.GetFairness().GetLevel()
 			t.Process.Fairness = t.Fairness
 			t.Process.Action = t.actionName()
@@ -686,6 +690,10 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		t.Process.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error evaluating expr: %s", stmt.AnyStmt.PyExpr), err)
 		t.Process.updateAllVariablesInScope(vars)
 		//PanicOnError(err)
+		if pop, ok := val.(*lib.Population); ok {
+			// oneof picks one member; a group splits when picked.
+			val = starlark.NewList(pop.Elems())
+		}
 		rangeVal, ok := val.(starlark.Iterable)
 		t.Process.PanicIfFalse(ok, stmt.AnyStmt.IterExpr.GetSourceInfo(), fmt.Sprintf("Loop expression %s must be iterable, got %s", stmt.AnyStmt.PyExpr, val.Type()))
 
@@ -723,39 +731,54 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 					}
 				}
 			}
-			if stmt.AnyStmt.Block == nil {
-				if isNameTarget {
-					fork.updateVariable(target, x)
+			candidates := []*Process{fork}
+			picks := []starlark.Value{x}
+			if r, ok := x.(*lib.Role); ok && r.Copies != nil && r.Copies.IsMany() {
+				// oneof picks one member of a MANY group: split it off, and
+				// the choice is that member.
+				splitForks, members := splitPickedRole(fork, r)
+				candidates = splitForks
+				picks = make([]starlark.Value, len(members))
+				for i, m := range members {
+					picks[i] = m
+				}
+			}
+			for ci, fork := range candidates {
+				x := picks[ci]
+				if stmt.AnyStmt.Block == nil {
+					if isNameTarget {
+						fork.updateVariable(target, x)
+					} else {
+						// A target like self.x, r.x or d[k]: run it as an
+						// ordinary assignment so the field or element is set,
+						// instead of binding a local literally named "self.x".
+						err := fork.assignChoiceToTarget(t.getFileName(), stmt.AnyStmt, x)
+						if err != nil && lib.IsDisableTransitionError(err) {
+							continue
+						}
+						fork.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error assigning to %s", target), err)
+					}
 				} else {
-					// A target like self.x, r.x or d[k]: run it as an
-					// ordinary assignment so the field or element is set,
-					// instead of binding a local literally named "self.x".
-					err := fork.assignChoiceToTarget(t.getFileName(), stmt.AnyStmt, x)
-					if err != nil && lib.IsDisableTransitionError(err) {
+					t.Process.PanicIfFalse(isNameTarget, stmt.AnyStmt.GetSourceInfo(),
+						fmt.Sprintf("oneof loop variable must be a plain name, got %s", target))
+					fork.currentThread().currentFrame().scope.vars[target] = x
+				}
+
+				if stmt.AnyStmt.Condition != "" && !filterInParent {
+					// Checked after the assignment, in the candidate's own fork,
+					// so its effects and what it reads stay per candidate.
+					if !fork.evalOneofCondition(t.getFileName(), stmt.AnyStmt, "", x) {
 						continue
 					}
-					fork.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error assigning to %s", target), err)
 				}
-			} else {
-				t.Process.PanicIfFalse(isNameTarget, stmt.AnyStmt.GetSourceInfo(),
-					fmt.Sprintf("oneof loop variable must be a plain name, got %s", target))
-				fork.currentThread().currentFrame().scope.vars[target] = x
-			}
 
-			if stmt.AnyStmt.Condition != "" && !filterInParent {
-				// Checked after the assignment, in the candidate's own fork,
-				// so its effects and what it reads stay per candidate.
-				if !fork.evalOneofCondition(t.getFileName(), stmt.AnyStmt, "", x) {
-					continue
+				if stmt.AnyStmt.Block != nil {
+					fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.AnyStmt.Block", currentFrame.pc)
+				} else {
+					fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
 				}
+				forks = append(forks, fork)
 			}
-
-			if stmt.AnyStmt.Block != nil {
-				fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.AnyStmt.Block", currentFrame.pc)
-			} else {
-				fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
-			}
-			forks = append(forks, fork)
 		}
 		if len(forks) > 0 {
 			if stmt.AnyStmt.Block == nil {
