@@ -687,50 +687,6 @@ func (p *Process) removeThread(threadIndex int) {
 	}
 }
 
-// GetAllVariables returns all variables visible in the Current thread.
-// This includes state variables and variables from the Current thread's variables in the top call frame
-func (p *Process) GetAllVariables() starlark.StringDict {
-	// Resolution precedence (Python-like, last write wins via maps.Copy):
-	// builtins < globals < state < self < locals/scope. Builtins seed the
-	// dict so any user-defined name (global, state, self, local) with the
-	// same spelling shadows them. Without this ordering, a global or local
-	// named `sum`, `bag`, `enum`, `record`, ... would be silently replaced
-	// by the matching builtin — see #340 (sum builtin) + the 11-04
-	// role-functions runtime panic that motivated this fix.
-	dict := maps.Clone(lib.Builtins)
-	maps.Copy(dict, p.Heap.globals)
-
-	roleRefs := make(map[starlark.Value]starlark.Value)
-	for _, role := range p.Roles {
-		roleRefs[role] = role
-	}
-
-	CopyDict(p.Heap.state, dict, roleRefs, nil, 0)
-	frame := p.currentThread().currentFrame()
-	if frame.obj != nil {
-		self, err := deepCloneStarlarkValue(frame.obj, roleRefs)
-		if err != nil {
-			panic(err)
-		}
-		dict["self"] = self
-	}
-	CopyDict(frame.vars, dict, roleRefs, nil, 0)
-	frame.scope.getAllVisibleVariablesResolveRoles(dict, roleRefs)
-	dict["deepcopy"] = starlark.NewBuiltin("deepcopy", DeepCopyBuiltIn)
-	dict["resolve_role"] = lib.CreateResolveRoleBuiltIn(&p.Roles)
-	maps.Copy(dict, p.Modules)
-
-	for _, file := range p.Files {
-		for _, role := range file.Roles {
-			symmetric := slices.Contains(role.Modifiers, "symmetric")
-			dict[role.Name] = lib.CreateRoleBuiltin(role, symmetric, &p.Roles)
-		}
-	}
-	dict["Channel"] = lib.CreateChannelBuiltin(p.Channels)
-	p.addPredicateFuncs(dict)
-	return dict
-}
-
 // deepcopyBuiltin is shared by every environment; it holds no state.
 var deepcopyBuiltin = starlark.NewBuiltin("deepcopy", DeepCopyBuiltIn)
 
@@ -784,7 +740,7 @@ func (p *Process) fixedEnvironment() starlark.StringDict {
 }
 
 // lookupName resolves one name as the statement environment would, with
-// the same precedence as GetAllVariables: the fixed names win, then
+// this precedence: the fixed names win, then
 // the innermost scope outwards, the frame's arguments, self, state,
 // globals, the top-level fizz funcs (when predicate calls are on) and the
 // builtins.
