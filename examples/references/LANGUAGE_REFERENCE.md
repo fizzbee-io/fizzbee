@@ -2422,6 +2422,8 @@ always assertion NoClientAhead:
 
 `representatives()` returns one instance per group, not per member. Use it for properties about what members look like. Counting it counts groups, which means nothing: `len(clients.representatives())` can be 1 for a million clients.
 
+The same goes for a set, bag or dict that holds members. A merged group is one element or one key, so `len([c for c in tally if tally[c].is_many()])` is 1 even when MANY candidates each have MANY votes. Asking whether any member matches is reliable; asking how many is not.
+
 **Where members may be kept.** A member that splits off can be kept anywhere. The group itself, or its members as a whole, can be kept in a set, bag or population, or as dict keys, including inside a tuple or record that is one of those. A group kept where one member is expected (a field, global, list slot or dict value) is an error, because the checker can't tell which member is meant.
 
 **Assertions.**
