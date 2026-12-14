@@ -312,6 +312,9 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 		return newPop, nil
 	case "role":
 		r := value.(*lib.Role)
+		// A role already cloned, or being cloned higher up (a.peer.peer),
+		// was returned from refs at the top of this function, before its id
+		// is cloned again.
 		prefix := r.Name
 		id := r.GetId() // Get the ID object directly
 		if r.IsSymmetric() {
@@ -335,9 +338,6 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 			id = newVal
 		}
 
-		if cached, ok := refs[value]; ok {
-			return cached, nil
-		}
 		// Register the copy before cloning its params and fields, so a
 		// reference back to this role (a.peer.peer, self.me, a list holding
 		// it) reaches this same copy and not a second one. The id is cloned
