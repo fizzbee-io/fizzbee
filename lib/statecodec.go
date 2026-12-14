@@ -50,7 +50,7 @@ import (
 
 // StateCodecVersion is the first byte of every encoded state. Bump it on any
 // change that an older reader would misread.
-const StateCodecVersion byte = 2
+const StateCodecVersion byte = 3
 
 // Value tags. A tag is one byte; tagExt is reserved so tags never run out.
 const (
@@ -827,13 +827,16 @@ func (w *StateWriter) writeValue(v starlark.Value) error {
 			return nil
 		}
 		w.buf = append(w.buf, vtRoleStub)
+		// Registered before its role, so a stub its role leads back to (a
+		// field holding the role's own stub) is written as a reference to
+		// this one, and decodes to the same stub.
+		w.register(v)
 		if err := w.WriteValue(x.Role); err != nil {
 			return err
 		}
 		if err := w.WriteValue(x.Channel); err != nil {
 			return err
 		}
-		w.register(v)
 	case *Bag:
 		if w.ref(v) {
 			return nil
@@ -1467,6 +1470,9 @@ func (r *StateReader) readValue() (starlark.Value, error) {
 		}
 		return role, r.err
 	case vtRoleStub:
+		// Registered before its role is read, as the writer does.
+		stub := &RoleStub{}
+		r.register(stub)
 		role, err := r.ReadValue()
 		if err != nil {
 			return nil, err
@@ -1481,8 +1487,7 @@ func (r *StateReader) readValue() (starlark.Value, error) {
 			r.fail("bad RoleStub")
 			return nil, r.err
 		}
-		stub := NewRoleStub(rr, cc)
-		r.register(stub)
+		stub.Role, stub.Channel = rr, cc
 		return stub, nil
 	case vtBag:
 		bag := &Bag{}

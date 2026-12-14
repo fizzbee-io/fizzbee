@@ -339,3 +339,36 @@ func TestCloneRoleCycleKeepsIdentity(t *testing.T) {
 		assert.Equal(t, wantB.String(), cb.ID.String(), "b's id")
 	}
 }
+
+// TestCloneRoleStubKeepsIdentity: two references to one channel stub reach
+// one copy, a separately made stub stays separate, and a role whose field
+// holds its own stub (a cycle through the stub) leads back to that copy.
+func TestCloneRoleStubKeepsIdentity(t *testing.T) {
+	r := testRole("Node", 0)
+	ch := &lib.Channel{Id: 0}
+	s := lib.NewRoleStub(r, ch)
+	other := lib.NewRoleStub(r, ch)
+	require.NoError(t, r.Fields.SetField("link", s))
+
+	for _, first := range []starlark.Value{s, r} {
+		refs := map[starlark.Value]starlark.Value{}
+		_, err := deepCloneStarlarkValueWithPermutations(first, refs, nil, 0)
+		require.NoError(t, err)
+		x, err := deepCloneStarlarkValueWithPermutations(s, refs, nil, 0)
+		require.NoError(t, err)
+		y, err := deepCloneStarlarkValueWithPermutations(s, refs, nil, 0)
+		require.NoError(t, err)
+		o, err := deepCloneStarlarkValueWithPermutations(other, refs, nil, 0)
+		require.NoError(t, err)
+
+		cs := x.(*lib.RoleStub)
+		assert.NotSame(t, s, cs)
+		assert.Same(t, cs, y, "two references, one copy")
+		assert.NotSame(t, cs, o, "a separately made stub stays separate")
+		assert.Same(t, ch, cs.Channel, "channels are shared, not copied")
+		link, err := cs.Role.Attr("link")
+		require.NoError(t, err)
+		assert.Same(t, cs, link, "the role's field leads back to the same stub")
+		assert.Same(t, cs.Role, o.(*lib.RoleStub).Role)
+	}
+}
