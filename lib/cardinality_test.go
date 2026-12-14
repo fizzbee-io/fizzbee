@@ -189,3 +189,31 @@ func TestCardinalityCounterPlus(t *testing.T) {
 		}
 	}
 }
+
+func TestCardinalityCount(t *testing.T) {
+	role := func(id int64, copies *CardinalityCounter) *Role {
+		return &Role{ID: NewModelValue("C#", id), Name: "C", Copies: copies}
+	}
+	count := func(arg starlark.Value) string {
+		v, err := starlark.Call(&starlark.Thread{}, CardinalityModule.Members["count"], starlark.Tuple{arg}, nil)
+		require.NoError(t, err)
+		return v.(*CardinalityCounter).String()
+	}
+	one, many := NewCardinalityCounter(1), NewCardinalityCounter(2)
+	list := func(vs ...starlark.Value) *starlark.List { return starlark.NewList(vs) }
+
+	assert.Equal(t, "0", count(list()))
+	assert.Equal(t, "1", count(list(role(0, one))))
+	assert.Equal(t, "MANY", count(list(role(0, many))))
+	assert.Equal(t, "MANY", count(list(role(0, one), role(1, one))))
+	// The same group listed twice is counted once.
+	r := role(0, one)
+	assert.Equal(t, "1", count(list(r, r)))
+	// Ordinary roles count one each.
+	assert.Equal(t, "MANY", count(list(role(0, nil), role(1, nil))))
+	// A population counts all its members.
+	assert.Equal(t, "MANY", count(NewPopulation([]starlark.Value{role(0, one), role(1, one)})))
+
+	_, err := starlark.Call(&starlark.Thread{}, CardinalityModule.Members["count"], starlark.Tuple{list(starlark.MakeInt(1))}, nil)
+	assert.ErrorContains(t, err, "elements must be roles")
+}

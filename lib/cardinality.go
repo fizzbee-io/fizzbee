@@ -193,6 +193,7 @@ var CardinalityModule = &starlarkstruct.Module{
 	Members: starlark.StringDict{
 		"counter": starlark.NewBuiltin("counter", makeCardinalityCounter),
 		"many":    starlark.NewBuiltin("many", makeCardinalityMany),
+		"count":   starlark.NewBuiltin("count", makeCardinalityCount),
 		"ONE":     NewCardinalityCounter(1),
 		"MANY":    NewCardinalityCounter(2),
 	},
@@ -221,6 +222,51 @@ func makeCardinalityMany(t *starlark.Thread, b *starlark.Builtin, args starlark.
 	}
 	r.Copies = NewCardinalityCounter(2)
 	return NewPopulation([]starlark.Value{r}), nil
+}
+
+// makeCardinalityCount: cardinality.count(roles) returns a counter of how
+// many real members the given roles stand for: 0, 1 or MANY. A member made
+// by cardinality.many may stand for MANY interchangeable members, which
+// len() counts as one. A population counts all its members. Each role is counted once, however often it appears.
+// Ordinary roles count as one each.
+func makeCardinalityCount(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var arg starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &arg); err != nil {
+		return nil, err
+	}
+	var elems []starlark.Value
+	switch roles := arg.(type) {
+	case *Population:
+		elems = roles.Elems()
+	case starlark.Iterable:
+		iter := roles.Iterate()
+		var v starlark.Value
+		for iter.Next(&v) {
+			elems = append(elems, v)
+		}
+		iter.Done()
+	default:
+		return nil, fmt.Errorf("cardinality.count: argument must be a population or an iterable of roles, got %s", arg.Type())
+	}
+	total := NewCardinalityCounter(0)
+	seen := map[string]bool{}
+	for _, v := range elems {
+		r, ok := v.(*Role)
+		if !ok {
+			return nil, fmt.Errorf("cardinality.count: elements must be roles, got %s", v.Type())
+		}
+		key := GenerateRefString(r.Name, r.GetRef())
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if r.Copies != nil {
+			total = total.Plus(r.Copies)
+		} else {
+			total = total.Inc()
+		}
+	}
+	return total, nil
 }
 
 // makeCardinalityCounter: cardinality.counter(n=0)
