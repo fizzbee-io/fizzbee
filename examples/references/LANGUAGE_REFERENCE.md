@@ -2447,7 +2447,7 @@ The same goes for a set, bag or dict that holds members. A merged group is one e
 - `--no-symmetry-reduction`, and returning a group from an action.
 - Crashing one member of a MANY group.
 
-**Cost.** Symmetry reduction tries every ordering of the role instances in a state, so about 8 distinct instances (groups in different states, plus members held mid-action) is the practical limit.
+**Cost.** A state holds one instance per group, not one per member, so MANY members cost about as much as one. This is usually much faster than a fixed number of symmetric instances. Cargill's buffer (17-04) finds its deadlock in under a second with MANY threads, while 9 fixed symmetric threads took over 10 minutes. What grows the cost is the number of distinct groups in one state: members in different states, plus members held mid-action. Symmetry reduction tries their orderings, so keep that number small, roughly under 8.
 
 **Init** runs once for the group. An Init that depends on the member count, such as one that increments a global counter, is applied once.
 
