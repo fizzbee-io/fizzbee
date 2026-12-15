@@ -2294,7 +2294,11 @@ Works with all symmetry types. For interval, values start at `start`: e.g., `sym
 
 ### Checking Any Number: 0, 1, MANY
 
-Most specs need a bound: three clients, two requests in flight. A bug that needs one more than the bound is missed. FizzBee has three features that drop the bound by tracking only whether something is 0, 1 or MANY (two or more). One abstract state then stands for every count, so a PASS holds for any number.
+> *"The only reasonable numbers are zero, one and infinity."* (Bruce MacLennan, after Willem van der Poel's **Zero One Infinity rule**)
+
+Most specs need a bound, like three clients or two requests in flight, and a bug that needs one more than the bound is missed. Checking every size at once is called **parameterized model checking**. FizzBee does it with **counter abstraction**, as in Pnueli, Xu and Zuck's (0,1,∞)-counter abstraction: three features track only whether something is 0, 1 or MANY (two or more), so a PASS holds for any number.
+
+We say MANY, not infinity, because every real count is finite. ONE + ONE is MANY, but 1 + 1 is never ∞. MANY − 1 can be ONE, but ∞ − 1 is always ∞. It's the "many" of data modeling, as in one-to-many and many-to-many: more than one, some finite number.
 
 | Feature | What it counts | How to use it | Example |
 |:---|:---|:---|:---|
