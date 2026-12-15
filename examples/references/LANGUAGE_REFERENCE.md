@@ -2358,18 +2358,19 @@ Threads of that action that are at the same point with the same locals merge int
 
 ```python
 action Init:
-    balance = 1
+    balance = 3
 
 serial action Withdraw:
     ok = balance > 0            # check
     if ok:
         balance -= 1            # debit
+    require balance <= 0        # hold the request until the account is empty
 
 always assertion NeverOverdrawn:
     return balance >= 0
 ```
 
-This fails with two copies that both read `balance == 1` (see [17-02-capped-threads](17-02-capped-threads/)). With a fixed limit you would have to choose the right number of threads to find it.
+Each request is held at the end until the account is empty, so overdrawing needs four requests running at once. With a fixed `max_concurrent_actions: 3` this passes. With `-1` it fails, and you didn't have to guess the right number of threads (see [17-02-capped-threads](17-02-capped-threads/)).
 
 **Rules:**
 - An action with a fixed `max_concurrent_actions` of its own keeps ordinary threads and its limit, even when the global setting is `-1`.
