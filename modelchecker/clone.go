@@ -185,13 +185,19 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 		}
 		return newVal, nil
 	case "RoleStub":
-		// TODO(jp): Should this also reuse cached refs?
+		// Register the copy before cloning its role, so every reference to
+		// one stub (x = s; y = s) reaches one copy, and a role whose field
+		// holds its own stub leads back to it. Stubs compare by identity, so
+		// without this x == y turned False after a clone.
 		r := value.(*lib.RoleStub)
+		newStub := &lib.RoleStub{Channel: r.Channel}
+		refs[value] = newStub
 		role, err := deepCloneStarlarkValueWithPermutations(r.Role, refs, permutations, alt)
 		if err != nil {
 			return nil, err
 		}
-		return lib.NewRoleStub(role.(*lib.Role), r.Channel), nil
+		newStub.Role = role.(*lib.Role)
+		return newStub, nil
 	case "symmetry_segment":
 		s := value.(*lib.Segment)
 		newLeft := s.Left
