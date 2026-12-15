@@ -911,10 +911,10 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Status**: ✅ PASSED
 
 ### 17-02-capped-threads: Capped Threads (any number of concurrent actions)
-- **State space**: 29 nodes
-- **Purpose**: A check-then-act race on an account with a balance of 3, found with any number of concurrent Withdraw requests and no thread count chosen; with a fixed `max_concurrent_actions: 3` it passes
+- **State space**: 96 nodes
+- **Purpose**: A check-then-act race on an account that keeps a reserve of 5, found with any number of concurrent Withdraw requests and no thread count chosen; with a fixed `max_concurrent_actions` of up to 5 it passes
 - **Key concepts**: `max_concurrent_actions: -1`, threads merged into ONE or MANY copies, `copies left=` in traces
-- **Status**: ❌ FAILED (intentional: NeverOverdrawn fails once four requests run at once)
+- **Status**: ❌ FAILED (intentional: NeverOverdrawn fails once six requests race)
 
 ### 17-03-many-roles: MANY Roles (any number of identical role instances)
 - **State space**: 64 nodes, 30 unique states

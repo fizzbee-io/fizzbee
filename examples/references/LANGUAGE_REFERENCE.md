@@ -1744,7 +1744,7 @@ seed: 12345                     # Optional: for reproducing specific runs
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `max_actions` | int | unlimited | Total action executions before stopping |
-| `max_concurrent_actions` | int | `2` | Maximum actions running in parallel. `-1`: no limit, with [capped threads](#capped-threads-any-number-of-concurrent-actions) |
+| `max_concurrent_actions` | int | `2` | Maximum actions running in parallel, counted across all actions. `-1`: no limit, with [capped threads](#capped-threads-any-number-of-concurrent-actions) |
 | `crash_on_yield` | bool | `true` | Enable automatic crash injection at yield points |
 | `deadlock_detection` | bool | `true` | Check for deadlock states |
 | `liveness` | string/bool | `false` | Liveness checking mode: `"false"`, `true`, `"strict"` |
@@ -1794,6 +1794,8 @@ action_options:
     max_concurrent_actions: 1   # Only one at a time
 ---
 ```
+
+**`max_concurrent_actions` per action** adds a limit for that action; it doesn't replace the global one. The global limit still caps the total number of running actions, so a per-action value above it has no effect: with the default global `2`, `Withdraw: max_concurrent_actions: 4` still runs at most two. Raise the global limit too. The exception is `-1`: an action with `-1` runs as [capped threads](#capped-threads-any-number-of-concurrent-actions), which don't count toward the global limit.
 
 **For role actions**, use special notation:
 
@@ -2357,23 +2359,25 @@ action_options:
 Threads of that action that are at the same point with the same locals merge into one group of copies, ONE or MANY. ONE + ONE is MANY. When a copy takes a step, it splits off from its group, which keeps ONE or MANY. So the state space stays finite, and the result holds for every number of concurrent runs.
 
 ```python
+RESERVE = 5
+
 action Init:
-    balance = 3
+    balance = 10
 
 serial action Withdraw:
-    ok = balance > 0            # check
+    ok = balance >= RESERVE     # check: keep a reserve
     if ok:
-        balance -= 1            # debit
-    require balance <= 0        # hold the request until the account is empty
+        balance -= 1            # debit, a separate step
 
 always assertion NeverOverdrawn:
     return balance >= 0
 ```
 
-Each request is held at the end until the account is empty, so overdrawing needs four requests running at once. With a fixed `max_concurrent_actions: 3` this passes. With `-1` it fails, and you didn't have to guess the right number of threads (see [17-02-capped-threads](17-02-capped-threads/)).
+The reserve absorbs up to five requests that pass the check together, so overdrawing needs six running at once. With a fixed `max_concurrent_actions` of 5 or less this passes. With `-1` it fails, and you didn't have to guess the right number of threads (see [17-02-capped-threads](17-02-capped-threads/)).
 
 **Rules:**
 - An action with a fixed `max_concurrent_actions` of its own keeps ordinary threads and its limit, even when the global setting is `-1`.
+- Capped threads don't count toward the global `max_concurrent_actions`, so `-1` on one action lifts its limit even when the global setting is a number. A per-action number above the global one has no effect.
 - `--experimental_capped_threads` makes `-1` the default for actions without a limit of their own.
 - A capped group can act again and again, as an action that can run forever does. State that grows with each step, such as an `int` counter, must be bounded by the spec, or use a cardinality counter.
 - To ask where threads are, use the `threads` module with `.cardinality()`, not `.count()`: `.count()` is an error when a group stands for MANY copies (see [Block Labels and the threads Module](#block-labels-and-the-threads-module) and [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).

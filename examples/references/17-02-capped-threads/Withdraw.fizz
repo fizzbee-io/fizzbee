@@ -16,21 +16,23 @@ action_options:
 # copies (ONE + ONE is MANY). The state space stays finite, and the result
 # holds for every number of concurrent requests.
 #
-# The check and the debit are separate steps, so requests that all see
-# balance > 0 can all debit it. Each request is held at the end until the
-# account is empty, so overdrawing a balance of 3 needs 4 requests running
-# at once. With a fixed limit of 3 (try max_concurrent_actions: 3 under
-# options:) this PASSES. With -1, NeverOverdrawn FAILS, with no thread count
-# to guess. To fix it, check and debit in one atomic step.
+# A withdrawal is allowed only while the balance is at least RESERVE, and the
+# check and the debit are separate steps. The reserve absorbs up to RESERVE
+# requests that pass the check together, so the account is overdrawn only
+# when RESERVE + 1 = 6 requests race. A fixed limit of up to 5 (try
+# max_concurrent_actions: 5 under options:) PASSES. With -1, NeverOverdrawn
+# FAILS, with no thread count to guess. To fix it, check and debit in one
+# atomic step.
+
+RESERVE = 5
 
 action Init:
-    balance = 3
+    balance = 10
 
 serial action Withdraw:
-    ok = balance > 0            # check
+    ok = balance >= RESERVE     # check: keep a reserve
     if ok:
-        balance -= 1            # debit
-    require balance <= 0        # hold the request until the account is empty
+        balance -= 1            # debit, a separate step
 
 always assertion NeverOverdrawn:
     return balance >= 0
