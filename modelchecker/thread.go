@@ -1337,11 +1337,13 @@ func (t *Thread) executeEndOfBlock() ([]*Process, bool) {
 
 			if action, ok := protobuf.(*ast.Action); ok {
 				if action.Name == "Init" {
-					roleRefs := make(map[starlark.Value]starlark.Value)
-					for _, role := range t.Process.Roles {
-						roleRefs[role] = role
-					}
-					variables := oldScope.GetAllVisibleVariables(roleRefs)
+					// Init's top-level locals become the state variables
+					// as they are, not copies: a value Init also stored
+					// elsewhere (r.items = xs) stays one value, as it does
+					// when a later action shares it. Init's scope is
+					// discarded here, so nothing else holds the originals.
+					variables := starlark.StringDict{}
+					oldScope.getAllVisibleVariablesToDictNoCopy(variables)
 					for s, value := range variables {
 						if t.Process.Evaluator.importNames[s] && slices.Contains(t.Process.topLevelVars, s) {
 							panic(t.Process.NewModelError(action.GetSourceInfo(), fmt.Sprintf("state variable %q has the same name as an import; rename one of them", s), nil))

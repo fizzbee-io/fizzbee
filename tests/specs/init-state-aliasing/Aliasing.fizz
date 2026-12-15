@@ -1,0 +1,47 @@
+---
+deadlock_detection: false
+---
+# A value Init stores both in a state variable and in a role field stays one
+# value: Init's top-level locals become the state variables as they are.
+# Before the fix they were copied at the end of Init, so the state's xs
+# was a copy while r.items kept the original, and a later write through
+# one name wasn't seen through the other. Sharing set up in a later action
+# already worked; this checks the same for Init, for a list, a dict and a
+# record, written through the global and read through the role, and the
+# other way round.
+
+role Node:
+    action Init:
+        self.items = None
+        self.index = None
+        self.cfg = None
+
+action Init:
+    r = Node()
+    xs = [1]
+    index = {"a": 1}
+    cfg = record(n=1)
+    r.items = xs
+    r.index = index
+    r.cfg = cfg
+    phase = 0
+
+atomic action WriteThroughGlobals:
+    require phase == 0
+    xs.append(2)
+    index["b"] = 2
+    cfg.n = 2
+    phase = 1
+
+atomic action WriteThroughRole:
+    require phase == 1
+    r.items.append(3)
+    r.index["c"] = 3
+    r.cfg.n = 3
+    phase = 2
+
+always assertion RoleSeesGlobalWrites:
+    return phase < 1 or (2 in r.items and "b" in r.index and r.cfg.n >= 2)
+
+always assertion GlobalsSeeRoleWrites:
+    return phase < 2 or (3 in xs and "c" in index and cfg.n == 3)
