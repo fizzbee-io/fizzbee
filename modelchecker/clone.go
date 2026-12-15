@@ -312,6 +312,9 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 		return newPop, nil
 	case "role":
 		r := value.(*lib.Role)
+		// A role already cloned, or being cloned higher up (a.peer.peer),
+		// was returned from refs at the top of this function, before its id
+		// is cloned again.
 		prefix := r.Name
 		id := r.GetId() // Get the ID object directly
 		if r.IsSymmetric() {
@@ -335,32 +338,32 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 			id = newVal
 		}
 
-		if cached, ok := refs[value]; ok {
-			return cached, nil
-		} else {
-			params, err := deepCloneStarlarkValueWithPermutations(r.Params, refs, permutations, alt)
-			if err != nil {
-				return nil, err
-			}
-			fields, err := deepCloneStarlarkValueWithPermutations(r.Fields, refs, permutations, alt)
-			if err != nil {
-				return nil, err
-			}
-			newRole := &lib.Role{
-				ID:          id,
-				Name:        prefix,
-				Symmetric:   r.IsSymmetric(),
-				Params:      params.(*lib.Struct),
-				Fields:      fields.(*lib.Struct),
-				Methods:     r.Methods,
-				RoleMethods: r.RoleMethods,
-				InitValues:  r.InitValues,
-				Deleted:     r.Deleted,
-				Copies:      r.Copies,
-			}
-			refs[value] = newRole
-			return newRole, nil
+		// Register the copy before cloning its params and fields, so a
+		// reference back to this role (a.peer.peer, self.me, a list holding
+		// it) reaches this same copy and not a second one. The id is cloned
+		// first, as above, so symmetric ids are still permuted.
+		newRole := &lib.Role{
+			ID:          id,
+			Name:        prefix,
+			Symmetric:   r.IsSymmetric(),
+			Methods:     r.Methods,
+			RoleMethods: r.RoleMethods,
+			InitValues:  r.InitValues,
+			Deleted:     r.Deleted,
+			Copies:      r.Copies,
 		}
+		refs[value] = newRole
+		params, err := deepCloneStarlarkValueWithPermutations(r.Params, refs, permutations, alt)
+		if err != nil {
+			return nil, err
+		}
+		fields, err := deepCloneStarlarkValueWithPermutations(r.Fields, refs, permutations, alt)
+		if err != nil {
+			return nil, err
+		}
+		newRole.Params = params.(*lib.Struct)
+		newRole.Fields = fields.(*lib.Struct)
+		return newRole, nil
 	default:
 		if _, ok := value.(*threadHandle); ok {
 			return nil, errThreadHandleKept
