@@ -2447,7 +2447,7 @@ The same goes for a set, bag or dict that holds members. A merged group is one e
 - `--no-symmetry-reduction`, and returning a group from an action.
 - Crashing one member of a MANY group.
 
-**Cost.** A state holds one instance per group, not one per member, so MANY members cost about as much as one. This is usually much faster than a fixed number of symmetric instances. Cargill's buffer (17-04) finds its deadlock in under a second with MANY threads, while 9 fixed symmetric threads took over 10 minutes. What grows the cost is the number of distinct groups in one state: members in different states, plus members held mid-action. Symmetry reduction tries their orderings, so keep that number small, roughly under 8.
+**Cost.** A state holds one instance per group, not one per member, so MANY members cost about as much as one. This is usually much faster than a fixed number of symmetric instances. Cargill's buffer (17-04) finds its deadlock in under a second with MANY threads, while 9 fixed symmetric threads took over 10 minutes. What the cost depends on is how many kinds of member the spec tells apart at once. In two-phase commit with MANY resource managers, a state holds at most 6 groups: working; prepared, with the vote received or not; and aborted, either before voting, after voting, or after the vote was received.
 
 **Init** runs once for the group. An Init that depends on the member count, such as one that increments a global counter, is applied once.
 
