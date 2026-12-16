@@ -1,0 +1,53 @@
+---
+deadlock_detection: false
+---
+# population.remove() takes one member out of a MANY population. The member
+# is picked with oneof, which splits it off its group. From MANY, one removal
+# leaves ONE or MANY (one or more), and a second can leave none (zero or
+# more). A removed member is no longer in the population, so a later oneof
+# can't pick it. Producers keep working between removals, so groups split and
+# merge around the removals. Every exists assertion below must be reached.
+
+symmetric role Producer:
+    action Init:
+        self.done = False
+
+    atomic action Work:
+        require not self.done
+        self.done = True
+
+action Init:
+    producers = cardinality.many(Producer)
+    removed = 0
+    still_in = False
+
+atomic action Retire:
+    require removed < 2
+    gone = oneof producers                  # splits one member off
+    producers.remove(gone)
+    still_in = still_in or (gone in producers)
+    removed += 1
+
+always assertion RemovedIsGone:
+    return not still_in
+
+always assertion OneRemovalLeavesSome:
+    return removed >= 2 or not cardinality.count(producers).is_zero()
+
+exists assertion OneLeftAfterOne:
+    return removed == 1 and cardinality.count(producers).is_one()
+
+exists assertion ManyLeftAfterOne:
+    return removed == 1 and cardinality.count(producers).is_many()
+
+exists assertion NoneLeftAfterTwo:
+    return removed == 2 and cardinality.count(producers).is_zero()
+
+exists assertion OneLeftAfterTwo:
+    return removed == 2 and cardinality.count(producers).is_one()
+
+exists assertion ManyLeftAfterTwo:
+    return removed == 2 and cardinality.count(producers).is_many()
+
+exists assertion WorkedAfterRemoval:
+    return removed >= 1 and any([p.done for p in producers.representatives()])

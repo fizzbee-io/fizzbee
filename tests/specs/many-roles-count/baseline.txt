@@ -1,0 +1,18 @@
+Model checking tests/specs/many-roles-count/Election.json
+configFileName: tests/specs/many-roles-count/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
+Nodes: 216, queued: 0, elapsed: 80.843295ms
+Peak (new): queue=27 pendingActionStarts=2
+Time taken for model checking: 80.946237ms
+Writen graph dotfile: tests/specs/many-roles-count/out/run_2026-12-14_08-05-53/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-count/out/run_2026-12-14_08-05-53/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/many-roles-count/out/run_2026-12-14_08-05-53/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-count/out/run_2026-12-14_08-05-53/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 156 Unique states: 65
+IsLive: true
+Time taken to check liveness: 25.055463ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/many-roles-count/out/run_2026-12-14_08-05-53

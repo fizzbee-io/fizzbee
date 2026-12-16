@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 REFS_DIR = Path("examples/references")
+SYNTAX_ERROR_RE = re.compile(r"^line \d+:\d+ .*$", re.MULTILINE)
 # Regression specs for checker behavior. Run like references, but kept out of
 # examples/references, which is published as documentation.
 TEST_SPECS_DIR = Path("tests/specs")
@@ -202,7 +203,13 @@ def main() -> int:
 
         has_dep = "DeprecationWarning:" in stderr
 
-        if actual == expected:
+        # A parser syntax error is never an intended result, even when the
+        # baseline recorded it: the spec didn't run as written.
+        syntax_errors = SYNTAX_ERROR_RE.findall(stdout + "\n" + stderr)
+        if syntax_errors:
+            status = "FAIL"
+            failed += 1
+        elif actual == expected:
             status = "PASS"
             passed += 1
         else:
@@ -216,7 +223,11 @@ def main() -> int:
 
         print(f"  {status}  [{wall:.2f}s]  {name}{dep_tag}")
 
-        if status == "FAIL":
+        if status == "FAIL" and syntax_errors:
+            for line in syntax_errors:
+                print(f"       syntax error: {line}")
+            print()
+        elif status == "FAIL":
             for line in diff_lines(expected, actual):
                 print(f"       {line}")
             print()
