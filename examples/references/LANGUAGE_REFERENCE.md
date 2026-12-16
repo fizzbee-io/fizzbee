@@ -2296,7 +2296,7 @@ Works with all symmetry types. For interval, values start at `start`: e.g., `sym
 
 > *"The only reasonable numbers are zero, one and infinity."* (Bruce MacLennan, after Willem van der Poel's **Zero One Infinity rule**)
 
-Most specs need a bound, like three clients or two requests in flight, and a bug that needs one more than the bound is missed. Checking every size at once is called **parameterized model checking**. FizzBee does it with **counter abstraction**, as in Pnueli, Xu and Zuck's (0,1,∞)-counter abstraction: three features track only whether something is 0, 1 or MANY (two or more), so a PASS holds for any number.
+Most specs need a bound, like three clients or two requests in flight, and a bug that needs one more than the bound is missed. Checking every size at once is called **parameterized model checking**. FizzBee does it with **counter abstraction**, as in Pnueli, Xu and Zuck's [(0,1,∞)-counter abstraction](https://www.wisdom.weizmann.ac.il/~verify/publications/2002/PXZ02.html) (CAV 2002): three features track only whether something is 0, 1 or MANY (two or more), so a PASS holds for any number.
 
 We say MANY, not infinity, because every real count is finite. ONE + ONE is MANY, but 1 + 1 is never ∞. MANY − 1 can be ONE, but ∞ − 1 is always ∞. It's the "many" of data modeling, as in one-to-many and many-to-many: more than one, some finite number.
 
@@ -2308,7 +2308,7 @@ We say MANY, not infinity, because every real count is finite. ONE + ONE is MANY
 
 All three follow the same rules:
 - **MANY means two or more, nothing else.** You can't ask how many. Write properties that hold for every count: "no client is ahead", "some thread is waiting", not "exactly three".
-- **Safety is checked for every count.** A PASS covers any number of readers, threads or members.
+- **Safety is checked for every count.** A PASS covers any number of readers, threads or members. The rest of the spec keeps its own bounds: an `int` that grows, or `max_actions`, still limits what is explored.
 - **A failure may need confirming.** Removing one from MANY can leave one or several, and both are explored, even when the trace so far only added two. So a trace can do things no fixed count allows. Treat a FAILED result as a candidate: rerun it with a fixed count, using the number of copies or members the trace needs, before calling it a real bug.
 - **Liveness needs care.** MANY minus one can stay MANY, so the checker sees runs where a count goes down forever. See the liveness notes for the counter; MANY roles don't support liveness assertions yet.
 - **Capped threads and MANY roles can't be combined yet.** A MANY role member that is running an action is kept apart from its group, so with no limit on concurrent actions the number of members would have no bound. A spec with `cardinality.many` and `max_concurrent_actions: -1` anywhere stops with an error. A cardinality counter works with either.
@@ -2431,7 +2431,7 @@ always assertion NoClientAhead:
 
 `representatives()` returns one instance per group, not per member. Use it for properties about what members look like. Counting it counts groups, which means nothing: `len(clients.representatives())` can be 1 for a million clients.
 
-The same goes for a set, bag or dict that holds members. A merged group is one element or one key, so `len([c for c in tally if tally[c].is_many()])` is 1 even when MANY candidates each have MANY votes. Asking whether any member matches is reliable; asking how many is not.
+The same goes for a set, bag or dict that holds members. A merged group is one element or one key, so with `tally` a dict from candidate to a vote counter, `len([c for c in tally if tally[c].is_many()])` is 1 even when MANY candidates each have MANY votes. Asking whether any member matches is reliable; asking how many is not.
 
 **Where members may be kept.** A member that splits off can be kept anywhere. The group itself, or its members as a whole, can be kept in a set, bag or population, or as dict keys, including inside a tuple or record that is one of those. A group kept where one member is expected (a field, global, list slot or dict value) is an error, because the checker can't tell which member is meant.
 

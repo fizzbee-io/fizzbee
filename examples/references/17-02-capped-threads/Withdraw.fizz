@@ -19,10 +19,9 @@ action_options:
 # A withdrawal is allowed only while the balance is at least RESERVE, and the
 # check and the debit are separate steps. The reserve absorbs up to RESERVE
 # requests that pass the check together, so the account is overdrawn only
-# when RESERVE + 1 = 6 requests race. A fixed limit of up to 5 (try
-# max_concurrent_actions: 5 under options:) PASSES. With -1, NeverOverdrawn
-# FAILS, with no thread count to guess. To fix it, check and debit in one
-# atomic step.
+# when RESERVE + 1 = 6 requests race. A fixed limit of up to 5 PASSES (change
+# the -1 above to 5 to try it). With -1, NeverOverdrawn FAILS, with no thread
+# count to guess. To fix it, check and debit in one atomic step.
 
 RESERVE = 5
 
