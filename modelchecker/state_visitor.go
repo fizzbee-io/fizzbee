@@ -195,6 +195,11 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 			visitStarlarkValue(elem, visitor, visited)
 		}
 
+	case "population":
+		for _, elem := range value.(*lib.Population).Elems() {
+			visitStarlarkValue(elem, visitor, visited)
+		}
+
 	case "genericset":
 		gset := value.(*lib.GenericSet)
 		iter := gset.Iterate()
@@ -241,7 +246,7 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 // isPointerType returns true if the value is a pointer type that could cause cycles
 func isPointerType(value starlark.Value) bool {
 	switch value.Type() {
-	case "list", "set", "dict", "bag", "genericset", "genericmap", "record", "role", "RoleStub", "struct":
+	case "list", "set", "dict", "bag", "population", "genericset", "genericmap", "record", "role", "RoleStub", "struct":
 		return true
 	default:
 		return false
@@ -612,7 +617,11 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 				}
 				fields = cloned
 			}
-			fmt.Fprintf(w, "%s: %s\n", role.RefStringShort(), strip(fields.String()))
+			name := role.RefStringShort()
+			if role.Copies != nil {
+				name += " ×" + role.Copies.String()
+			}
+			fmt.Fprintf(w, "%s: %s\n", name, strip(fields.String()))
 		}
 	}
 	fmt.Fprintln(w, "------")

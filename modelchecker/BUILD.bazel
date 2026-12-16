@@ -27,6 +27,7 @@ go_library(
         "processor.go",
         "protopath.go",
         "role_assertions.go",
+        "role_groups.go",
         "role_ids.go",
         "role_lifetimes.go",
         "starlark.go",

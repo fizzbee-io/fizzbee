@@ -184,3 +184,19 @@ func TestStateEncoderRole(t *testing.T) {
 		t.Errorf("roles with different fields encode alike")
 	}
 }
+
+// A population hashes apart from a bag or set holding the same elements:
+// it behaves differently (no len or iteration, oneof splits a group).
+func TestPopulationHashesApartFromBag(t *testing.T) {
+	elems := []starlark.Value{starlark.String("a"), starlark.String("b")}
+	pop := encode(NewPopulation(elems))
+	if bytes.Equal(pop, encode(NewBag(elems))) {
+		t.Error("population and bag with the same elements encode the same")
+	}
+	if bytes.Equal(pop, encode(mkset(elems...))) {
+		t.Error("population and set with the same elements encode the same")
+	}
+	if !bytes.Equal(pop, encode(NewPopulation([]starlark.Value{starlark.String("b"), starlark.String("a")}))) {
+		t.Error("population encoding depends on element order")
+	}
+}

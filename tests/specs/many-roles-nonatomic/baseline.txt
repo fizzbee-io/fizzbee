@@ -1,0 +1,18 @@
+Model checking tests/specs/many-roles-nonatomic/Workers.json
+configFileName: tests/specs/many-roles-nonatomic/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 130, queued: 0, elapsed: 26.717537ms
+Peak (new): queue=18 pendingActionStarts=5
+Time taken for model checking: 26.732995ms
+Writen graph dotfile: tests/specs/many-roles-nonatomic/out/run_2026-12-02_15-33-36/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-nonatomic/out/run_2026-12-02_15-33-36/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/many-roles-nonatomic/out/run_2026-12-02_15-33-36/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-nonatomic/out/run_2026-12-02_15-33-36/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 94 Unique states: 59
+IsLive: true
+Time taken to check liveness: 7.963351ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/many-roles-nonatomic/out/run_2026-12-02_15-33-36

@@ -281,3 +281,94 @@ func TestCloneRoleOnlyInMessage(t *testing.T) {
 		assert.Same(t, inMessage, clone.Roles[0], name)
 	}
 }
+
+// TestCloneRoleCycleKeepsIdentity: every reference to one role reaches one
+// copy, through a cycle (a.peer = b, b.peer = a), a self reference, a list,
+// and from both a role's params and its fields. With a permutation, the
+// copies of symmetric roles get the permuted ids, and the back references
+// still reach those same copies.
+func TestCloneRoleCycleKeepsIdentity(t *testing.T) {
+	s0, s1 := lib.NewSymmetricValue("Node", 0), lib.NewSymmetricValue("Node", 1)
+	swap := map[*lib.SymmetricValue][]*lib.SymmetricValue{s0: {s1}, s1: {s0}}
+	mk := func(id *lib.SymmetricValue, params starlark.StringDict) *lib.Role {
+		return &lib.Role{
+			ID:         id,
+			Name:       "Node",
+			Symmetric:  true,
+			Params:     lib.FromStringDict(starlark.String("params"), params),
+			Fields:     lib.FromStringDict(starlark.String("fields"), starlark.StringDict{}),
+			InitValues: lib.FromStringDict(starlark.String("init_values"), starlark.StringDict{}),
+		}
+	}
+	for _, perms := range []map[*lib.SymmetricValue][]*lib.SymmetricValue{nil, swap} {
+		b := mk(s1, starlark.StringDict{})
+		a := mk(s0, starlark.StringDict{"partner": b})   // b in a's params
+		require.NoError(t, a.Fields.SetField("peer", b)) // and in a's fields
+		require.NoError(t, b.Fields.SetField("peer", a))
+		require.NoError(t, b.Fields.SetField("self", b))
+		require.NoError(t, b.Fields.SetField("all", starlark.NewList([]starlark.Value{a, b})))
+
+		refs := map[starlark.Value]starlark.Value{}
+		c, err := deepCloneStarlarkValueWithPermutations(a, refs, perms, 0)
+		require.NoError(t, err)
+		ca := c.(*lib.Role)
+		cbVal, err := ca.Attr("peer")
+		require.NoError(t, err)
+		cb := cbVal.(*lib.Role)
+		require.NotSame(t, a, ca)
+		require.NotSame(t, b, cb)
+
+		peerOfB, _ := cb.Attr("peer")
+		self, _ := cb.Attr("self")
+		partner, _ := ca.Params.Attr("partner")
+		all, _ := cb.Attr("all")
+		assert.Same(t, ca, peerOfB, "b.peer is a's copy")
+		assert.Same(t, cb, self, "b.self is b's copy")
+		assert.Same(t, cb, partner, "a's param and a's field reach one copy of b")
+		assert.Same(t, ca, all.(*starlark.List).Index(0))
+		assert.Same(t, cb, all.(*starlark.List).Index(1))
+		assert.Same(t, ca, refs[a])
+		assert.Same(t, cb, refs[b])
+
+		wantA, wantB := s0, s1
+		if perms != nil {
+			wantA, wantB = s1, s0
+		}
+		// Symmetric values are copied by value, so compare what they are.
+		assert.Equal(t, wantA.String(), ca.ID.String(), "a's id")
+		assert.Equal(t, wantB.String(), cb.ID.String(), "b's id")
+	}
+}
+
+// TestCloneRoleStubKeepsIdentity: two references to one channel stub reach
+// one copy, a separately made stub stays separate, and a role whose field
+// holds its own stub (a cycle through the stub) leads back to that copy.
+func TestCloneRoleStubKeepsIdentity(t *testing.T) {
+	r := testRole("Node", 0)
+	ch := &lib.Channel{Id: 0}
+	s := lib.NewRoleStub(r, ch)
+	other := lib.NewRoleStub(r, ch)
+	require.NoError(t, r.Fields.SetField("link", s))
+
+	for _, first := range []starlark.Value{s, r} {
+		refs := map[starlark.Value]starlark.Value{}
+		_, err := deepCloneStarlarkValueWithPermutations(first, refs, nil, 0)
+		require.NoError(t, err)
+		x, err := deepCloneStarlarkValueWithPermutations(s, refs, nil, 0)
+		require.NoError(t, err)
+		y, err := deepCloneStarlarkValueWithPermutations(s, refs, nil, 0)
+		require.NoError(t, err)
+		o, err := deepCloneStarlarkValueWithPermutations(other, refs, nil, 0)
+		require.NoError(t, err)
+
+		cs := x.(*lib.RoleStub)
+		assert.NotSame(t, s, cs)
+		assert.Same(t, cs, y, "two references, one copy")
+		assert.NotSame(t, cs, o, "a separately made stub stays separate")
+		assert.Same(t, ch, cs.Channel, "channels are shared, not copied")
+		link, err := cs.Role.Attr("link")
+		require.NoError(t, err)
+		assert.Same(t, cs, link, "the role's field leads back to the same stub")
+		assert.Same(t, cs.Role, o.(*lib.RoleStub).Role)
+	}
+}

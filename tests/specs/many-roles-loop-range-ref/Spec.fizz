@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+---
+# A for loop that yields between iterations keeps the values it has not
+# reached yet in the state. A MANY group among them is held where one
+# member is expected, which is an error before the loop reaches it.
+
+symmetric role W:
+    action Init:
+        self.n = 0
+
+action Init:
+    ws = cardinality.many(W)
+    seen = 0
+
+serial action Scan:
+    require seen == 0
+    m = oneof ws.representatives()
+    for w in [m] + ws.representatives():
+        seen += 1

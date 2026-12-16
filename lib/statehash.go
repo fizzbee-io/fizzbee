@@ -64,6 +64,9 @@ const (
 	tagSegment byte = 'G'
 	tagOther   byte = 'X'
 	tagCard    byte = 'K'
+	// tagPopulation marks cardinality.many's population, which behaves
+	// differently from a set or bag holding the same elements.
+	tagPopulation byte = 'P'
 )
 
 var encoderPool = sync.Pool{New: func() any { return &StateEncoder{buf: make([]byte, 0, 4096)} }}
@@ -322,9 +325,13 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 		for _, el := range elems {
 			e.WriteValue(el, depth+1)
 		}
-	case "set", "genericset", "bag":
+	case "set", "genericset", "bag", "population":
 		elems := collect(v)
-		e.buf = append(e.buf, tagSet)
+		if v.Type() == "population" {
+			e.buf = append(e.buf, tagPopulation)
+		} else {
+			e.buf = append(e.buf, tagSet)
+		}
 		e.buf = binary.AppendUvarint(e.buf, uint64(len(elems)))
 		e.sortedEntries(len(elems), func(emit func()) {
 			for _, el := range elems {
@@ -366,6 +373,9 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 }
 
 func collect(v starlark.Value) []starlark.Value {
+	if p, ok := v.(*Population); ok {
+		return p.Elems()
+	}
 	iter := v.(starlark.Iterable).Iterate()
 	defer iter.Done()
 	var x starlark.Value
@@ -421,4 +431,8 @@ func (e *StateEncoder) WriteRole(r *Role) {
 	e.WriteInt64(r.GetRef())
 	e.WriteValue(r.Params, 0)
 	e.WriteValue(r.Fields, 0)
+	if r.Copies != nil {
+		// Ordinary roles hash exactly as before; a group adds its count.
+		e.WriteUvarint(uint64(r.Copies.ValueCode()) + 1)
+	}
 }

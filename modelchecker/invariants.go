@@ -186,7 +186,7 @@ func CheckInvariant(process *Process, invariant *ast.Invariant) bool {
 	cloned := process.CloneForAssert(nil, 0)
 	cloned.enablePredicateCalls()
 	// Builtins and constants first, so state variables shadow them, as in
-	// assertion bodies (see GetAllVariables).
+	// assertion bodies (see lookupName).
 	vars := maps.Clone(lib.Builtins)
 	maps.Copy(vars, cloned.Heap.globals)
 	maps.Copy(vars, cloned.Heap.state)
