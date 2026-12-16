@@ -227,8 +227,12 @@ func makeCardinalityMany(t *starlark.Thread, b *starlark.Builtin, args starlark.
 // makeCardinalityCount: cardinality.count(roles) returns a counter of how
 // many real members the given roles stand for: 0, 1 or MANY. A member made
 // by cardinality.many may stand for MANY interchangeable members, which
-// len() counts as one. A population counts all its members. Each role is counted once, however often it appears.
-// Ordinary roles count as one each.
+// len() counts as one. A population counts all its members. Ordinary roles
+// count as one each.
+//
+// It counts members, not entries: a role is identified by its reference
+// (name and ID), so a role listed twice is counted once. Two entries with the same reference but different copies can't
+// both be current, so that is an error.
 func makeCardinalityCount(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var arg starlark.Value
 	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &arg); err != nil {
@@ -249,22 +253,25 @@ func makeCardinalityCount(_ *starlark.Thread, b *starlark.Builtin, args starlark
 		return nil, fmt.Errorf("cardinality.count: argument must be a population or an iterable of roles, got %s", arg.Type())
 	}
 	total := NewCardinalityCounter(0)
-	seen := map[string]bool{}
+	seen := map[string]*CardinalityCounter{}
 	for _, v := range elems {
 		r, ok := v.(*Role)
 		if !ok {
 			return nil, fmt.Errorf("cardinality.count: elements must be roles, got %s", v.Type())
 		}
-		key := GenerateRefString(r.Name, r.GetRef())
-		if seen[key] {
+		copies := r.Copies
+		if copies == nil {
+			copies = NewCardinalityCounter(1)
+		}
+		key := r.RefString()
+		if prev, ok := seen[key]; ok {
+			if prev.String() != copies.String() {
+				return nil, fmt.Errorf("cardinality.count: %s appears with %s and with %s copies", key, prev.String(), copies.String())
+			}
 			continue
 		}
-		seen[key] = true
-		if r.Copies != nil {
-			total = total.Plus(r.Copies)
-		} else {
-			total = total.Inc()
-		}
+		seen[key] = copies
+		total = total.Plus(copies)
 	}
 	return total, nil
 }

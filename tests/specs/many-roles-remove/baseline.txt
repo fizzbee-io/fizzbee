@@ -1,29 +1,18 @@
-line 21:7 extraneous input 'oneof' expecting {'None', 'lambda', 'not', 'await', 'print', 'exec', 'True', 'False', 'any', '...', '+', '-', '~', STRING, DECIMAL_INTEGER, OCT_INTEGER, HEX_INTEGER, BIN_INTEGER, IMAG_NUMBER, FLOAT_NUMBER, '(', '{', '[', NAME}
 Model checking tests/specs/many-roles-remove/Remove.json
 configFileName: tests/specs/many-roles-remove/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
-E1216 02:10:07.348622     831 starlark.go:59] Error evaluating expr: Remove.fizz:21:8: undefined: oneof
-panic: Line 21: Error checking condition: oneof [True, False]: Remove.fizz:21:8: undefined: oneof
-
-goroutine 1 [running]:
-github.com/fizzbee-io/fizzbee/modelchecker.(*Process).PanicOnError(0x1cd054342600, 0x1cd0542a8960, {0x1cd054333920, 0x2d}, {0x99d5e0, 0x1cd054322a08})
-	/home/user/fizzbee-private/modelchecker/processor.go:982 +0xd4
-github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).executeStatement(0x1cd05432b780)
-	/home/user/fizzbee-private/modelchecker/thread.go:664 +0x1b9a
-github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Execute(0x1cd05432b780)
-	/home/user/fizzbee-private/modelchecker/thread.go:487 +0x413
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).processNode(0x1cd05432c008, 0x1cd05434c460)
-	/home/user/fizzbee-private/modelchecker/processor.go:2847 +0x14b
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).expandToYield(0x1cd05432c008, 0x1cd0542ae000?, {0x1cd05431a020?, 0x1cd054212d80?, 0xd90980?}, 0x1cd05423eff0)
-	/home/user/fizzbee-private/modelchecker/processor.go:2072 +0x288
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).startProcessedQueue(0x1cd05432c008)
-	/home/user/fizzbee-private/modelchecker/processor.go:2144 +0xe5
-github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0x1cd05432c008)
-	/home/user/fizzbee-private/modelchecker/processor.go:1968 +0x11b
-main.startModelChecker(0x1cd05432c008)
-	/home/user/fizzbee-private/main.go:1358 +0xc5
-main.modelCheckSingleSpec(0x1cd054212d80, 0x1cd054293620, {0x7fffb6d58827, 0x1d}, {0x1cd054220240, 0x39}, {0x1cd0541c8180, 0x29}, {0x7fffb6d58827, 0x29}, ...)
-	/home/user/fizzbee-private/main.go:793 +0xb2f
-main.main()
-	/home/user/fizzbee-private/main.go:208 +0xcf7
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 55, queued: 0, elapsed: 5.016056ms
+Peak (new): queue=9 pendingActionStarts=3
+Time taken for model checking: 5.136794ms
+Writen graph dotfile: tests/specs/many-roles-remove/out/run_2026-12-16_03-14-28/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-remove/out/run_2026-12-16_03-14-28/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/many-roles-remove/out/run_2026-12-16_03-14-28/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-remove/out/run_2026-12-16_03-14-28/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 46 Unique states: 23
+IsLive: true
+Time taken to check liveness: 1.875461ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/many-roles-remove/out/run_2026-12-16_03-14-28
