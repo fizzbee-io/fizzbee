@@ -910,6 +910,24 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **Key concepts**: `cardinality.counter`, `inc()`, `oneof c.dec()`, `is_zero()`
 - **Status**: ✅ PASSED
 
+### 17-02-capped-threads: Capped Threads (any number of concurrent actions)
+- **State space**: 96 nodes
+- **Purpose**: A check-then-act race on an account that keeps a reserve of 5, found with any number of concurrent Withdraw requests and no thread count chosen; with a fixed `max_concurrent_actions` of up to 5 it passes
+- **Key concepts**: `max_concurrent_actions: -1`, threads merged into ONE or MANY copies, `copies left=` in traces
+- **Status**: ❌ FAILED (intentional: NeverOverdrawn fails once six requests race)
+
+### 17-03-many-roles: MANY Roles (any number of identical role instances)
+- **State space**: 64 nodes, 30 unique states
+- **Purpose**: Any number of clients syncing to a config server's latest version
+- **Key concepts**: `cardinality.many(Role)`, `representatives()`, split on act, merge of interchangeable members
+- **Status**: ✅ PASSED
+
+### 17-04-bounded-buffer: Cargill's Bounded Buffer (any number of threads)
+- **State space**: 462 nodes
+- **Purpose**: The notify() deadlock in a Java bounded buffer, found without choosing how many producers and consumers there are; with `NOTIFY_ALL = True` it passes for every count (39 nodes)
+- **Key concepts**: `cardinality.many` for a pool of identical threads, `oneof` on a population, `representatives()`, deadlock detection
+- **Status**: ❌ DEADLOCK (intentional with `NOTIFY_ALL = False`)
+
 ### 19-01-labels: Block Labels and the threads Module
 - **State space**: 19 nodes, 19 unique states
 - **Purpose**: A lock checked by asking where threads are, with no in_cs or waiting variables
