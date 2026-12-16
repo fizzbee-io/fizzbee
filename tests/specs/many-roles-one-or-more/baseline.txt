@@ -2,17 +2,17 @@ Model checking tests/specs/many-roles-one-or-more/OneOrMore.json
 configFileName: tests/specs/many-roles-one-or-more/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
-Nodes: 15, queued: 0, elapsed: 1.150697ms
+Nodes: 15, queued: 0, elapsed: 1.854845ms
 Peak (new): queue=3 pendingActionStarts=2
-Time taken for model checking: 1.202827ms
-Writen graph dotfile: tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-30-37/graph.dot
+Time taken for model checking: 1.930974ms
+Writen graph dotfile: tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-40-02/graph.dot
 To generate svg, run: 
-dot -Tsvg tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-30-37/graph.dot -o graph.svg && open graph.svg
-Writen communication diagram dotfile: tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-30-37/communication.dot
+dot -Tsvg tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-40-02/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-40-02/communication.dot
 To generate svg, run: 
-dot -Tsvg tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-30-37/communication.dot -o communication.svg && open communication.svg
+dot -Tsvg tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-40-02/communication.dot -o communication.svg && open communication.svg
 Valid Nodes: 12 Unique states: 8
 IsLive: true
-Time taken to check liveness: 417.56µs
+Time taken to check liveness: 419.131µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-30-37
+Writen 1 node files and 1 link files to dir tests/specs/many-roles-one-or-more/out/run_2026-12-16_03-40-02
