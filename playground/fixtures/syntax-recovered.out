@@ -1,0 +1,13 @@
+line 12:4 missing ':' at ''
+Model checking syntax-recovered.json
+configFileName: fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+Nodes: 14, queued: 47, elapsed: 1.136208ms
+Time taken for model checking: 1.1485ms
+Writen graph dotfile: /tmp/fz/o4/graph.dot
+To generate svg, run: 
+dot -Tsvg /tmp/fz/o4/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  maxParallelProvisions
+------
+Init
