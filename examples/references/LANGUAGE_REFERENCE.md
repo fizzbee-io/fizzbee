@@ -2447,7 +2447,7 @@ The same goes for a set, bag or dict that holds members. A merged group is one e
 - `--no-symmetry-reduction`, and returning a group from an action.
 - Crashing one member of a MANY group.
 
-**Cost.** A state holds one instance per group, not one per member, so MANY members cost about as much as one, and checking is usually much faster than with a fixed number of symmetric instances. The cost depends only on how many kinds of member the spec tells apart at once, such as working, prepared and aborted resource managers in two-phase commit, which is typically a handful.
+**Cost.** A state holds one instance per group, not one per member, so MANY members cost about as much as one, and checking is usually much faster than with a fixed number of symmetric instances. The cost depends only on how many kinds of member the spec tells apart at once, such as working, prepared and aborted resource managers in two-phase commit. A member partway through an action is held apart from its group, so it counts as its own kind until the action ends. That is typically a handful.
 
 **Init** runs once for the group. An Init that depends on the member count, such as one that increments a global counter, is applied once.
 
