@@ -2,17 +2,17 @@
 # Demonstrates: cardinality.many for a pool of identical threads, a
 # deadlock found without choosing how many threads there are.
 #
-# A Java bounded buffer whose put() and get() share one monitor:
+# A Java bounded buffer whose put() and take() share one monitor:
 #   put(): synchronized { while (full)  wait(); add item;    notify(); }
-#   get(): synchronized { while (empty) wait(); remove item; notify(); }
-# notify() wakes one waiting thread, any one: a getter can wake another
-# getter instead of a putter. Then everyone can end up asleep. With a fixed
+#   take(): synchronized { while (empty) wait(); remove item; notify(); }
+# notify() wakes one waiting thread, any one: a consumer can wake another
+# consumer instead of a producer. Then everyone can end up asleep. With a fixed
 # number of threads, the deadlock needs at least 2 * CAPACITY + 1 of them;
-# here the number of putters and getters is not chosen at all.
+# here the number of producers and consumers is not chosen at all.
 #
 # With NOTIFY_ALL = False the checker reports a DEADLOCK: every thread is
 # waiting. Set NOTIFY_ALL = True (Java's notifyAll()) and it PASSES, for
-# every number of putters and getters.
+# every number of producers and consumers.
 #
 # After Hillel Wayne's PlusCal spec in "Augmenting Agile with Formal
 # Methods". Each action is one synchronized method call, so it is atomic.
@@ -20,7 +20,7 @@
 CAPACITY = 2
 NOTIFY_ALL = False
 
-symmetric role Putter:
+symmetric role Producer:
     action Init:
         self.awake = True
 
@@ -32,11 +32,11 @@ symmetric role Putter:
             buf += 1
             notify()
 
-symmetric role Getter:
+symmetric role Consumer:
     action Init:
         self.awake = True
 
-    atomic action Get:
+    atomic action Take:
         require self.awake
         if buf == 0:
             self.awake = False      # wait()
@@ -45,7 +45,7 @@ symmetric role Getter:
             notify()
 
 atomic func notify():
-    threads = putters.representatives() + getters.representatives()
+    threads = producers.representatives() + consumers.representatives()
     if NOTIFY_ALL:
         # notifyAll(): wake every waiting thread. Setting a field on a
         # representative sets it for every member of its group.
@@ -61,5 +61,5 @@ atomic func notify():
 
 action Init:
     buf = 0
-    putters = cardinality.many(Putter)
-    getters = cardinality.many(Getter)
+    producers = cardinality.many(Producer)
+    consumers = cardinality.many(Consumer)
