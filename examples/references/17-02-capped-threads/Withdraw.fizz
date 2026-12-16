@@ -2,9 +2,7 @@
 deadlock_detection: false
 options:
   crash_on_yield: false
-action_options:
-  Withdraw:
-    max_concurrent_actions: -1
+  max_concurrent_actions: -1
 ---
 # Example 17-02: Capped threads (any number of concurrent actions)
 # Any number of Withdraw requests run at once against one account.
@@ -20,8 +18,8 @@ action_options:
 # check and the debit are separate steps. The reserve absorbs up to RESERVE
 # requests that pass the check together, so the account is overdrawn only
 # when RESERVE + 1 = 6 requests race. A fixed limit of up to 5 PASSES (change
-# the -1 above to 5 to try it). With -1, NeverOverdrawn FAILS, with no thread
-# count to guess. To fix it, check and debit in one atomic step.
+# the -1 above to 5 to try it, or to 6 to see it fail). With -1,
+# NeverOverdrawn FAILS, with no thread count to guess. To fix it, check and debit in one atomic step.
 
 RESERVE = 5
 

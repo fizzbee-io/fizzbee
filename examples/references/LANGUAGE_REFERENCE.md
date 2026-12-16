@@ -2350,15 +2350,16 @@ atomic action Ack:
 
 ### Capped Threads: Any Number of Concurrent Actions
 
-By default, at most 2 actions run at once (`max_concurrent_actions: 2`). Set it to `-1`, for all actions or for one, to drop the limit:
+By default, at most 2 actions run at once (`max_concurrent_actions: 2`). Set it to `-1` to drop the limit:
 
 ```yaml
 ---
-action_options:
-  Withdraw:
-    max_concurrent_actions: -1
+options:
+  max_concurrent_actions: -1
 ---
 ```
+
+To drop it for one action only, set `-1` for that action under `action_options:` instead.
 
 Threads of that action that are at the same point with the same locals merge into one group of copies, ONE or MANY. ONE + ONE is MANY. When a copy takes a step, it splits off from its group, which keeps ONE or MANY. So the state space stays finite, and the result holds for every number of concurrent runs.
 
