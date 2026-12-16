@@ -1287,11 +1287,11 @@ formulas: `return (phase == 1) unless self.done` only looks at states from
 the instance's creation on.
 
 **What counts as alive.** An instance is alive while it can be reached from
-the state: a global, another role's field, a message, or a local of a
-thread that is still running (so a running action keeps its role alive
-until it ends). It is deleted at the step where it stops being reachable.
-A role held only by a thread that crashes is deleted at the crash. An
-instance created and dropped inside one atomic step is never seen between
+the state: a global, another role's field, a message, a value an action
+returned, or a local of a thread that is still running (so a running
+action keeps its role alive until it ends). It is deleted at the step
+where it stops being reachable. A role held only by a thread that
+crashes is deleted at the crash. An instance created and dropped inside one atomic step is never seen between
 steps, and its assertion is skipped.
 
 **After deletion.** The rest of the system keeps running, under the same
@@ -1315,8 +1315,8 @@ fairness, and the assertion keeps being checked:
 
 **Limitations.**
 - Not checked in simulation mode (the run prints a warning). Refused with
-  `liveness: eventual` and with `--experimental_no_graph`, which keep no
-  graph to check them on.
+  `liveness: eventual`, `liveness: nondeterministic` and
+  `--experimental_no_graph`, which don't check temporal formulas.
 - Not supported yet on `symmetric` roles, or with `possibly`.
 - An assertion runs on a private copy of the state: anything it writes is
   discarded.

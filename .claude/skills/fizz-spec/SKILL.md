@@ -201,12 +201,14 @@ role TaskRunner:
 - The check starts at the step that creates the instance; earlier states
   don't count (also for safety formulas such as `unless`).
 - An instance is deleted when nothing reaches it anymore (globals, other
-  roles, messages, a running thread's locals). After that, `self` keeps the
-  values it had at deletion and `self.__deleted__` is `True`; globals keep
-  changing. Add `or self.__deleted__` if deletion is allowed.
+  roles, messages, action return values, a running thread's locals).
+  After that, `self` keeps the values it had at deletion and
+  `self.__deleted__` is `True`; globals keep changing. Add `or self.__deleted__` if deletion is allowed.
 - A new instance that reuses an old `__id__` is checked separately.
-- Not checked in simulation; not supported on `symmetric` roles or with
-  `possibly`. Example: `examples/references/09-23-role-assertions`.
+- Not checked in simulation, and refused with `liveness: eventual`,
+  `liveness: nondeterministic` and `--experimental_no_graph`; not supported
+  on `symmetric` roles or with `possibly`.
+  Example: `examples/references/09-23-role-assertions`.
 
 ### Symmetry Reduction
 
