@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+---
+# population.remove() takes one member out of a MANY population. Removing
+# one picked with oneof from MANY leaves ONE or MANY (one or more); doing
+# it twice can also leave none (zero or more). Every exists assertion
+# below must be reached.
+
+symmetric role Producer:
+    action Init:
+        self.done = False
+
+    atomic action Work:
+        require not self.done
+        self.done = True
+
+action Init:
+    producers = cardinality.many(Producer)
+    gone = oneof producers                  # splits one member off
+    producers.remove(gone)                  # one or more remain
+    if oneof [True, False]:
+        gone = oneof producers
+        producers.remove(gone)              # zero or more remain
+    gone = None
+
+exists assertion NoneLeft:
+    return not producers
+
+exists assertion SomeWorked:
+    return any([p.done for p in producers.representatives()])
