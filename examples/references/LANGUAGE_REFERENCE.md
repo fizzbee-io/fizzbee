@@ -2428,11 +2428,31 @@ always assertion NoClientAhead:
 | `c in clients` | True if `c` is a member |
 | `oneof clients` | Picks one member; it splits off |
 | `clients.representatives()` | One instance per group, for `all()`, `any()` and comprehensions |
+| `clients.remove(c)` | Takes member `c` out of the population; `c` must be one member, picked with `oneof` |
+| `cardinality.count(clients)` | How many members: a counter that is 0, ONE or MANY |
 | `len(clients)`, `clients[i]`, `for c in clients` | Errors: a group stands for an unknown number of members |
 
 `representatives()` returns one instance per group, not per member. Use it for properties about what members look like. Counting it counts groups, which means nothing: `len(clients.representatives())` can be 1 for a million clients.
 
-The same goes for a set, bag or dict that holds members. A merged group is one element or one key, so with `tally` a dict from candidate to a vote counter, `len([c for c in tally if tally[c].is_many()])` is 1 even when MANY candidates each have MANY votes. Asking whether any member matches is reliable; asking how many is not.
+The same goes for a set, bag or dict that holds members. A merged group is one element or one key, so with `tally` a dict from candidate to a vote counter, `len([c for c in tally if tally[c].is_many()])` is 1 even when MANY candidates each have MANY votes. Asking whether any member matches is reliable; asking how many with `len()` is not.
+
+**Counting members.** `cardinality.count(x)` returns how many members `x` stands for, as a [cardinality counter](#cardinality-module-counting-without-a-bound): 0, ONE or MANY. `x` can be a population, or a list, set or dict of roles (a dict counts its keys). Each group adds its own count, an ordinary role adds one, and a role listed twice is counted once. So the tally question above is asked with:
+
+```python
+exists assertion ManyFrontRunners:
+    return cardinality.count([c for c in tally if tally[c].is_many()]).is_many()
+```
+
+Use the counter's `is_zero()`, `is_one()` and `is_many()` methods on the result.
+
+**Removing members.** `oneof` doesn't take a member out of the population: the member splits off and merges back once nothing holds it. To retire one, remove it:
+
+```python
+gone = oneof workers
+workers.remove(gone)        # MANY minus one: ONE or MANY
+```
+
+From MANY this leaves ONE or MANY, and both are explored. From ONE it leaves none. Removing a whole group, or a role that isn't in the population, is an error. A population made with `cardinality.many` and one removal right away stands for one or more members.
 
 **Where members may be kept.** A member that splits off can be kept anywhere. The group itself, or its members as a whole, can be kept in a set, bag or population, or as dict keys, including inside a tuple or record that is one of those. A group kept where one member is expected (a field, global, list slot or dict value) is an error, because the checker can't tell which member is meant.
 

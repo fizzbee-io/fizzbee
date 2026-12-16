@@ -1,0 +1,27 @@
+---
+deadlock_detection: false
+---
+# cardinality.many plus one remove right away stands for one or more
+# members: the population is never empty, and both ONE and MANY are reached.
+symmetric role Worker:
+    action Init:
+        self.busy = False
+
+    atomic action Start:
+        require not self.busy
+        self.busy = True
+
+action Init:
+    workers = cardinality.many(Worker)
+    gone = oneof workers
+    workers.remove(gone)        # MANY minus one: ONE or MANY
+    gone = None
+
+always assertion AtLeastOne:
+    return not cardinality.count(workers).is_zero()
+
+exists assertion One:
+    return cardinality.count(workers).is_one()
+
+exists assertion Many:
+    return cardinality.count(workers).is_many()
