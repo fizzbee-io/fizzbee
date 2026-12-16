@@ -329,9 +329,9 @@ func TestProcessor_Tutorials(t *testing.T) {
 			expectedNodes:        1630, // 0.16s 131
 		},
 		{
-			filename:             "examples/tutorials/16-elements-counter-parallel/Counter.json",
-			stateConfig: 		  "examples/tutorials/16-elements-counter-parallel/fizz.yaml",
-			expectedNodes:        1630, // 0.16s 131
+			filename:      "examples/tutorials/16-elements-counter-parallel/Counter.json",
+			stateConfig:   "examples/tutorials/16-elements-counter-parallel/fizz.yaml",
+			expectedNodes: 1630, // 0.16s 131
 		},
 		{
 			filename:             "examples/tutorials/16-elements-counter-parallel/Counter.json",
@@ -599,5 +599,76 @@ func WriteFile(t *testing.T, tempDir string, filename string, content []byte) {
 	err = os.WriteFile(fullPath, content, 0644)
 	if err != nil {
 		t.Fatalf("Failed to write file: %v", err)
+	}
+}
+
+// TestNoTopLevelAction is the regression for issue #477. A spec whose file
+// has no top-level actions — only a role (`role Server: pass`), only actions
+// nested in a role, or only an assertion — used to panic in InitializeNode
+// and processNode by indexing Actions[0] to see if the spec starts with
+// Init. Such a spec is valid: state is initialized, assertions are checked,
+// and there is nothing to schedule.
+func TestNoTopLevelAction(t *testing.T) {
+	passStmt := &ast.Statement{PyStmt: &ast.PyStmt{Code: "pass"}}
+	cases := []struct {
+		name   string
+		file   *ast.File
+		failed bool
+	}{
+		{
+			name: "role only",
+			file: &ast.File{Roles: []*ast.Role{{
+				Name:  "Server",
+				Stmts: []*ast.Statement{passStmt},
+			}}},
+		},
+		{
+			name: "role actions only",
+			file: &ast.File{Roles: []*ast.Role{{
+				Name: "Server",
+				Actions: []*ast.Action{{
+					Name:  "Ping",
+					Block: &ast.Block{Stmts: []*ast.Statement{passStmt}},
+				}},
+			}}},
+		},
+		{
+			name: "assertion only",
+			file: &ast.File{Invariants: []*ast.Invariant{{
+				Name: "Holds", Always: true, PyExpr: "True",
+			}}},
+		},
+		{
+			name: "failing assertion only",
+			file: &ast.File{Invariants: []*ast.Invariant{{
+				Name: "Holds", Always: true, PyExpr: "False",
+			}}},
+			failed: true,
+		},
+	}
+	for _, processedQueue := range []bool{false, true} {
+		queue := "bfs"
+		if processedQueue {
+			queue = "processed-queue"
+		}
+		for _, tc := range cases {
+			t.Run(queue+"/"+tc.name, func(t *testing.T) {
+				noDeadlock := false
+				p := NewProcessor([]*ast.File{tc.file}, &ast.StateSpaceOptions{
+					Options:           &ast.Options{MaxActions: 10, MaxConcurrentActions: 2},
+					DeadlockDetection: &noDeadlock,
+				}, false, 0, "", "", true, nil, nil, "")
+				p.SetExperimentalProcessedQueue(processedQueue)
+				root, failed, err := p.Start()
+				require.Nil(t, err)
+				require.NotNil(t, root)
+				if tc.failed {
+					require.NotNil(t, failed)
+					require.NotEmpty(t, failed.FailedInvariants[0])
+					return
+				}
+				assert.Nil(t, failed)
+			})
+		}
 	}
 }
