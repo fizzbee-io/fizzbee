@@ -92,6 +92,9 @@ func main() {
     if result.Error != nil {
         panic(result.Error)
     }
+    for _, w := range result.Warnings {
+        fmt.Println("WARNING:", w)
+    }
 
     // Check results
     if result.FailedNode != nil {
@@ -141,8 +144,13 @@ type SimulationResult struct {
     InitNode   *modelchecker.Node  // Root of state graph
     FailedNode *modelchecker.Node  // Node where invariant failed (nil if success)
     Error      error               // Any error during simulation
+    Warnings   []string            // What this run did not check, e.g. role assertions
 }
 ```
+
+Role assertions (temporal assertions declared inside a role) are checked per
+instance over the whole state graph, so a simulation run skips them and
+`Warnings` says so.
 
 ## Advanced Usage
 

@@ -41,6 +41,7 @@ type Population struct {
 
 var populationMethods = map[string]*starlark.Builtin{
 	"representatives": starlark.NewBuiltin("representatives", population_representatives),
+	"remove":          starlark.NewBuiltin("remove", population_remove),
 }
 
 func NewPopulation(elems []starlark.Value) *Population {
@@ -105,6 +106,33 @@ func population_representatives(_ *starlark.Thread, b *starlark.Builtin, args st
 	elems := make([]starlark.Value, len(p.bag.elems))
 	copy(elems, p.bag.elems)
 	return starlark.NewList(elems), nil
+}
+
+// population_remove: pop.remove(member) takes one member out of the
+// population. The member must stand for exactly one: pick it with oneof,
+// which splits it off its group. Removing a whole MANY group is refused,
+// since it would remove an unknown number of members.
+func population_remove(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var x starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &x); err != nil {
+		return nil, err
+	}
+	r, ok := x.(*Role)
+	if !ok {
+		return nil, fmt.Errorf("remove: argument must be a role, got %s", x.Type())
+	}
+	if r.Copies != nil && r.Copies.IsMany() {
+		return nil, fmt.Errorf("remove: %s stands for MANY members; pick one with oneof first", r.RefString())
+	}
+	p := b.Receiver().(*Population)
+	found, err := p.Delete(r)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("remove: %s is not in the population", r.RefString())
+	}
+	return starlark.None, nil
 }
 
 var (

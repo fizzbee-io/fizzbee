@@ -1,0 +1,102 @@
+Model checking examples/references/17-04-bounded-buffer/Buffer.json
+configFileName: examples/references/17-04-bounded-buffer/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
+Nodes: 462, queued: 9, elapsed: 85.785361ms
+Peak (new): queue=18 pendingActionStarts=4
+Time taken for model checking: 85.978904ms
+DEADLOCK detected (early)
+FAILED: Model checker failed
+------
+Init
+--
+state: {"buf":0,"consumers":["role Consumer#0"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = True)
+Consumer#0 ×MANY: fields(awake = True)
+------
+Consumer#0.Take
+    Consumer left=1
+--
+state: {"buf":0,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = True)
+Consumer#0 ×1: fields(awake = True)
+Consumer#1 ×1: fields(awake = False)
+------
+Consumer#0.Take
+--
+state: {"buf":0,"consumers":["role Consumer#0"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = True)
+Consumer#0 ×MANY: fields(awake = False)
+------
+Producer#0.Put
+    Producer left=1
+    t=Consumer#0 ×MANY left=MANY
+--
+state: {"buf":1,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = True)
+Consumer#0 ×MANY: fields(awake = False)
+Consumer#1 ×1: fields(awake = True)
+------
+Producer#0.Put
+    Producer left=1
+    t=Consumer#0 ×MANY left=MANY
+--
+state: {"buf":2,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = True)
+Consumer#0 ×MANY: fields(awake = False)
+Consumer#1 ×MANY: fields(awake = True)
+------
+Producer#0.Put
+    Producer left=1
+--
+state: {"buf":2,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0","role Producer#1"]}
+Producer#0 ×1: fields(awake = True)
+Consumer#0 ×MANY: fields(awake = False)
+Consumer#1 ×MANY: fields(awake = True)
+Producer#1 ×1: fields(awake = False)
+------
+Producer#0.Put
+--
+state: {"buf":2,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = False)
+Consumer#0 ×MANY: fields(awake = False)
+Consumer#1 ×MANY: fields(awake = True)
+------
+Consumer#1.Take
+    Consumer left=1
+    t=Consumer#0 ×MANY left=1
+--
+state: {"buf":1,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = False)
+Consumer#0 ×1: fields(awake = False)
+Consumer#1 ×MANY: fields(awake = True)
+------
+Consumer#1.Take
+    Consumer left=1
+    t=Consumer#0 ×1
+--
+state: {"buf":0,"consumers":["role Consumer#0"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = False)
+Consumer#0 ×MANY: fields(awake = True)
+------
+Consumer#0.Take
+    Consumer left=1
+--
+state: {"buf":0,"consumers":["role Consumer#0","role Consumer#1"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = False)
+Consumer#0 ×1: fields(awake = True)
+Consumer#1 ×1: fields(awake = False)
+------
+Consumer#0.Take
+--
+state: {"buf":0,"consumers":["role Consumer#0"],"producers":["role Producer#0"]}
+Producer#0 ×MANY: fields(awake = False)
+Consumer#0 ×MANY: fields(awake = False)
+------
+Writen graph json: examples/references/17-04-bounded-buffer/out/run_2026-12-16_01-18-31/error-graph.json
+Writen graph dotfile: examples/references/17-04-bounded-buffer/out/run_2026-12-16_01-18-31/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg examples/references/17-04-bounded-buffer/out/run_2026-12-16_01-18-31/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: examples/references/17-04-bounded-buffer/out/run_2026-12-16_01-18-31/error-states.html
+To open: 
+open examples/references/17-04-bounded-buffer/out/run_2026-12-16_01-18-31/error-states.html

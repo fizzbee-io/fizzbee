@@ -537,7 +537,13 @@ action Init:
 - Using instance ID in message routing
 - Debugging and visualization
 
-**Note**: `__id__` is read-only and unique across all role instances
+**Note**: `__id__` is read-only. Live instances of a role have distinct
+ids, but an id can be reused once its instance is deleted.
+
+**`self.__deleted__`** - `True` once the instance has been deleted. It is
+only ever `True` inside an [assertion in a role](#assertions-inside-a-role)
+checking a deleted instance; everywhere else it reads `False`. The name is
+reserved: assigning `self.__deleted__` is an error.
 
 ### Durable vs Ephemeral State
 
@@ -1249,6 +1255,74 @@ assertion WillLeave:
   `unless`, `09-18`; for a property that starts from a condition, `09-20`;
   for `for` clauses, `09-21`.
 
+### Assertions Inside a Role
+
+A temporal assertion declared inside a role is checked for **every instance
+of the role on its own**. `self` is the instance being checked.
+
+```python
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion FinishesUnlessDeleted:
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+```
+
+**Which assertions.** Any formula assertion (`leadsto`, `until`,
+`unless`, `always (...)`, `eventually (...)`, ...) and the prefixed
+`always eventually` and `eventually always` forms. Prefixed `always`,
+`exists` and `transition` assertions are rejected inside a role for now;
+declare them at the top level and loop over the instances (see
+[Workarounds](#workarounds)).
+
+**When an instance's check starts.** At the step that creates it (or at
+`Init`). States before that don't count, so a formula is judged from the
+instance's birth. This also holds for safety properties written as
+formulas: `return (phase == 1) unless self.done` only looks at states from
+the instance's creation on.
+
+**What counts as alive.** An instance is alive while it can be reached from
+the state: a global, another role's field, a message, a value an action
+returned, or a local of a thread that is still running (so a running
+action keeps its role alive until it ends). It is deleted at the step
+where it stops being reachable. A role held only by a thread that
+crashes is deleted at the crash. An instance created and dropped inside
+one atomic step is never seen between steps, and its assertion is
+skipped.
+
+**After deletion.** The rest of the system keeps running, under the same
+fairness, and the assertion keeps being checked:
+- `self` keeps the values it had at the end of the step that deleted it.
+  Everything reached through `self`, including other roles, stays as it
+  was then. Globals keep changing.
+- `self.__deleted__` reads `True` (and `False` while the instance is
+  alive). Use it to allow deletion, as above: without
+  `or self.__deleted__`, a runner killed while running never finishes and
+  the assertion fails.
+- Because fields freeze, "keeps being X" properties can pass for a deleted
+  instance that stopped being X only in the sense of no longer existing.
+  Add `not self.__deleted__` where that matters.
+- A new instance that reuses a deleted one's `__id__` is a different
+  instance. It is checked on its own, and fairness owed to the old one
+  does not pass to it.
+
+**Fairness and `@assume`.** Role actions are fair per instance, as usual.
+`@assume` works on role assertions the same way as on top-level ones.
+
+**Limitations.**
+- Not checked in simulation mode (the run prints a warning). Refused with
+  `liveness: eventual`, `liveness: nondeterministic` and
+  `--experimental_no_graph`, which don't check temporal formulas.
+- Not supported yet on `symmetric` roles, or with `possibly`.
+- An assertion runs on a private copy of the state: anything it writes is
+  discarded.
+- Reference example: `09-23`.
+
 ### Incremental Liveness Checking (experimental)
 
 By default, liveness assertions and formulas are checked once the whole
@@ -1744,7 +1818,7 @@ seed: 12345                     # Optional: for reproducing specific runs
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `max_actions` | int | unlimited | Total action executions before stopping |
-| `max_concurrent_actions` | int | unlimited | Maximum actions running in parallel |
+| `max_concurrent_actions` | int | `2` | Maximum actions running in parallel, counted across all actions. `-1`: no limit, with [capped threads](#capped-threads-any-number-of-concurrent-actions) |
 | `crash_on_yield` | bool | `true` | Enable automatic crash injection at yield points |
 | `deadlock_detection` | bool | `true` | Check for deadlock states |
 | `liveness` | string/bool | `false` | Liveness checking mode: `"false"`, `true`, `"strict"` |
@@ -1794,6 +1868,8 @@ action_options:
     max_concurrent_actions: 1   # Only one at a time
 ---
 ```
+
+**`max_concurrent_actions` per action** adds a limit for that action; it doesn't replace the global one. The global limit still caps the total number of running actions, so a per-action value above it has no effect: with the default global `2`, `Withdraw: max_concurrent_actions: 4` still runs at most two. Raise the global limit too. The exception is `-1`: an action with `-1` runs as [capped threads](#capped-threads-any-number-of-concurrent-actions), which don't count toward the global limit.
 
 **For role actions**, use special notation:
 
@@ -2290,6 +2366,27 @@ Works with all symmetry types. For interval, values start at `start`: e.g., `sym
 
 8. **`require` is a guard, not an assertion.** `require cond` disables the transition when `cond` is false -- the action simply doesn't execute. It does **not** report a failure. To check properties, use `always assertion`. Prefer `require` over `if not cond: return` for enabling conditions -- they have the same effect but `require` is more concise and idiomatic.
 
+### Checking Any Number: 0, 1, MANY
+
+> *"The only reasonable numbers are zero, one and infinity."* (Bruce MacLennan, after Willem van der Poel's **Zero One Infinity rule**)
+
+Most specs need a bound, like three clients or two requests in flight, and a bug that needs one more than the bound is missed. Checking every size at once is called **parameterized model checking**. FizzBee does it with **counter abstraction**, as in Pnueli, Xu and Zuck's [(0,1,∞)-counter abstraction](https://www.wisdom.weizmann.ac.il/~verify/publications/2002/PXZ02.html) (CAV 2002): three features track only whether something is 0, 1 or MANY (two or more), so a PASS holds for any number.
+
+We say MANY, not infinity, because every real count is finite. ONE + ONE is MANY, but 1 + 1 is never ∞. MANY − 1 can be ONE, but ∞ − 1 is always ∞. It's the "many" of data modeling, as in one-to-many and many-to-many: more than one, some finite number.
+
+| Feature | What it counts | How to use it | Example |
+|:---|:---|:---|:---|
+| Cardinality counter | A plain number: readers, messages, items | `cardinality.counter(0)`, `inc()`, `oneof c.dec()` | [17-01](17-01-cardinality-counter/) |
+| Capped threads | Concurrent runs of the same action | `max_concurrent_actions: -1` | [17-02](17-02-capped-threads/) |
+| MANY roles | Identical instances of a symmetric role | `cardinality.many(Role)` | [17-03](17-03-many-roles/) |
+
+All three follow the same rules:
+- **MANY means two or more, nothing else.** You can't ask how many. Write properties that hold for every count: "no client is ahead", "some thread is waiting", not "exactly three".
+- **Safety is checked for every count.** A PASS covers any number of readers, threads or members. The rest of the spec keeps its own bounds: an `int` that grows, or `max_actions`, still limits what is explored.
+- **A failure may need confirming.** Removing one from MANY can leave one or several, and both are explored, even when the trace so far only added two. So a trace can do things no fixed count allows. Treat a FAILED result as a candidate: rerun it with a fixed count, using the number of copies or members the trace needs, before calling it a real bug.
+- **Liveness needs care.** MANY minus one can stay MANY, so the checker sees runs where a count goes down forever. See the liveness notes for the counter; MANY roles don't support liveness assertions yet.
+- **Capped threads and MANY roles can't be combined yet.** A MANY role member that is running an action is kept apart from its group, so with no limit on concurrent actions the number of members would have no bound. A spec with `cardinality.many` and `max_concurrent_actions: -1` anywhere stops with an error. A cardinality counter works with either.
+
 ### Cardinality Module: Counting Without a Bound
 
 `cardinality.counter(n)` is an immutable counter that keeps only whether a count is 0, 1 or MANY (two or more). Use it when something can grow without a natural bound, such as readers holding a lock, messages in flight, or members in some state, and the spec only cares whether there are none, one or several. One abstract state then stands for every count, so safety results hold for any number, with no artificial bound.
@@ -2324,6 +2421,110 @@ atomic action Ack:
 **Liveness.** `dec()` on MANY can return MANY, so the checker sees runs where a counter goes down forever, which no real count can do. For a liveness property that holds once the count stops growing, say both things (see `ReadersDrain` in [17-01-cardinality-counter](17-01-cardinality-counter/)):
 - `@assume(finite=[...])` on the assertion, naming the actions that increment the counter, and
 - `fair oneof c.dec()`, so MANY eventually becomes ONE.
+
+### Capped Threads: Any Number of Concurrent Actions
+
+By default, at most 2 actions run at once (`max_concurrent_actions: 2`). Set it to `-1` to drop the limit:
+
+```yaml
+---
+options:
+  max_concurrent_actions: -1
+---
+```
+
+To drop it for one action only, set `-1` for that action under `action_options:` instead.
+
+Threads of that action that are at the same point with the same locals merge into one group of copies, ONE or MANY. ONE + ONE is MANY. When a copy takes a step, it splits off from its group, which keeps ONE or MANY. So the state space stays finite, and the result holds for every number of concurrent runs.
+
+```python
+RESERVE = 5
+
+action Init:
+    balance = 10
+
+serial action Withdraw:
+    ok = balance >= RESERVE     # check: keep a reserve
+    if ok:
+        balance -= 1            # debit, a separate step
+
+always assertion NeverOverdrawn:
+    return balance >= 0
+```
+
+The reserve absorbs up to five requests that pass the check together, so overdrawing needs six running at once. With a fixed `max_concurrent_actions` of 5 or less this passes. With `-1` it fails, and you didn't have to guess the right number of threads (see [17-02-capped-threads](17-02-capped-threads/)).
+
+**Rules:**
+- An action with a fixed `max_concurrent_actions` of its own keeps ordinary threads and its limit, even when the global setting is `-1`.
+- Capped threads don't count toward the global `max_concurrent_actions`, so `-1` on one action lifts its limit even when the global setting is a number. A per-action number above the global one has no effect.
+- `--experimental_capped_threads` makes `-1` the default for actions without a limit of their own.
+- A capped group can act again and again, as an action that can run forever does. State that grows with each step, such as an `int` counter, must be bounded by the spec, or use a cardinality counter.
+- To ask where threads are, use the `threads` module with `.cardinality()`, not `.count()`: `.count()` is an error when a group stands for MANY copies (see [Block Labels and the threads Module](#block-labels-and-the-threads-module) and [19-02-labels-unbounded-threads](19-02-labels-unbounded-threads/)).
+- In traces, a step by one copy of a group shows `copies left=…`.
+
+### MANY Roles: cardinality.many
+
+`cardinality.many(Role)` creates one instance of a symmetric role that stands for MANY identical members. Use it when a system has any number of the same kind of participant: clients, workers, replicas, resource managers.
+
+```python
+symmetric role Client:
+    action Init:
+        self.version = 0
+
+    atomic action Sync:
+        require self.version < latest
+        self.version = latest
+
+action Init:
+    latest = 0
+    clients = cardinality.many(Client)
+
+atomic action Publish:
+    require latest < 2
+    latest += 1
+
+always assertion NoClientAhead:
+    return all([c.version <= latest for c in clients.representatives()])
+```
+
+(See [17-03-many-roles](17-03-many-roles/), and [17-04-bounded-buffer](17-04-bounded-buffer/) for Cargill's bounded buffer, whose notify() deadlock is found without choosing a thread count.)
+
+**How it works.**
+- **Split.** When a member acts, or is picked with `oneof`, one member splits off as its own instance. The group keeps ONE or MANY members, and both cases are explored.
+- **Merge.** After each step, two groups merge when they are interchangeable: same fields, and swapping them changes nothing else in the state. Their counts add, so ONE + ONE is MANY.
+- **Held members stay apart.** A member something refers to on its own, such as a variable, a field, a local, or a thread running one of its actions, doesn't merge until that reference is gone.
+- **Traces** show each group's count as `x1` or `xMANY`.
+
+**The population.** `cardinality.many` returns a population, not a list or set.
+
+| Operation | Result |
+|:---|:---|
+| `c in clients` | True if `c` is a member |
+| `oneof clients` | Picks one member; it splits off |
+| `clients.representatives()` | One instance per group, for `all()`, `any()` and comprehensions |
+| `len(clients)`, `clients[i]`, `for c in clients` | Errors: a group stands for an unknown number of members |
+
+`representatives()` returns one instance per group, not per member. Use it for properties about what members look like. Counting it counts groups, which means nothing: `len(clients.representatives())` can be 1 for a million clients.
+
+The same goes for a set, bag or dict that holds members. A merged group is one element or one key, so with `tally` a dict from candidate to a vote counter, `len([c for c in tally if tally[c].is_many()])` is 1 even when MANY candidates each have MANY votes. Asking whether any member matches is reliable; asking how many is not.
+
+**Where members may be kept.** A member that splits off can be kept anywhere. The group itself, or its members as a whole, can be kept in a set, bag or population, or as dict keys, including inside a tuple or record that is one of those. A group kept where one member is expected (a field, global, list slot or dict value) is an error, because the checker can't tell which member is meant.
+
+**Assertions.**
+- Always and exists assertions, and the atoms of temporal formulas, see the merged state.
+- Transition assertions and `next_states()` see the state as the step produced it, before merging.
+- A check on what members look like is reliable. A check that depends on how many groups there are, or on their IDs, is not.
+
+**Not supported yet** (each stops with an error):
+- Liveness (`eventually`) assertions in a spec with MANY roles.
+- `max_concurrent_actions: -1` anywhere in the spec (see above).
+- Per-instance `action_options` such as `Client#0.Sync` or `Client#.Sync`. Use `Client.Sync`, which counts the whole role.
+- `--no-symmetry-reduction`, and returning a group from an action.
+- Crashing one member of a MANY group.
+
+**Cost.** A state holds one instance per group, not one per member, so MANY members cost about as much as one, and checking is usually much faster than with a fixed number of symmetric instances. The cost depends only on how many kinds of member the spec tells apart at once, such as working, prepared and aborted resource managers in two-phase commit. A member partway through an action is held apart from its group, so it counts as its own kind until the action ends. That is typically a handful.
+
+**Init** runs once for the group. An Init that depends on the member count, such as one that increments a global counter, is applied once.
 
 ### Block Labels and the threads Module
 
@@ -2815,7 +3016,7 @@ Supported methods (registered in `lib/starlark_types.go`):
 
 **Line numbers in error messages**: Line numbers may be incorrect in some error messages (known issue, to be fixed)
 
-**Assertions within roles**: Assertions within role definitions are not yet fully supported. Use top-level assertions instead.
+**Assertions within roles**: Temporal assertions inside a role are checked per instance (see [Assertions Inside a Role](#assertions-inside-a-role)). Prefixed `always`, `exists` and `transition` assertions are not supported inside a role yet. Use top-level assertions for those.
 
 **Interactive commands**: Commands requiring interactive input (e.g., `git rebase -i`, `git add -i`) are not supported in model checking context
 
@@ -2826,13 +3027,15 @@ Supported methods (registered in `lib/starlark_types.go`):
 - `is` / `is not` operators (use `==` / `!=` instead)
 - Tuple unpacking in `for` loops (`for k, v in dict.items()` fails; use `for k in dict` + `dict[k]`)
 
+**Capped threads with MANY roles**: `max_concurrent_actions: -1` and `cardinality.many` can't be used in the same spec. See [Checking Any Number: 0, 1, MANY](#checking-any-number-0-1-many).
+
 **Cross-role function return to `self.*`**: `self.x = otherRole.fn()` crashes. Use a local variable: `result = otherRole.fn()` then `self.x = result`.
 
 For a complete list of gotchas and workarounds, see **[Gotchas and Common Issues](GOTCHAS.md)**.
 
 ### Workarounds
 
-**For role assertions**: Define assertions at top level and reference role state:
+**For safety assertions on roles**: Define assertions at top level and reference role state:
 
 ```python
 role Server:

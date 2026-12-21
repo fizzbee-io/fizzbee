@@ -189,3 +189,45 @@ func TestCardinalityCounterPlus(t *testing.T) {
 		}
 	}
 }
+
+func TestCardinalityCount(t *testing.T) {
+	role := func(id int64, copies *CardinalityCounter) *Role {
+		return &Role{ID: NewModelValue("C#", id), Name: "C", Copies: copies}
+	}
+	count := func(arg starlark.Value) string {
+		v, err := starlark.Call(&starlark.Thread{}, CardinalityModule.Members["count"], starlark.Tuple{arg}, nil)
+		require.NoError(t, err)
+		return v.(*CardinalityCounter).String()
+	}
+	one, many := NewCardinalityCounter(1), NewCardinalityCounter(2)
+	list := func(vs ...starlark.Value) *starlark.List { return starlark.NewList(vs) }
+
+	assert.Equal(t, "0", count(list()))
+	assert.Equal(t, "1", count(list(role(0, one))))
+	assert.Equal(t, "MANY", count(list(role(0, many))))
+	assert.Equal(t, "MANY", count(list(role(0, one), role(1, one))))
+	// The same group listed twice is counted once, whether it is the same
+	// value or a separate value with the same reference.
+	r := role(0, one)
+	assert.Equal(t, "1", count(list(r, r)))
+	assert.Equal(t, "1", count(list(role(0, one), role(0, one))))
+	assert.Equal(t, "MANY", count(list(role(0, many), role(0, many))))
+	// Different references are different members.
+	assert.Equal(t, "MANY", count(list(role(0, one), role(1, one))))
+	// A plain set or dict keys work as well as a list.
+	set := starlark.NewSet(2)
+	require.NoError(t, set.Insert(role(0, one)))
+	assert.Equal(t, "1", count(set))
+	// Ordinary roles count one each.
+	assert.Equal(t, "MANY", count(list(role(0, nil), role(1, nil))))
+	// A population counts all its members.
+	assert.Equal(t, "MANY", count(NewPopulation([]starlark.Value{role(0, one), role(1, one)})))
+
+	_, err := starlark.Call(&starlark.Thread{}, CardinalityModule.Members["count"], starlark.Tuple{list(starlark.MakeInt(1))}, nil)
+	assert.ErrorContains(t, err, "elements must be roles")
+	// One reference with two different copy counts is inconsistent.
+	_, err = starlark.Call(&starlark.Thread{}, CardinalityModule.Members["count"], starlark.Tuple{list(role(0, one), role(0, many))}, nil)
+	assert.ErrorContains(t, err, "appears with 1 and with MANY copies")
+	_, err = starlark.Call(&starlark.Thread{}, CardinalityModule.Members["count"], starlark.Tuple{starlark.MakeInt(3)}, nil)
+	assert.ErrorContains(t, err, "must be a population or an iterable")
+}
