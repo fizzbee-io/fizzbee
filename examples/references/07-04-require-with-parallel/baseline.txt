@@ -1,12 +1,12 @@
 Model checking examples/references/07-04-require-with-parallel/Counter.json
 configFileName: examples/references/07-04-require-with-parallel/fizz.yaml
 StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
-Nodes: 454, queued: 0, elapsed: 15.266324ms
-Peak (new): queue=87 pendingActionStarts=5
-Time taken for model checking: 15.390269ms
-Skipping dotfile generation. Too many Nodes: 454
-Valid Nodes: 454 Unique states: 276
+Nodes: 496, queued: 0, elapsed: 56.041065ms
+Peak (new): queue=103 pendingActionStarts=6
+Time taken for model checking: 56.201165ms
+Skipping dotfile generation. Too many Nodes: 496
+Valid Nodes: 496 Unique states: 474
 IsLive: true
-Time taken to check liveness: 1.352006ms
+Time taken to check liveness: 3.431759ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/07-04-require-with-parallel/out/run_2026-12-01_18-26-24
+Writen 1 node files and 1 link files to dir examples/references/07-04-require-with-parallel/out/run_2026-12-25_20-08-35

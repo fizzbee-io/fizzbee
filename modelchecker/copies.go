@@ -71,11 +71,12 @@ func (p *Processor) cappedCopies(action string, role *lib.Role) bool {
 }
 
 // ordinaryThreadsCount is the number of threads that count towards the
-// global max_concurrent_actions: groups of copies are unbounded by it.
+// global max_concurrent_actions: groups of copies are unbounded by it, and
+// parallel branches are part of their action's run, not runs of their own.
 func (p *Process) ordinaryThreadsCount() int {
 	n := 0
 	for _, t := range p.Threads {
-		if t != nil && t.Copies == nil {
+		if t != nil && t.Copies == nil && t.ParentId == 0 {
 			n++
 		}
 	}

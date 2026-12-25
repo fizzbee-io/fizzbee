@@ -1,0 +1,33 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: false
+---
+# JP's example: two serial branches of two steps each interleave, so
+# a == 1 and b == 1 is reachable. The statement after the block runs only
+# once both branches have ended, as the parent's own next step.
+
+action Init:
+    a = 0
+    b = 0
+    after = 0
+
+action Both:
+    parallel:
+        serial:
+            a = 1
+            a = 2
+        serial:
+            b = 1
+            b = 2
+    after = 1
+
+exists assertion BranchesInterleave:
+    return a == 1 and b == 1
+
+exists assertion ParentResumesAsItsOwnStep:
+    return a == 2 and b == 2 and after == 0
+
+always assertion JoinWaitsForAll:
+    return after == 0 or (a == 2 and b == 2)

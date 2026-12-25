@@ -2,11 +2,12 @@ Model checking examples/references/06-07-function-from-parallel-block/Counter.js
 configFileName: examples/references/06-07-function-from-parallel-block/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
-Nodes: 270, queued: 0, elapsed: 10.654667ms
-Time taken for model checking: 10.686167ms
-Skipping dotfile generation. Too many Nodes: 270
-Valid Nodes: 270 Unique states: 207
+Nodes: 360, queued: 0, elapsed: 35.668087ms
+Peak (new): queue=86 pendingActionStarts=4
+Time taken for model checking: 35.763494ms
+Skipping dotfile generation. Too many Nodes: 360
+Valid Nodes: 360 Unique states: 350
 IsLive: true
-Time taken to check liveness: 613.958µs
+Time taken to check liveness: 1.814168ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/06-07-function-from-parallel-block/out/run_2026-10-01_10-55-51
+Writen 1 node files and 1 link files to dir examples/references/06-07-function-from-parallel-block/out/run_2026-12-25_20-08-33

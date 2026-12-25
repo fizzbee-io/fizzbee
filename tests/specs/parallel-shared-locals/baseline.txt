@@ -1,0 +1,15 @@
+Model checking tests/specs/parallel-shared-locals/SharedLocals.json
+configFileName: tests/specs/parallel-shared-locals/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:1 max_concurrent_actions:2 crash_on_yield:false} deadlock_detection:false
+Nodes: 21, queued: 0, elapsed: 1.289811ms
+Peak (new): queue=6 pendingActionStarts=2
+Time taken for model checking: 1.400489ms
+Writen graph dotfile: tests/specs/parallel-shared-locals/out/run_2026-12-25_20-08-14/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/parallel-shared-locals/out/run_2026-12-25_20-08-14/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 21 Unique states: 21
+IsLive: true
+Time taken to check liveness: 279.779µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/parallel-shared-locals/out/run_2026-12-25_20-08-14

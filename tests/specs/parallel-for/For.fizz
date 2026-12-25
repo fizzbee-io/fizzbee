@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: false
+---
+# Each iteration of a parallel for is a branch with its own loop variable.
+
+action Init:
+    seen = {}
+    done = False
+
+action Fan:
+    parallel for i in range(3):
+        seen[i] = 1
+    done = True
+
+exists assertion AnyOrder:
+    return 2 in seen and not 0 in seen
+
+always assertion JoinAfterAll:
+    return not done or len(seen) == 3

@@ -1,0 +1,60 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: true
+---
+# FizzBee 2.0 crash rules for parallel (docs/specs/parallel/ParallelCrash.fizz).
+# One branch works locally; the other calls Server.Handle, a two-step RPC,
+# then finishes locally.
+#   - A crashed branch counts as ended: the parent resumes.
+#   - A branch can crash before its first statement: Handle never runs.
+#   - The parent can crash while parked at the join: its unfinished branches
+#     die with it, even one mid-RPC, and applied effects stay.
+
+import threads
+
+role Server:
+    action Init:
+        self.r1 = False
+        self.r2 = False
+
+    func Handle():
+        self.r1 = True
+        self.r2 = True
+
+action Init:
+    a1 = False
+    a2 = False
+    b2 = False
+    after = False
+    server = Server()
+
+action Coordinator:
+    parallel:
+        serial:
+            a1 = True
+            a2 = True
+        serial:
+            server.Handle()
+            b2 = True
+    after = True
+
+# No branch outlives its parent.
+always assertion NoOrphanBranch:
+    return not threads.inside("Server.Handle") or threads.inside("Coordinator")
+
+# The statement after the block runs only once both branches ended: each
+# finished or crashed, so neither is still inside its body.
+always assertion JoinWaitsForBoth:
+    return not after or not threads.inside("Server.Handle")
+
+exists assertion CrashedBranchCountsAsEnded:
+    return server.r1 and not b2 and after
+
+exists assertion CrashBeforeFirstStep:
+    return not server.r1 and a2 and after
+
+exists assertion ParentCrashAtJoin:
+    return (a2 and server.r1 and not server.r2 and not after and
+            not threads.inside("Server.Handle") and not threads.inside("Coordinator"))

@@ -1,0 +1,34 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: false
+---
+# A parallel block inside a serial branch: the inner join finishes before
+# the outer branch goes on, and the outer parent waits for both.
+
+action Init:
+    c = 0
+    d = 0
+    a2 = False
+    b = 0
+    done = False
+
+action Outer:
+    parallel:
+        serial:
+            parallel:
+                c = 1
+                d = 1
+            a2 = True
+        b = 1
+    done = True
+
+always assertion InnerJoinFirst:
+    return not a2 or (c == 1 and d == 1)
+
+always assertion OuterJoinLast:
+    return not done or (a2 and b == 1)
+
+exists assertion SiblingInterleavesWithInner:
+    return c == 1 and d == 0 and b == 1

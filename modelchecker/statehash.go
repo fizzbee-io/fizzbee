@@ -194,6 +194,12 @@ func (p *Process) HashCode() string {
 		// will be sorted to create the process hash
 		p.CachedThreadHashes[i] = threadHashes[i]
 	}
+	if p.hasBranches() {
+		// Parallel branches: hash the ownership forest, so that which
+		// parent waits for which branches is part of the state.
+		threadHashes = p.treeThreadHashes(threadHashes)
+		copy(p.CachedThreadHashes, threadHashes)
+	}
 
 	e := lib.NewStateEncoder()
 	defer e.Release()
@@ -283,6 +289,74 @@ func (p *Process) HashCode() string {
 	}
 	p.CachedHashCode = hashHex(e.Bytes())
 	return p.CachedHashCode
+}
+
+// treeThreadHashes turns the per-thread hashes of a process with parallel
+// branches into hashes of the ownership forest. A thread's subtree hash
+// covers its own hash and the sorted multiset of its branches' subtree
+// hashes; its context hash adds its parent's context hash, which tells a
+// branch of one parent from the same branch of another. Each slot gets its
+// context hash, so the sorted multiset of them is independent of slot order
+// and ids, and the current thread is still named by its own entry.
+func (p *Process) treeThreadHashes(own []string) []string {
+	children := make(map[int][]int)
+	byId := make(map[int]int)
+	for i, t := range p.Threads {
+		if t != nil {
+			byId[t.Id] = i
+			if t.ParentId != 0 {
+				children[t.ParentId] = append(children[t.ParentId], i)
+			}
+		}
+	}
+	subtree := make([]string, len(p.Threads))
+	var sub func(i int) string
+	sub = func(i int) string {
+		if subtree[i] != "" {
+			return subtree[i]
+		}
+		t := p.Threads[i]
+		kids := make([]string, 0, len(children[t.Id]))
+		for _, c := range children[t.Id] {
+			kids = append(kids, sub(c))
+		}
+		sort.Strings(kids)
+		e := lib.NewStateEncoder()
+		e.WriteString(own[i])
+		e.WriteUvarint(uint64(t.Live))
+		e.WriteUvarint(uint64(len(kids)))
+		for _, k := range kids {
+			e.WriteString(k)
+		}
+		subtree[i] = hashHex(e.Bytes())
+		e.Release()
+		return subtree[i]
+	}
+	context := make([]string, len(p.Threads))
+	var ctx func(i int) string
+	ctx = func(i int) string {
+		if context[i] != "" {
+			return context[i]
+		}
+		t := p.Threads[i]
+		parent := ""
+		if pi, ok := byId[t.ParentId]; ok && t.ParentId != 0 {
+			parent = ctx(pi)
+		}
+		e := lib.NewStateEncoder()
+		e.WriteString(sub(i))
+		e.WriteString(parent)
+		context[i] = hashHex(e.Bytes())
+		e.Release()
+		return context[i]
+	}
+	out := make([]string, len(p.Threads))
+	for i, t := range p.Threads {
+		if t != nil {
+			out[i] = ctx(i)
+		}
+	}
+	return out
 }
 
 // writeReachableRoles writes the roles of p.Roles that the state refers to,

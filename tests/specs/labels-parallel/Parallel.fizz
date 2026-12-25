@@ -8,6 +8,10 @@ options:
 # the last branch is done, whichever branch that is, and leave it in that
 # same step. Then is the statement after the label; Last has nothing after
 # the label, so the thread ends with it.
+# Since FizzBee 2.0 each branch is a thread of its own and the action's
+# thread forks them in its first step, then waits at the join: it is inside
+# region from that step, before any branch ran. The branches are not
+# counted inside region, a label around their parallel block.
 
 import threads
 
@@ -40,10 +44,14 @@ serial action Last:
                 last_steps += 1
 
 always assertion ThenInsideUntilLastBranch:
-    return bool(threads.inside("Then.region")) == (1 <= then_steps and then_steps <= 2)
+    return bool(threads.inside("Then.region")) == (bool(threads.inside("Then")) and then_steps <= 2)
 
 always assertion LastInsideUntilLastBranch:
-    return bool(threads.inside("Last.region")) == (1 <= last_steps and last_steps <= 2)
+    return bool(threads.inside("Last.region")) == (bool(threads.inside("Last")) and last_steps <= 2)
+
+# Only the parked parent counts: one thread, however many branches run.
+always assertion OneThreadInsideRegion:
+    return threads.inside("Then.region").count() <= 1
 
 # The thread is at `then_done = True`, outside the label, only once all
 # three branch steps have run.

@@ -11,6 +11,9 @@ options:
 # it is still inside region and Run, but no longer inside left or Work.
 # Labeled blocks inherit the enclosing flow, so right nests a serial block
 # to keep b = 1 before b = 2.
+# Since FizzBee 2.0 the branches are threads of their own: Run's thread
+# forks them in its first step and waits at the join, inside region and
+# Run from that step on. left, right and Work count the branch threads.
 
 import threads
 
@@ -41,14 +44,15 @@ serial action Run:
             c = 1
 
 always assertion Boundaries:
-    started = a > 0 or b > 0
     joined = a == 2 and b == 2
-    return (bool(threads.inside("Run.region")) == (started and not joined) and
+    running = bool(threads.inside("Run"))
+    return (bool(threads.inside("Run.region")) == (running and not joined) and
+            (not running or c == 0) and
+            (running or not (a > 0 or b > 0) or c == 1) and
             bool(threads.inside("Run.left")) == (a == 1) and
             bool(threads.inside("Work")) == (a == 1) and
             bool(threads.inside("Run.right")) == (b == 1) and
-            bool(threads.at("Run.after")) == (joined and c == 0) and
-            bool(threads.inside("Run")) == (started and c == 0))
+            bool(threads.at("Run.after")) == (joined and c == 0))
 
 # Every order of the two branches is explored, and the join is reached.
 exists assertion LeftDoneRightPending:
