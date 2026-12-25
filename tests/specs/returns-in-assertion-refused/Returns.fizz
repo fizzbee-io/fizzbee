@@ -1,0 +1,15 @@
+# __returns__ is refused in assertions. Action return values aren't part of
+# the state, so the return-2 path below reaches the same state as the
+# return-1 path, and NeverTwo would be checked on only one of them: on 0.6
+# this failed, with returns off the state it would silently pass.
+
+always assertion NeverTwo:
+    return __returns__.get('A', 0) != 2
+
+action Init:
+    x = 0
+
+atomic action A:
+    oneof:
+        return 1
+        return 2

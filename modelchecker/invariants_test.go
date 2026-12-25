@@ -131,3 +131,31 @@ func TestRejectRoleInvariants(t *testing.T) {
 		assert.Contains(t, err.Error(), "unnamed assertion in role 'Server' (line 7)")
 	})
 }
+
+func TestRejectReturnsInAssertions(t *testing.T) {
+	assertion := func(name, expr string) *ast.Invariant {
+		return &ast.Invariant{
+			Name:              name,
+			TemporalOperators: []string{"always"},
+			PyExpr:            expr,
+			SourceInfo:        &ast.SourceInfo{Start: &ast.Position{Line: 4}},
+		}
+	}
+	file := &ast.File{Invariants: []*ast.Invariant{assertion("Ok", "x < 3")}}
+	assert.Nil(t, RejectReturnsInAssertions(file))
+
+	// A longer name that only contains it is fine.
+	file.Invariants = append(file.Invariants, assertion("Other", "my__returns__x == 1"))
+	assert.Nil(t, RejectReturnsInAssertions(file))
+
+	file.Invariants = append(file.Invariants, assertion("Top", "'A' not in __returns__"))
+	file.Roles = []*ast.Role{{Name: "Server", Invariants: []*ast.Invariant{assertion("InRole", "__returns__ == {}")}}}
+	err := RejectReturnsInAssertions(file)
+	if !assert.Error(t, err) {
+		return
+	}
+	assert.Contains(t, err.Error(), "assertion 'Top' (line 4)")
+	assert.Contains(t, err.Error(), "assertion 'InRole' in role 'Server' (line 4)")
+	assert.NotContains(t, err.Error(), "'Ok'")
+	assert.NotContains(t, err.Error(), "'Other'")
+}

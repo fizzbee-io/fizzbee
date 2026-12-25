@@ -1276,6 +1276,10 @@ func loadInputJSON(jsonFilename string) *ast.File {
 		fmt.Printf("FAILED: %s: %v\n", f.GetSourceInfo().GetFileName(), err)
 		os.Exit(1)
 	}
+	if err := modelchecker.RejectReturnsInAssertions(f); err != nil {
+		fmt.Printf("FAILED: %s: %v\n", f.GetSourceInfo().GetFileName(), err)
+		os.Exit(1)
+	}
 	return f
 }
 
