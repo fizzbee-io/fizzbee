@@ -68,16 +68,18 @@ serial action OneofInside:
                     oneof_inside_count -= 1
 
 serial action LabelInOneof:
-    # The label inherits oneof from the enclosing block, so it runs exactly
-    # one of its two statements.
+    # A label inherits the enclosing flow, and a multi-statement block under
+    # oneof must state its modifier, so the label holds an explicit oneof
+    # that runs exactly one of its two statements.
     oneof:
         in_oneof:
-            atomic:
-                in_oneof_count += 1
-                in_oneof_count -= 1
-            atomic:
-                in_oneof_count += 1
-                in_oneof_count -= 1
+            oneof:
+                atomic:
+                    in_oneof_count += 1
+                    in_oneof_count -= 1
+                atomic:
+                    in_oneof_count += 1
+                    in_oneof_count -= 1
         atomic:
             in_oneof_count += 0
 
@@ -85,9 +87,9 @@ serial action OneofInLast:
     oneof_in_last:
         atomic:
             oneof_in_last_count += 1
-        oneof x in [1, 2]:
-            atomic:
-                oneof_in_last_count -= 1
+        x = oneof [1, 2]
+        atomic:
+            oneof_in_last_count -= 1
 
 always assertion Agrees:
     return (threads.inside("IfLast.if_last").count() == if_last_count

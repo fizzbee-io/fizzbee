@@ -76,7 +76,7 @@ role Server:
         return self.data.get(key, None)
 
     action Write:
-        key = any self.pending
+        key = oneof self.pending
         self.data[key] = self.pending[key]
 ```
 
@@ -125,8 +125,8 @@ always eventually assertion Progress:      # always makes progress (needs strong
 ### Nondeterminism
 
 ```python
-x = any [1, 2, 3]             # pick any element (disables action if empty)
-x = any items                  # pick any element from collection
+x = oneof [1, 2, 3]             # pick any element (disables action if empty)
+x = oneof items                  # pick any element from collection
 ```
 
 ### Guards
@@ -164,7 +164,7 @@ id = IDS.fresh()
 
 # Interchangeable pool (task content, colors, etc.)
 TEXTS = symmetry.nominal(name="task", limit=3)
-v = any TEXTS.choices()    # grows naturally: 1 choice first, then more
+v = oneof TEXTS.choices()    # grows naturally: 1 choice first, then more
 
 # Symmetric roles (N! reduction for N instances)
 symmetric role Worker:
@@ -203,7 +203,7 @@ role Node:
 5. **Lists break symmetry**: use `bag()` not `[]` for symmetric role instances
 6. **Function call syntax**: extract to variable before using in expressions
 7. **No `is` operator**: use `== None`, not `is None`
-8. **`any` on empty**: disables the action (no `require len > 0` needed)
+8. **`oneof` on empty**: disables the action (no `require len > 0` needed)
 9. **Modifier order**: `atomic fair action` — never `fair atomic action`
 10. **Functions from top-level serial actions**: not allowed — wrap in `atomic` or move into a role
 
@@ -268,6 +268,6 @@ action Hire:
     employees.add(Employee())
 
 action Fire:
-    target = any [e for e in employees if e.active]
+    target = oneof [e for e in employees if e.active]
     employees = bag([e for e in employees if e.__id__ != target.__id__])
 ```

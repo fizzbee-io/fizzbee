@@ -148,7 +148,7 @@ an assertion's return, so they can still be used as names elsewhere.
 - `return` - Return from function/action
 - `pass` - No-op (explicitly enables action)
 - `require` - Guard clause (disables action if false)
-- `oneof` - Nondeterministic choice (preferred; `any` is deprecated alias)
+- `oneof` - Nondeterministic choice
 - `` `checkpoint` `` - Visualization breakpoint (backtick syntax)
 
 ### State and Scope
@@ -720,6 +720,42 @@ action Example:
             step2 = True
             step3 = True
 ```
+
+### Blocks Nested Under `parallel` or `oneof`
+
+A block with more than one statement whose nearest stated modifier is
+`parallel` or `oneof` must state its own modifier. That covers a branch of
+`parallel:` or `oneof:`, the body of a `parallel for`, and any `if`, `elif`,
+`else`, `for` or `while` body, or labeled block, inside one of those that has
+no modifier of its own. A bare one is a parse error, in atomic actions too:
+
+```python
+action Fanout:
+    parallel for n in nodes:
+        # Error: two statements and no modifier. Before 2.0 each statement
+        # silently ran as its own branch.
+        resp = send(n)
+        replies[n] = resp
+
+action FanoutFixed:
+    parallel for n in nodes:
+        serial:                 # one after another, within each branch
+            resp = send(n)
+            replies[n] = resp
+
+action Choose:
+    oneof:
+        if x == 0:
+            atomic:             # without it, only one of the two would run
+                x = 1
+                y = 1
+        x = 2
+```
+
+Pick `serial:` (one after another), `atomic:` (as one step), `parallel:`
+(each statement its own branch) or `oneof:` (only one of them runs). A
+single-statement block needs no modifier, and blocks under `serial:` or
+`atomic:` inherit the flow as before.
 
 ---
 
@@ -1586,23 +1622,20 @@ fair action Choose:
     value = fair oneof options
 ```
 
-### Concise vs Block Form
+### Choosing a Value Before a Block
 
-`oneof` has two forms. **Prefer the concise form** — it keeps code flat and readable:
+To run a block with a chosen value, assign the choice and write the block's
+statements after it:
 
 ```python
-# ✅ Concise form (preferred): assigns and continues
 n = oneof nodes
 require status[n] == "active"
 status[n] = "done"
-
-# Block form: runs indented block for chosen value
-oneof n in nodes:
-    require status[n] == "active"
-    status[n] = "done"
 ```
 
-Both are semantically equivalent. The block form is the older pattern; the concise form avoids unnecessary indentation.
+The loop-like block form `oneof n in nodes:` (and `any n in nodes:`) was
+removed in FizzBee 2.0 and is now a parse error. It chose one value; it never
+iterated. To run a block once for every value, use `for n in nodes:`.
 
 ### Oneof: Two Meanings
 
@@ -1623,8 +1656,9 @@ Both mean "nondeterministically pick one". The syntax makes the semantics clear:
 - `x = oneof collection` → pick an element (existential choice)
 - `oneof:` block → pick a branch (disjunctive choice)
 
-**Note**: `any` is a deprecated alias for the existential form (`x = oneof collection`).
-It still works but emits a `DeprecationWarning`. Prefer `oneof`.
+**Note**: `any` is no longer an alias of `oneof` (removed in FizzBee 2.0). It is
+only Python's builtin. `x = any collection` and `x = any(...)` are parse errors
+that suggest `x = oneof collection`, or `x = bool(any(...))` for the builtin.
 
 ---
 
@@ -2905,9 +2939,9 @@ Plus everything Starlark provides: `len`, `range`, `min`, `max`,
 `sorted`, `reversed`, `zip`, `enumerate`, `all`, `print`, `type`, `int`, `str`,
 `bool`, `float`, `list`, `dict`, `set`, `tuple`.
 
-**Note on `any`**: `any` is a reserved keyword in FizzBee (deprecated alias
-for `oneof`). The Python `any([...])` predicate form is a **parse error**.
-Use `len([x for x in xs if cond]) > 0` instead.
+**Note on `any`**: `any` is Python's builtin, as in `if any([v > 0 for v in xs]):`.
+On the right side of an assignment it is a parse error in FizzBee 2.0, because
+before 2.0 `x = any ...` meant `x = oneof ...`. Write `x = bool(any(...))`.
 
 ### `math` module
 
