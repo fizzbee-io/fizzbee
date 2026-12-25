@@ -163,7 +163,7 @@ fizz install-skills --remove
 **Without a local fizzbee install**, you can use the standalone script instead:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/fizzbee-io/fizzbee/main/install-claude-skills.sh | bash
+curl -fsSL https://raw.githubusercontent.com/fizzbee-io/fizzbee/release/0.x/install-claude-skills.sh | bash
 ```
 
 ## Keeping Skills Up to Date

@@ -33,7 +33,7 @@ if [[ $# -gt 0 ]]; then
       shift  # remove subcommand from $@
 
       _FIZZ_REPO="fizzbee-io/fizzbee"
-      _FIZZ_BRANCH="main"
+      _FIZZ_BRANCH="release/0.x"
       _FIZZ_RAW="https://raw.githubusercontent.com/${_FIZZ_REPO}/${_FIZZ_BRANCH}"
       _FIZZ_SKILLS_DIR="${HOME}/.claude/skills"
       _FIZZ_DOCS_DIR="${_FIZZ_SKILLS_DIR}/fizzbee-docs"
