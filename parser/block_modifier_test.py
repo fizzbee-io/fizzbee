@@ -146,6 +146,16 @@ class Rejected(unittest.TestCase):
             "        b = 2\n"))
         self.assertIn(f"inherits the parallel at line {FIRST + 1}", msg)
 
+    def test_nested_labels_without_modifier(self):
+        msg = self.error(action(
+            "    parallel:\n"
+            "        outer:\n"
+            "            inner:\n"
+            "                a = 1\n"
+            "                b = 1\n"
+            "        b = 2\n"))
+        self.assertIn("the labeled block `inner:` has 2 statements", msg)
+
     def test_reports_every_block(self):
         msg = self.error(action(
             "    parallel for i in [1, 2]:\n"
@@ -220,6 +230,35 @@ class Accepted(unittest.TestCase):
             "            a = i\n"
             "            b = i\n"
             "        b = 3\n"))
+
+    def test_loops_with_own_modifier_reset_inheritance(self):
+        self.ok(action(
+            "    parallel:\n"
+            "        atomic while a < 2:\n"
+            "            if a == 0:\n"
+            "                a = 1\n"
+            "                b = 1\n"
+            "            else:\n"
+            "                a = 2\n"
+            "                b = 2\n"
+            "        serial for i in [1, 2]:\n"
+            "            for j in [1, 2]:\n"
+            "                a = j\n"
+            "                b = j\n"))
+
+    def test_label_holding_a_modifier(self):
+        # A label inherits the flow, so under oneof it holds an explicit
+        # block; nested labels inside that block inherit from it.
+        self.ok(action(
+            "    oneof:\n"
+            "        outer:\n"
+            "            oneof:\n"
+            "                inner:\n"
+            "                    serial:\n"
+            "                        a = 1\n"
+            "                        b = 1\n"
+            "                a = 2\n"
+            "        a = 3\n"))
 
     def test_choice_assignment_under_parallel(self):
         # A oneof choice is a statement, not a block.

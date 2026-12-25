@@ -28,6 +28,12 @@ print_version() {
   fi
 }
 
+# Handled before anything else, so it creates no temp file.
+if [[ "${1:-}" == "--version" ]]; then
+  print_version
+  exit 0
+fi
+
 temp_output=$(mktemp)
 
 MBT_GEN_ZIP="${MBT_GEN_ZIP:-$SCRIPT_DIR/bazel-bin/mbt/generator/generator_bin.zip}"
@@ -35,11 +41,6 @@ MBT_GEN_ZIP="${MBT_GEN_ZIP:-$SCRIPT_DIR/bazel-bin/mbt/generator/generator_bin.zi
 # --- SUBCOMMAND HANDLING ---
 if [[ $# -gt 0 ]]; then
   case "$1" in
-    --version)
-      print_version
-      exit 0
-      ;;
-
     mbt-scaffold)
       shift  # remove subcommand from $@
       "python3" "$MBT_GEN_ZIP" "$@" > "$temp_output" || {

@@ -16,6 +16,7 @@ def block_choice_error(line, keyword, fairness, targets, collection):
         f"      {targets} = {fair}oneof {collection}\n"
         f"      ...body...\n"
         f"  Use `{targets} = {fair}oneof {collection} if <condition>` to choose only among values that qualify.\n"
+        f"  In a serial block, put the choice and the body under atomic: if they must run as one step.\n"
         f"  To run the body once for every item instead, use a loop:\n"
         f"      for {targets} in {collection}:"
     )

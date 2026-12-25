@@ -71,6 +71,9 @@ class AnyAssignTest(unittest.TestCase):
             parse(HEADER + role)
         self.assertIn("self.ok = bool(any(xs))", str(cm.exception))
 
+    def test_tuple_target(self):
+        self.assertIn("a, b = oneof [(1, 2)]", self.error("    a, b = any [(1, 2)]\n"))
+
     def test_oneof_still_parses(self):
         stmts = list(any_stmts(parse_action("    y = oneof xs if y != x\n")))
         self.assertEqual(len(stmts), 1)
@@ -104,6 +107,7 @@ class BlockChoiceTest(unittest.TestCase):
         self.assertIn("y = oneof xs", msg)
         self.assertIn("for y in xs:", msg)
         self.assertIn("not once per item", msg)
+        self.assertIn("atomic:", msg)
 
     def test_any_block(self):
         msg = self.error("    any y in xs:\n        x = y\n")
