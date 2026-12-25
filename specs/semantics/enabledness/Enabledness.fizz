@@ -1,0 +1,303 @@
+---
+# Enabledness.fizz: one action, run step by step under the FizzBee 2.0
+# rules, next to the 0.x rule the migration warning compares against.
+#
+# Init picks a small program (every program of length LEN over OPS), its
+# flow (serial or atomic), and the option each choice takes. Each thread
+# runs that program; Step runs one thread for one step, the way
+# modelchecker/thread.go will: a "progress" flag decides yields, the 0.x
+# enabled flag is kept beside it for the warning, and a per-thread carry
+# moves the 0.x flag across a yield that only 2.0 has (right after a
+# choice). The assertions compare what the steps did with three plain
+# reference functions over the whole path.
+#
+# Run:  ./fizz specs/semantics/enabledness/Enabledness.fizz
+# Mutants (each must FAIL), e.g.:
+#   ./fizz --preinit-hook 'BUG = "shared_carry"' .../Enabledness.fizz
+deadlock_detection: false
+options:
+  crash_on_yield: false
+---
+
+LEN = 3            # instructions per program, before the implicit end
+THREADS = 2        # threads running the same program in one state
+BUG = "none"       # a plausible implementation bug (see mutants below)
+
+# Instructions:
+#   write        a simple statement (x = 1). Enables in 0.x, yields in serial.
+#   pass         enables in 0.x, never yields.
+#   choose       x = oneof [0, 1]. 2.0: ends a step in serial. 0.x: neither
+#                enables nor yields, and clears ThreadProgress.
+#   empty        x = oneof [] (or oneof xs if c with nothing qualifying).
+#   if_false     an if whose condition is false (or an empty for). Control.
+#   require_ok   a require that holds. Control; clears ThreadProgress in 0.x.
+#   require_alt0 a require that holds only if the last choice took 0.
+#   require_fail a require that fails.
+#   ret          a bare early return: ends the action.
+OPS = ["write", "pass", "choose", "empty", "if_false",
+       "require_ok", "require_alt0", "require_fail", "ret"]
+SERIAL = "serial"
+ATOMIC = "atomic"
+RUNNING = "running"
+DONE = "done"
+DISABLED = "disabled"
+
+# The carry, per thread: where the 0.x step stands at a 2.0 yield.
+CARRY_NONE = 0      # 0.x would also yield here
+CARRY_PENDING = 1   # 0.x would still be in its step, and nothing enabled it
+CARRY_ENABLED = 2   # 0.x would still be in its step, already enabled
+
+# Mutants, each a bug the assertions must catch:
+#   warn_at_choice   check the 0.x flag at a 2.0-only yield instead of
+#                    carrying it (warns on x = oneof xs; y = x).
+#   shared_carry     keep the carry on the process, not on the thread.
+#   no_choice_yield  0.x yield rule: a choice joins the next statement.
+#   control_yields   one flag for enabledness and yields, starting enabled
+#                    (the Nov 9 prototype): every control statement yields.
+#   legacy_tp        forget that require and choose clear ThreadProgress.
+#   if_disables      0.x enabledness: a step with no simple statement is
+#                    disabled.
+#   no_old_control_yield  forget that 0.x yields after a control statement
+#                    when pass ran earlier in the step.
+BUGS = ["none", "warn_at_choice", "shared_carry", "no_choice_yield",
+        "control_yields", "legacy_tp", "if_disables", "no_old_control_yield"]
+
+
+# --- The references: the rules, over a whole path -----------------------------
+
+def aborts(ins, alt):
+    return ins == "empty" or ins == "require_fail" or (ins == "require_alt0" and alt != 0)
+
+def ref_outcome(prog, opts):
+    # 2.0: only require, an empty oneof (or a symmetry limit) disables.
+    alt = 0
+    k = 0
+    for ins in prog:
+        if aborts(ins, alt):
+            return DISABLED
+        if ins == "choose":
+            alt = opts[k]
+            k += 1
+        if ins == "ret":
+            return DONE
+    return DONE
+
+def ref_yields(prog, opts, flow):
+    # 2.0: in a serial block every simple statement and every choice ends a
+    # step; pass and control statements don't. Atomic never yields. Gives
+    # the pc after each yield, up to the end or the first abort.
+    out = []
+    alt = 0
+    k = 0
+    for pc in range(len(prog)):
+        ins = prog[pc]
+        if aborts(ins, alt) or ins == "ret":
+            return out
+        if ins == "choose":
+            alt = opts[k]
+            k += 1
+        if flow == SERIAL and (ins == "write" or ins == "choose") and pc + 1 < len(prog):
+            out.append(pc + 1)
+    return out
+
+def ref_old_dropped(prog, opts, flow):
+    # 0.x (v0.6.0, after #496): in serial a step ends only after a simple
+    # statement (write). A step that completes without aborting is dropped
+    # when nothing in it enabled (write, pass) and it is the action's first
+    # step or ran a require or a choice (both clear ThreadProgress).
+    alt = 0
+    k = 0
+    first = True
+    enabled = False
+    tp = False
+    for pc in range(len(prog)):
+        ins = prog[pc]
+        if aborts(ins, alt):
+            return False
+        if ins == "ret":
+            break
+        if ins == "choose":
+            alt = opts[k]
+            k += 1
+            tp = False
+            if pc == len(prog) - 1:
+                # A choice that ends the action: its fork only drains the
+                # end of the block, and Thread.Execute keeps it enabled.
+                enabled = True
+        elif ins == "require_ok" or ins == "require_alt0":
+            tp = False
+        elif ins == "write" or ins == "pass":
+            enabled = True
+        # A statement other than pass or a choice yields if the step has
+        # enabled, so after pass even a control statement yields.
+        if flow == SERIAL and ins != "pass" and ins != "choose" and enabled and pc + 1 < len(prog):
+            first = False
+            enabled = False
+            tp = True
+    return not enabled and (first or not tp)
+
+
+# --- The design: one step of one thread ---------------------------------------
+
+def run_step(prog, opts, flow, t, shared, bug):
+    # t: the thread (pc, choices taken, carry). shared: the process-level
+    # carry, used only by the shared_carry mutant. Returns the new thread,
+    # the new shared carry, whether the step ran, the yield pc or -1, the
+    # outcome, and whether it warns.
+    pc = t["pc"]
+    k = t["k"]
+    alt = t["alt"]
+    carry = t["carry"]
+    if bug == "shared_carry":
+        carry = shared
+    progress = False        # 2.0: decides yields
+    old_en = False          # 0.x Enabled, for the warning
+    tp = t["started"]       # 0.x ThreadProgress: true for a continuation
+    choice_yield = False
+    outcome = RUNNING
+    for i in range(len(prog) + 1):
+        if pc == len(prog):
+            outcome = DONE
+            break
+        ins = prog[pc]
+        if aborts(ins, alt):
+            outcome = DISABLED
+            break
+        if ins == "ret":
+            outcome = DONE
+            break
+        pc += 1
+        if ins == "write":
+            progress = True
+            old_en = True
+        elif ins == "pass":
+            progress = True
+            old_en = True
+            continue                      # pass never yields
+        elif ins == "choose":
+            alt = opts[k]
+            k += 1
+            tp = False
+            if pc == len(prog):
+                old_en = True             # 0.x keeps a choice that ends the action
+            if flow == SERIAL and bug != "no_choice_yield":
+                progress = True
+                choice_yield = True
+        elif ins == "require_ok" or ins == "require_alt0":
+            tp = False
+        if bug == "legacy_tp":
+            tp = t["started"]
+        is_control = ins == "if_false" or ins == "require_ok" or ins == "require_alt0"
+        if flow == SERIAL and pc < len(prog):
+            if is_control and bug != "control_yields":
+                if old_en and bug != "no_old_control_yield":
+                    # 0.x yields here (pass ran earlier in the step); 2.0
+                    # doesn't. The 0.x step ends enabled; a new one starts.
+                    old_en = False
+                    tp = True
+                    carry = CARRY_NONE
+                continue                  # control statements never yield
+            if progress or bug == "control_yields":
+                outcome = RUNNING
+                break
+        if pc < len(prog):
+            choice_yield = False          # the step went on past the choice
+    if outcome == RUNNING and pc == len(prog):
+        outcome = DONE
+    warn = False
+    if outcome != DISABLED:
+        if outcome == RUNNING and choice_yield and bug != "warn_at_choice":
+            # A yield only 2.0 has: 0.x would still be in this step, and
+            # the choice cleared ThreadProgress, so it drops the step unless
+            # something enabled it. Carry that into the next step.
+            if old_en or carry == CARRY_ENABLED:
+                carry = CARRY_ENABLED
+            else:
+                carry = CARRY_PENDING
+        else:
+            # The 0.x step ends here too.
+            warn = carry != CARRY_ENABLED and not old_en and (not tp or carry == CARRY_PENDING)
+            carry = CARRY_NONE
+    if bug == "if_disables" and not old_en and outcome != DISABLED and not t["started"]:
+        outcome = DISABLED
+    nt = {"pc": pc, "k": k, "alt": alt, "carry": carry, "started": True}
+    if bug == "shared_carry":
+        shared = carry
+        nt["carry"] = CARRY_NONE
+    yp = -1
+    if outcome == RUNNING:
+        yp = pc
+    return nt, shared, yp, outcome, warn
+
+def all_opts(n):
+    out = [()]
+    for i in range(n):
+        nxt = []
+        for o in out:
+            nxt.append(o + (0,))
+            nxt.append(o + (1,))
+        out = nxt
+    return out
+
+
+atomic action Init:
+    prog = ()
+    for i in range(LEN):
+        op = oneof OPS
+        prog = prog + (op,)
+    flow = oneof [SERIAL, ATOMIC]
+    nchoose = len([ins for ins in prog if ins == "choose"])
+    threads = []
+    for i in range(THREADS):
+        o = oneof all_opts(nchoose)
+        threads.append({"pc": 0, "k": 0, "alt": 0, "carry": CARRY_NONE, "started": False,
+                        "opts": o, "status": RUNNING, "yields": [], "warned": False})
+    shared = CARRY_NONE
+
+
+atomic action Step:
+    i = oneof [j for j in range(THREADS) if threads[j]["status"] == RUNNING]
+    th = threads[i]
+    t = {"pc": th["pc"], "k": th["k"], "alt": th["alt"], "carry": th["carry"], "started": th["started"]}
+    res = run_step(prog, th["opts"], flow, t, shared, BUG)
+    nt = res[0]
+    shared = res[1]
+    if res[3] == DISABLED and not th["started"]:
+        # The whole action is disabled from this state: it never ran.
+        # Recorded so the assertion can see it; a real checker drops it.
+        threads[i] = dict(th, status=DISABLED)
+    else:
+        yields = list(th["yields"])
+        if res[2] >= 0:
+            yields.append(res[2])
+        status = res[3]
+        if status == DISABLED:
+            # A failed require after a yield parks the thread for good here
+            # (nothing else in this spec can make it hold).
+            status = DISABLED
+        threads[i] = {"pc": nt["pc"], "k": nt["k"], "alt": nt["alt"], "carry": nt["carry"],
+                      "started": True, "opts": th["opts"], "status": status,
+                      "yields": yields, "warned": th["warned"] or res[4]}
+
+
+always assertion OnlyRequireOrEmptyOneofDisables:
+    for th in threads:
+        if th["status"] != RUNNING and th["status"] != ref_outcome(prog, th["opts"]):
+            return False
+    return True
+
+always assertion YieldsAfterSimpleStatementsAndChoicesOnly:
+    for th in threads:
+        if th["status"] == RUNNING:
+            continue
+        if th["yields"] != ref_yields(prog, th["opts"], flow):
+            return False
+    return True
+
+always assertion WarnsExactlyWhen0xWouldHaveDropped:
+    for th in threads:
+        if th["status"] == RUNNING:
+            continue
+        if th["warned"] != ref_old_dropped(prog, th["opts"], flow):
+            return False
+    return True

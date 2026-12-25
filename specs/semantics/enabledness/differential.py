@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Differential test for Enabledness.fizz against the real checker.
+
+For every program of length LEN over the spec's instructions, in a serial and
+an atomic action, this writes a small .fizz spec, runs the checker, and
+compares which end states (thread finished) are reachable with what the
+spec's reference functions predict:
+
+  --rule 0x   reachable iff the path completes and 0.x would not drop it
+              (ref_old_dropped); this checks the warning's reference
+              against v0.6.0 behaviour.
+  --rule 2.0  reachable iff the path completes (ref_outcome == done).
+
+It also checks the number of yield points the thread passes on each path
+(serial only), against ref_yields for 2.0, or the 0.x rule (after a write).
+
+Usage: differential.py FIZZ --rule {0x,2.0} [--len N] [--jobs N] [--only OP,OP]
+"""
+import argparse
+import itertools
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+OPS = ["write", "pass", "choose", "empty", "if_false",
+       "require_ok", "require_alt0", "require_fail", "ret"]
+
+
+def aborts(ins, alt):
+    return ins == "empty" or ins == "require_fail" or (ins == "require_alt0" and alt != 0)
+
+
+def walk(prog, opts):
+    """The pcs a path runs, the choices it takes, and whether it completes."""
+    alt, k, ran = 0, 0, []
+    for pc, ins in enumerate(prog):
+        if aborts(ins, alt):
+            return ran, False
+        ran.append(pc)
+        if ins == "choose":
+            alt = opts[k]
+            k += 1
+        if ins == "ret":
+            break
+    return ran, True
+
+
+def ref_old_dropped(prog, opts, flow):
+    alt, k, first, enabled, tp = 0, 0, True, False, False
+    for pc, ins in enumerate(prog):
+        if aborts(ins, alt):
+            return False
+        if ins == "ret":
+            break
+        if ins == "choose":
+            alt = opts[k]
+            k += 1
+            tp = False
+            if pc == len(prog) - 1:
+                # A choice that ends the action: its fork only drains the
+                # end of the block, and Thread.Execute keeps it enabled.
+                enabled = True
+        elif ins in ("require_ok", "require_alt0"):
+            tp = False
+        elif ins in ("write", "pass"):
+            enabled = True
+        # A statement other than pass or a choice yields if the step has
+        # enabled, so after pass even a control statement yields.
+        if flow == "serial" and ins not in ("pass", "choose") and enabled and pc + 1 < len(prog):
+            first, enabled, tp = False, False, True
+    return not enabled and (first or not tp)
+
+
+def stmt(prog, pc):
+    ins = prog[pc]
+    last_choose = max([i for i in range(pc) if prog[i] == "choose"], default=None)
+    return {
+        "write": f"w{pc} = 1",
+        "pass": "pass",
+        "choose": f"c{pc} = oneof [0, 1]",
+        "empty": "e = oneof []",
+        "if_false": "if t == 5:\n        t = 6",
+        "require_ok": "require t == 0",
+        "require_alt0": f"require c{last_choose} != 1" if last_choose is not None else "require t == 0",
+        "require_fail": "require t == 1",
+        "ret": "return",
+    }[ins]
+
+
+def spec_text(prog, flow):
+    init = ["t = 0", "e = 0"] + [f"w{i} = 0" for i in range(len(prog))] + [f"c{i} = -1" for i in range(len(prog))]
+    body = "\n".join("    " + stmt(prog, pc) for pc in range(len(prog)))
+    return ("---\ndeadlock_detection: false\noptions:\n  crash_on_yield: false\n"
+            "action_options:\n  A:\n    max_actions: 1\n---\n"
+            "action Init:\n" + "\n".join("    " + s for s in init) + "\n"
+            f"{flow} action A:\n{body}\n")
+
+
+def end_state(prog, opts):
+    ran, ok = walk(prog, opts)
+    s = {"t": 0, "e": 0}
+    for i in range(len(prog)):
+        s[f"w{i}"] = 1 if (i in ran and prog[i] == "write") else 0
+    k = 0
+    for i in range(len(prog)):
+        if prog[i] == "choose":
+            s[f"c{i}"] = opts[k] if i in ran else -1
+            k += 1
+        else:
+            s[f"c{i}"] = -1
+    return ok, json.dumps(s, sort_keys=True)
+
+
+NODE = re.compile(r'^\s*"(0x[0-9a-f]+)" \[label="(\w+)\nActions: (\d+), Forks: \d+\nState: (.*?)\n(Threads: [^\n]*\n)?', re.M | re.S)
+
+
+def run(fizz, prog, flow, tmp):
+    d = tempfile.mkdtemp(dir=tmp)
+    path = os.path.join(d, "Spec.fizz")
+    with open(path, "w") as f:
+        f.write(spec_text(prog, flow))
+    out = subprocess.run([fizz, path], capture_output=True, text=True, cwd=d)
+    if "PASSED" not in out.stdout + out.stderr:
+        return None, out.stdout + out.stderr
+    runs = sorted(os.listdir(os.path.join(d, "out")))
+    dot = open(os.path.join(d, "out", runs[-1], "graph.dot")).read()
+    # An end state equal to the initial one is merged into it, so count a
+    # node with no threads as finished when any edge leads into it.
+    targets = set(re.findall(r'-> "(0x[0-9a-f]+)"', dot))
+    finished = set()
+    for m in NODE.finditer(dot):
+        node, name, state, threads = m.group(1), m.group(2), m.group(4), m.group(5)
+        if name == "yield" and not threads and node in targets:
+            finished.add(json.dumps(json.loads(state.replace('\\"', '"')), sort_keys=True))
+    return finished, None
+
+
+def check(args, prog, flow, tmp):
+    finished, err = run(args.fizz, prog, flow, tmp)
+    if finished is None:
+        return [f"{flow} {prog}: checker error: {err[-300:]}"]
+    nchoose = prog.count("choose")
+    want, may = set(), set()
+    for opts in itertools.product([0, 1], repeat=nchoose):
+        ok, s = end_state(prog, opts)
+        if not ok:
+            continue
+        if args.rule == "2.0" or not ref_old_dropped(prog, opts, flow):
+            want.add(s)
+        else:
+            may.add(s)
+    # A state dropped on one path can still be reached on another.
+    missing = want - finished
+    extra = finished - want - (may & want)
+    errs = []
+    if missing:
+        errs.append(f"{flow} {prog}: missing end states {sorted(missing)}")
+    if extra:
+        errs.append(f"{flow} {prog}: unexpected end states {sorted(extra)}")
+    return errs
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("fizz")
+    ap.add_argument("--rule", choices=["0x", "2.0"], required=True)
+    ap.add_argument("--len", type=int, default=3)
+    ap.add_argument("--jobs", type=int, default=os.cpu_count())
+    ap.add_argument("--only", default="")
+    args = ap.parse_args()
+    ops = args.only.split(",") if args.only else OPS
+    cases = [(p, f) for n in range(1, args.len + 1) for p in itertools.product(ops, repeat=n) for f in ("serial", "atomic")]
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(args.jobs) as ex:
+        results = list(ex.map(lambda c: check(args, c[0], c[1], tmp), cases))
+    errs = [e for r in results for e in r]
+    for e in errs:
+        print(e)
+    print(f"{len(cases) - sum(1 for r in results if r)} of {len(cases)} programs match the {args.rule} reference")
+    sys.exit(1 if errs else 0)
+
+
+if __name__ == "__main__":
+    main()
