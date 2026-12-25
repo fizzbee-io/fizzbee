@@ -117,11 +117,6 @@ func (p *Process) stateRoots() []starlark.Value {
 			}
 		}
 	}
-	if !excludeReturnsFromState {
-		for _, v := range p.Returns {
-			roots = append(roots, v)
-		}
-	}
 	return roots
 }
 
@@ -784,13 +779,6 @@ func (p *Process) visitRoleRefs(visit func(r *lib.Role, population bool, where s
 		r.Params.EachField(func(name string, pv starlark.Value) {
 			check(pv, false, "Param "+r.RefStringShort()+"."+name)
 		})
-	}
-	// Returns are part of the state unless excluded: a returned group is an
-	// individual reference like any other.
-	if !excludeReturnsFromState {
-		for name, v := range p.Returns {
-			check(v, false, "Return "+name)
-		}
 	}
 	checkFrame := func(f *CallFrame, where string) {
 		if f == nil {

@@ -1323,13 +1323,14 @@ formulas: `return (phase == 1) unless self.done` only looks at states from
 the instance's creation on.
 
 **What counts as alive.** An instance is alive while it can be reached from
-the state: a global, another role's field, a message, a value an action
-returned, or a local of a thread that is still running (so a running
-action keeps its role alive until it ends). It is deleted at the step
-where it stops being reachable. A role held only by a thread that
-crashes is deleted at the crash. An instance created and dropped inside
-one atomic step is never seen between steps, and its assertion is
-skipped.
+the state: a global, another role's field, a message, or a local of a
+thread that is still running (so a running action keeps its role alive
+until it ends). It is deleted at the step where it stops being reachable.
+A role held only by a thread that crashes is deleted at the crash. A
+value an action returns isn't part of the state, so a role held only by
+a return is deleted at the step that returns it. An instance created and
+dropped inside one atomic step (or created and only returned) is never
+seen between steps, and its assertion is skipped.
 
 **After deletion.** The rest of the system keeps running, under the same
 fairness, and the assertion keeps being checked:
