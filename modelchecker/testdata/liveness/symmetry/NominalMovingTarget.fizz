@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+---
+# Three nominal ids, one is the target, and the target can move (unfairly).
+# A strongly fair choice picks an id; picking the target finishes. A run can
+# pick every id infinitely often while the target always moves away first,
+# so Done is violated. The reduced graph alone misses it.
+IDS = symmetry.nominal(name="id", limit=3)
+
+action Init:
+    ids = set([IDS.fresh(), IDS.fresh(), IDS.fresh()])
+    target = any ids
+    done = False
+    flips = 0
+
+atomic action Move:
+    require not done
+    target = any [x for x in ids if x != target]
+
+atomic fair<strong> action Step:
+    require not done
+    v = fair any ids
+    if v == target:
+        done = True
+    else:
+        flips = 1 - flips
+
+eventually always assertion Done:
+    return done

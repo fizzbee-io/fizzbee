@@ -1,0 +1,31 @@
+---
+deadlock_detection: false
+---
+# Two nominal ids. A token alternates between them (Pass). Step picks an id
+# with a strongly fair choice and finishes only if it picks the holder.
+# Concretely: holder=a, pick b; Pass; holder=b, pick a; Pass; ... picks both
+# ids infinitely often yet never the holder, so Done is violated.
+# With reduction, Pass is a self loop that swaps the ids, and the reduced loop
+# only ever shows the option "v=id1", so the fair choice looks starved.
+IDS = symmetry.nominal(name="id", limit=2)
+
+action Init:
+    ids = set([IDS.fresh(), IDS.fresh()])
+    holder = any ids
+    done = False
+    flips = 0
+
+atomic action Pass:
+    require not done
+    holder = [x for x in ids if x != holder][0]
+
+atomic fair<strong> action Step:
+    require not done
+    v = fair any ids
+    if v == holder:
+        done = True
+    else:
+        flips = 1 - flips
+
+eventually always assertion Done:
+    return done

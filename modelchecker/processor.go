@@ -1055,6 +1055,11 @@ type Node struct {
 	// lazy: with --experimental_lazy_fork, the action this node will run,
 	// set until the node is dequeued and materializeLazy forks the parent.
 	lazy *lazyAction `json:"-"`
+
+	// symCanon maps this node's symmetric values to the canonical values of
+	// the permutation that gave its canonical hash (prefix -> id -> id).
+	// Set by findVisitedSymmetricState when symmetry reduction is on.
+	symCanon SymRenaming
 }
 
 // pathNode is a single entry in the no-graph mode's action-name chain. It
@@ -1132,6 +1137,12 @@ type Link struct {
 	// values can reach the same stored state.
 	Born []*lib.Role
 	Died []*lib.Role
+
+	// SymRename maps the symmetric values of Node, the stored representative
+	// this link was deduplicated to, to the values of the concrete successor
+	// the action actually produced: a permutation of the values it names.
+	// Nil when they are the same.
+	SymRename SymRenaming
 }
 
 // linkWeight is a link's weight for probability purposes: an unrecorded
@@ -1242,12 +1253,23 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 	parent.Outbound = append(parent.Outbound, newOutLink)
 
 	newOutLink.ThreadsMap = n.CreateNewToOldThreadIndexMap(other)
+	if n.symCanon != nil || other.symCanon != nil {
+		// stored --other.symCanon--> canonical --inverse(n.symCanon)--> concrete
+		newOutLink.SymRename = other.symCanon.then(n.symCanon.inverse()).completed()
+	}
 
+	if duplicateHook != nil {
+		duplicateHook(n, other, newOutLink)
+	}
 	n.Process = nil
 	n.Inbound = nil
 	n.Outbound = nil
 	n.DuplicateOf = other
 }
+
+// duplicateHook, set by tests, sees each deduplicated successor n before
+// its process is dropped, with the stored node and the new link.
+var duplicateHook func(n, other *Node, link *Link)
 
 func (n *Node) CreateNewToOldThreadIndexMap(other *Node) map[int]int {
 	// Create a threads map to map the thread index of the original node to the thread index of the new node
@@ -3264,23 +3286,30 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	p.publishYieldPoint(crashNode, nil)
 }
 
-func (p *Process) getSymmetryTranslations() []string {
-	//fmt.Println("\nCalculating symmetry translations for process:", p.Name)
+// getSymmetryTranslationsWithPerm returns p's hash under each symmetry
+// permutation, and the renaming of the permutation with the smallest hash,
+// the one minHashCode picks (the first of equal hashes).
+func (p *Process) getSymmetryTranslationsWithPerm() ([]string, SymRenaming) {
 	p2, refs, permMap, count := getSymmetryPermutations(p)
-	//fmt.Println("Symmetry permutations count:", count, permMap)
-	//fmt.Println("Permutation map:", permMap)
 	hashes := make([]string, count)
+	best := 0
 	for i := 0; i < count; i++ {
 		hashes[i] = p2.symmetricHashWithoutClone(refs, permMap, i)
+		if hashes[i] < hashes[best] {
+			best = i
+		}
 	}
-	// Print unique hashes
-	uniqueHashes := make(map[string]bool)
-	for _, h := range hashes {
-		uniqueHashes[h] = true
+	perm := SymRenaming{}
+	if count > 0 {
+		for symVal, images := range permMap {
+			prefix := symVal.GetPrefix()
+			if perm[prefix] == nil {
+				perm[prefix] = map[int64]int64{}
+			}
+			perm[prefix][symVal.GetId()] = images[best].GetId()
+		}
 	}
-	//fmt.Printf("Unique hashes: %d out of %d\n", len(uniqueHashes), len(hashes))
-	//fmt.Println(uniqueHashes)
-	return hashes
+	return hashes, perm
 }
 
 func (p *Process) minHashCode(hashes []string) string {
@@ -3333,14 +3362,15 @@ func (p *Processor) findVisitedSymmetricState(node *Node, visited map[string]*No
 		return other, ok, hash
 	}
 	if !p.specUsesSymmetry(node.Process) {
-		// Nothing to permute: the one translation getSymmetryTranslations
+		// Nothing to permute: the one translation getSymmetryTranslationsWithPerm
 		// would produce is the state's own hash with roles in canonical
 		// order. Compute that directly instead of cloning the state.
 		hash := node.canonicalHashWithoutSymmetry()
 		other, ok := visited[hash]
 		return other, ok, hash
 	}
-	hashes := node.getSymmetryTranslations()
+	hashes, perm := node.getSymmetryTranslationsWithPerm()
+	node.symCanon = perm
 	minHash := node.minHashCode(hashes)
 	other, ok := visited[minHash]
 	return other, ok, minHash
@@ -3375,7 +3405,7 @@ func (p *Processor) specUsesSymmetry(process *Process) bool {
 	return uses
 }
 
-// canonicalHashWithoutSymmetry is the hash getSymmetryTranslations yields
+// canonicalHashWithoutSymmetry is the hash getSymmetryTranslationsWithPerm yields
 // for a state with no symmetric values: HashCode with the roles sorted by
 // name and ref (step 5 of symmetricHashWithoutClone), computed on the
 // state itself. The role order is restored afterwards.

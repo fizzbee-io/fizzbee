@@ -146,3 +146,36 @@ func TestFailureTraceSkipsNilLinks(t *testing.T) {
 	path := []*Link{nil, {Name: "no-node"}, traceStep(t, "S", starlark.StringDict{"o": ordinal("ts", ordA)})}
 	assert.Equal(t, "------\nS\n--\nstate: {\"o\":\"ts0\"}\n------\n", printTrace(path))
 }
+
+// A link into a deduplicated state carries the renaming from the stored
+// state to the one the action produced. The trace follows the renamings,
+// composed along the path, so a self loop that swaps two nominal ids
+// prints as the run it stands for, labels included.
+func TestFailureTraceFollowsLinkRenamings(t *testing.T) {
+	stored := starlark.StringDict{"holder": nominal("id", 0), "ids": list(nominal("id", 0), nominal("id", 1))}
+	swap := SymRenaming{"id": {0: 1, 1: 0}}
+	pass := func(name string) *Link {
+		l := traceStep(t, name, stored)
+		l.SymRename = swap
+		return l
+	}
+	path := []*Link{traceStep(t, "Init", stored), pass("Pass:to=id1"), pass("Pass:to=id1"), pass("Pass:to=id1")}
+	assert.Equal(t, `------
+Init
+--
+state: {"holder":"id0","ids":["id0","id1"]}
+------
+Pass:to=id1
+--
+state: {"holder":"id1","ids":["id1","id0"]}
+------
+Pass:to=id0
+--
+state: {"holder":"id0","ids":["id0","id1"]}
+------
+Pass:to=id1
+--
+state: {"holder":"id1","ids":["id1","id0"]}
+------
+`, printTrace(path))
+}

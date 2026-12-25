@@ -3,7 +3,9 @@ package modelchecker
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -591,13 +593,23 @@ func (p *Process) getUsedSymmetricValuesFromClone() (*Process, map[starlark.Valu
 func WriteFailurePathStates(w io.Writer, path []*Link) {
 	ranks := ordinalRanks(path)
 	strip := func(s string) string { return strings.ReplaceAll(s, lib.SymmetryPrefix, "") }
+	// frame maps the stored values of the current state to the values of
+	// the run: a link into a deduplicated state records the renaming from
+	// the stored representative to the state the action produced, so each
+	// state prints in the run's values rather than the representative's.
+	var frame SymRenaming
 	for _, link := range path {
 		if link == nil || link.Node == nil || link.Node.Process == nil {
 			continue
 		}
+		// The link's name is in the frame of the state it leaves.
+		label := renameLabel(link.Name, frame)
+		if link.SymRename != nil {
+			frame = link.SymRename.then(frame)
+		}
 		node := link.Node
-		fmt.Fprintf(w, "------\n%s\n", link.Name)
-		perm := ordinalDisplayPermutation(node.Process, ranks)
+		fmt.Fprintf(w, "------\n%s\n", label)
+		perm := framePermutation(node.Process, frame, ordinalDisplayPermutation(node.Process, ranks))
 		refs := make(map[starlark.Value]starlark.Value)
 		state, returns := node.Heap.state, node.Returns
 		if perm != nil {
@@ -618,6 +630,9 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 				fields = cloned
 			}
 			name := role.RefStringShort()
+			if id, ok := frame[role.Name][role.GetRef()]; ok {
+				name = fmt.Sprintf("%s#%d", role.Name, id)
+			}
 			if role.Copies != nil {
 				name += " ×" + role.Copies.String()
 			}
@@ -703,4 +718,60 @@ func ordinalDisplayPermutation(p *Process, ranks map[ordinalKey]int64) map[*lib.
 		return nil
 	}
 	return perm
+}
+
+// framePermutation renames p's nominal symmetric values by frame, on top of
+// base, an ordinal display permutation (nil when none). Ordinal and
+// interval values keep base's display. Returns base when frame renames
+// nothing in p.
+func framePermutation(p *Process, frame SymRenaming, base map[*lib.SymmetricValue][]*lib.SymmetricValue) map[*lib.SymmetricValue][]*lib.SymmetricValue {
+	if frame == nil || p == nil {
+		return base
+	}
+	collector := NewUsedSymmetricValuesCollector()
+	p.acceptVisitorWithReturns(collector)
+	perm := make(map[*lib.SymmetricValue][]*lib.SymmetricValue)
+	renamed := false
+	for prefix, values := range collector.pointers {
+		for id, sv := range values {
+			display := sv
+			if b, ok := base[sv]; ok {
+				display = b[0]
+			}
+			if nid, ok := frame[prefix][id]; ok && nid != id && sv.GetKind() == lib.SymmetryKindNominal {
+				display = lib.NewSymmetricValueWithKind(prefix, nid, sv.GetKind())
+				renamed = true
+			}
+			perm[sv] = []*lib.SymmetricValue{display}
+		}
+	}
+	if !renamed {
+		return base
+	}
+	return perm
+}
+
+var labelTokenRe = regexp.MustCompile(`\b([A-Za-z_][A-Za-z_]*?)(#?)(\d+)\b`)
+
+// renameLabel renames the symmetric values and role refs named in a link
+// label, such as "Any:v=id1" or "Worker#0.Work", by frame.
+func renameLabel(name string, frame SymRenaming) string {
+	if frame == nil {
+		return name
+	}
+	return labelTokenRe.ReplaceAllStringFunc(name, func(tok string) string {
+		m := labelTokenRe.FindStringSubmatch(tok)
+		mp, ok := frame[m[1]]
+		if !ok {
+			return tok
+		}
+		id, err := strconv.ParseInt(m[3], 10, 64)
+		if err != nil {
+			return tok
+		}
+		if nid, ok := mp[id]; ok {
+			return m[1] + m[2] + strconv.FormatInt(nid, 10)
+		}
+		return tok
+	})
 }
