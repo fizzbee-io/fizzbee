@@ -16,9 +16,11 @@
 #     including one mid-RPC. The parent never resumes. Effects already
 #     applied (on A or on B) stay.
 #   - Role crash of A: every thread whose base role is A dies, with its
-#     branches, through the same teardown as a parent crash. A branch mid-RPC
-#     to B dies with its call; B's applied effects stay. Keeping the remote
-#     half alive as an orphan is phase-4 work, not 2.0.
+#     branches, through the same teardown as a parent crash. As today, A is
+#     never role-crashed while it is lower in some thread's stack, that is
+#     while a thread based on A is mid-RPC (JP, Dec 25: keep the safe-role
+#     rule). The coordinator dying mid-RPC is still reachable through a
+#     thread crash of the parent.
 #   - Role crash of B: today's rule, unchanged: a thread whose current frame
 #     is on B dies, and with it, now, the branches it owns.
 #   - A crash never changes `executed`: no effect is rolled back.
@@ -147,6 +149,8 @@ atomic action RoleCrash:
     require not r in role_crashed
     role_crashed.add(r)
     if r == "A":
+        # Safe-role rule: A is below B on the stack of a thread mid-RPC.
+        require len([t for t in threads if threads[t].base == "A" and current_role(threads[t]) == "B"]) == 0
         victims = [t for t in threads if threads[t].base == "A" and threads[t].parent == None]
     else:
         victims = [t for t in threads if current_role(threads[t]) == "B"]
@@ -205,11 +209,12 @@ exists assertion ParentCrashAtJoin:
             not "P.1" in threads)
 
 
-# Role crash of A while a branch waits on an RPC to B: the branch dies with
-# its call, B's applied effect stays, and R, which runs on B, is untouched.
-exists assertion RoleCrashMidRpc:
-    return ("A" in role_crashed and not "B" in role_crashed and "P.1" in killed_mid_rpc and
-            "B.r1" in executed and "R" in threads)
+# Role crash of A after a branch's RPC returned: the parent and its
+# branches die together, B's applied effects stay, and R, which runs on B,
+# is untouched.
+exists assertion RoleCrashKillsParentAndBranches:
+    return ("A" in role_crashed and not "B" in role_crashed and ended.get("P.1") == "killed" and
+            "B.r2" in executed and not "b2" in executed and "R" in threads)
 
 
 # Nested: a crash of the inner parent takes its branches; the outer parent
