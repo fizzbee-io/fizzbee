@@ -12,6 +12,22 @@ if [[ -f $SCRIPT_ENV_FILE ]]; then
   source $SCRIPT_ENV_FILE
 fi
 
+# Prints the version and variant for bug reports. A release sets
+# FIZZBEE_VERSION in fizz.env; a checkout of the source reports its git
+# revision instead.
+print_version() {
+  local os arch
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m)"
+  if [[ -n "${FIZZBEE_VERSION:-}" ]]; then
+    echo "fizzbee ${FIZZBEE_VERSION} (release, ${os}/${arch})"
+  else
+    local rev
+    rev="$(git -C "$SCRIPT_DIR" describe --tags --always --dirty 2>/dev/null || true)"
+    echo "fizzbee ${rev:-unknown} (built from source, ${os}/${arch})"
+  fi
+}
+
 temp_output=$(mktemp)
 
 MBT_GEN_ZIP="${MBT_GEN_ZIP:-$SCRIPT_DIR/bazel-bin/mbt/generator/generator_bin.zip}"
@@ -19,6 +35,11 @@ MBT_GEN_ZIP="${MBT_GEN_ZIP:-$SCRIPT_DIR/bazel-bin/mbt/generator/generator_bin.zi
 # --- SUBCOMMAND HANDLING ---
 if [[ $# -gt 0 ]]; then
   case "$1" in
+    --version)
+      print_version
+      exit 0
+      ;;
+
     mbt-scaffold)
       shift  # remove subcommand from $@
       "python3" "$MBT_GEN_ZIP" "$@" > "$temp_output" || {
@@ -166,6 +187,7 @@ fi
 
 usage() {
   echo "Usage:"
+  echo "  $0 --version"
   echo "  $0 install-skills [--check | --remove]"
   echo "  $0 mbt-scaffold [options] filename"
   echo "  $0 [-x|--simulation] [--test] [--seed int64Number] [--max_runs intNumber] [--simulation_first_traces intNumber] [--exploration_strategy dfs] [--trace-file tracefile | --trace tracestring] [--preinit-hook-file hookfile | --preinit-hook hookstring] [--copy-ast] [--no-copy-ast] [--output-dir directory] [--parallel intNumber] [experimental] filename"
@@ -398,6 +420,10 @@ while [[ "$1" =~ ^- ]]; do
         echo "Error: --parallel requires a positive integer value." 1>&2
         usage
       fi
+      ;;
+    --version )
+      print_version
+      exit 0
       ;;
     -h | --help )
       usage
