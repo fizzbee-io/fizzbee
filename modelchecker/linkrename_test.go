@@ -13,11 +13,15 @@ import (
 	"github.com/fizzbee-io/fizzbee/lib"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
+	"google.golang.org/protobuf/proto"
 )
 
 // TestLinkRenamingGivesConcreteSuccessor checks every deduplicated link,
-// crash links included: its renaming applied to the stored node's state
-// must give the concrete successor the action produced.
+// crash links included: the stored node's process with its symmetric
+// values renamed by the link's renaming must hash the same as the concrete
+// successor the action produced. The hash is the dedup hash, so it covers
+// everything that decides a duplicate: state, role fields and refs,
+// returns, threads and their frames, and channel messages.
 func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 	// The specs allocate channel ids from a global counter; leave it as
 	// found for the tests that check channel ids.
@@ -32,18 +36,30 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 		require.NoError(t, err)
 		specs = append(specs, m...)
 	}
-	checked, crashChecked := 0, 0
+	// Specs that stop with a model error under this test's options. Any
+	// other panic fails the test.
+	expectedErrors := map[string]bool{
+		// These check that a model error is reported.
+		"predicate_calls/AllocThenFail.json": true,
+		"predicate_calls/DivByZero.json":     true,
+		"predicate_calls/Oneof.json":         true,
+		"predicate_calls/Require.json":       true,
+		// With two concurrent actions, two threads holding the same ordinal
+		// segment across a yield both insert into it, and the second insert
+		// stops with "generated ordinal ID ... already exists". Public main
+		// does the same; their own test runs one action at a time.
+		"ordinal_respace/HeldSegment.json":  true,
+		"ordinal_respace/ResolvedMemo.json": true,
+	}
+	checked, renamed, crashChecked, runs, errored := 0, 0, 0, 0, 0
 	for _, spec := range specs {
+		name, err := filepath.Rel(filepath.Join(base, "testdata"), spec)
+		require.NoError(t, err)
 		if filepath.Base(spec) == "EndlessLoop.json" {
 			continue
 		}
-		if strings.Contains(spec, "ordinal_respace") {
-			// Ordinal liveness is out of scope for now: these specs keep
-			// raw ranks in their state, which renamings don't cover.
-			continue
-		}
 		for _, crash := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/crash=%v", strings.TrimPrefix(spec, base+"/testdata/"), crash), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/crash=%v", name, crash), func(t *testing.T) {
 				crash := crash
 				noDeadlock := false
 				cfg := &ast.StateSpaceOptions{
@@ -52,39 +68,73 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 				}
 				var bad []string
 				duplicateHook = func(n, other *Node, link *Link) {
-					if n.Process == nil || other.Process == nil || n.symCanon == nil {
+					if n.Process == nil || other.Process == nil {
 						return
 					}
 					checked++
+					if link.SymRename != nil {
+						renamed++
+					}
 					if n.Name == "crash" || n.Name == "yield" {
 						crashChecked++
 					}
-					got := renderRenamed(other.Process, link.SymRename)
-					want := renderRenamed(n.Process, nil)
-					if got != want && len(bad) < 3 {
-						bad = append(bad, fmt.Sprintf("%s: stored renamed %s, concrete %s", link.Name, got, want))
+					if renamedHash(other.Process, link.SymRename) != renamedHash(n.Process, nil) && len(bad) < 3 {
+						bad = append(bad, fmt.Sprintf("%s: stored %s renamed by %v, concrete %s",
+							link.Name, renderRenamed(other.Process, link.SymRename), link.SymRename, renderRenamed(n.Process, nil)))
 					}
 				}
 				defer func() { duplicateHook = nil }()
-				defer func() {
-					if r := recover(); r != nil {
-						t.Skipf("model error: %v", r)
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							if !expectedErrors[name] {
+								t.Fatalf("unexpected panic: %v", r)
+							}
+							errored++
+						}
+					}()
+					f, err := readAstFromFile(spec)
+					require.NoError(t, err)
+					if f.GetFrontMatter().GetYaml() != "" {
+						fm, err := ReadOptionsFromYamlString(f.GetFrontMatter().GetYaml())
+						require.NoError(t, err)
+						proto.Merge(cfg, fm)
 					}
+					p := NewProcessor([]*ast.File{f}, cfg, false, 0, filepath.Dir(spec), "", false, nil, nil, "")
+					_, _, err = p.Start()
+					require.NoError(t, err)
 				}()
-				runSpecForCodec(t, spec, cfg)
+				runs++
 				require.Empty(t, bad)
 			})
 		}
 	}
-	require.Greater(t, checked, 0)
-	t.Logf("%d deduplicated links checked, %d of them crash links", checked, crashChecked)
+	t.Logf("%d runs (%d stopped with an expected model error): %d deduplicated links checked, %d renamed, %d crash links",
+		runs, errored, checked, renamed, crashChecked)
+	require.Greater(t, renamed, 0)
 	require.Greater(t, crashChecked, 0)
 }
 
-// renderRenamed prints p's state and role fields with its symmetric values
-// renamed by frame, roles in ref order.
+// renamedHash is p's dedup hash with its symmetric values renamed by r.
+func renamedHash(p *Process, r SymRenaming) string {
+	p2, refs, used := p.getUsedSymmetricValuesFromClone()
+	perm := map[*lib.SymmetricValue][]*lib.SymmetricValue{}
+	for _, values := range used {
+		for _, sv := range values {
+			id := sv.GetId()
+			if nid, ok := r[sv.GetPrefix()][id]; ok {
+				id = nid
+			}
+			perm[sv] = []*lib.SymmetricValue{lib.NewSymmetricValueWithKind(sv.GetPrefix(), id, sv.GetKind())}
+		}
+	}
+	return p2.symmetricHashWithoutClone(refs, perm, 0)
+}
+
+// renderRenamed prints p's state and role fields with its nominal values
+// renamed by frame, roles in ref order, for failure messages.
 func renderRenamed(p *Process, frame SymRenaming) string {
-	var perm = framePermutation(p, frame, nil)
+	perm := framePermutation(p, frame, nil)
 	refs := make(map[starlark.Value]starlark.Value)
 	state := p.Heap.state
 	if perm != nil {
@@ -102,10 +152,8 @@ func renderRenamed(p *Process, frame SymRenaming) string {
 			fields = c
 		}
 		ref := role.RefStringShort()
-		if m, ok := frame[role.Name]; ok {
-			if id, ok := m[role.GetRef()]; ok {
-				ref = fmt.Sprintf("%s#%d", role.Name, id)
-			}
+		if id, ok := frame[role.Name][role.GetRef()]; ok {
+			ref = fmt.Sprintf("%s#%d", role.Name, id)
 		}
 		roles = append(roles, ref+"="+fields.String())
 	}
@@ -167,6 +215,52 @@ func TestSymRenamingThen(t *testing.T) {
 		c := r.then(o)
 		for x := int64(0); x < 6; x++ {
 			require.Equal(t, apply(o, apply(r, x)), apply(c, x), "r=%v o=%v", r, o)
+		}
+	}
+}
+
+// TestDuplicateRenamingFromCanonicalMaps checks the renaming Duplicate
+// builds from two canonical maps. symCanon maps the k values a state holds
+// one-to-one onto the canonical values 0..k-1, and two states that dedup
+// to each other hold the same canonical values. So the composed renaming
+// is exact on the values the stored state holds: each goes to the value of
+// the successor with the same canonical image. What it does to a value
+// neither state holds isn't observable, and completion only makes it a
+// permutation.
+func TestDuplicateRenamingFromCanonicalMaps(t *testing.T) {
+	rng := rand.New(rand.NewSource(3))
+	canon := func(held []int) map[int64]int64 {
+		images := rng.Perm(len(held))
+		m := map[int64]int64{}
+		for i, v := range held {
+			m[int64(v)] = int64(images[i])
+		}
+		return m
+	}
+	for iter := 0; iter < 2000; iter++ {
+		k := 1 + rng.Intn(5)
+		stored, successor := rng.Perm(8)[:k], rng.Perm(8)[:k]
+		storedCanon, successorCanon := canon(stored), canon(successor)
+		r := SymRenaming{"id": storedCanon}.then(SymRenaming{"id": successorCanon}.inverse()).completed()
+		get := func(x int64) int64 {
+			if y, ok := r["id"][x]; ok {
+				return y
+			}
+			return x
+		}
+		for _, v := range stored {
+			want := int64(-1)
+			for w, c := range successorCanon {
+				if c == storedCanon[int64(v)] {
+					want = w
+				}
+			}
+			require.Equal(t, want, get(int64(v)), "stored %v successor %v", storedCanon, successorCanon)
+		}
+		img := map[int64]bool{}
+		for x := int64(0); x < 8; x++ {
+			require.False(t, img[get(x)], "not a permutation: %v", r)
+			img[get(x)] = true
 		}
 	}
 }

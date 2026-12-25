@@ -174,7 +174,7 @@ func main() {
 
 	if !simulation && !noSymmetryReduction && isStrictLiveness(stateConfig) {
 		if actions := modelchecker.SymmetricFairActions(f); len(actions) > 0 {
-			fmt.Printf("WARNING: symmetry reduction can miss liveness violations that depend on the fair actions of symmetric roles or on fair choices over symmetric values (%s). Run with --no-symmetry-reduction to check liveness exactly. See https://github.com/fizzbee-io/fizzbee/issues/427\n", strings.Join(actions, ", "))
+			fmt.Printf("WARNING: symmetry reduction can miss liveness violations that depend on the fair actions of symmetric roles or on fair choices over symmetric values (%s). Run with --no-symmetry-reduction to avoid this symmetry problem. See https://github.com/fizzbee-io/fizzbee/issues/427\n", strings.Join(actions, ", "))
 		}
 	}
 

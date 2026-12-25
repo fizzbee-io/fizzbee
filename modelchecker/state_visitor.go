@@ -754,7 +754,15 @@ func framePermutation(p *Process, frame SymRenaming, base map[*lib.SymmetricValu
 var labelTokenRe = regexp.MustCompile(`\b([A-Za-z_][A-Za-z_]*?)(#?)(\d+)\b`)
 
 // renameLabel renames the symmetric values and role refs named in a link
-// label, such as "Any:v=id1" or "Worker#0.Work", by frame.
+// label by frame. Labels are plain strings, so this matches tokens: a
+// role ref "Name#3" whose role name frame renames, and a value "id3" whose
+// prefix frame renames, wherever they stand as words. That covers the
+// labels the checker emits today: "Worker#0.Work" for a role action, and
+// "Any:v=id1" or "Any:v=(id0, Worker#1)" for a choice, the chosen value's
+// String(). Temporary: a word in an action name that happens to spell a
+// renamed prefix and a number, such as an action "id1" next to a domain
+// "id", is renamed too. Structured action identities on links will replace
+// this.
 func renameLabel(name string, frame SymRenaming) string {
 	if frame == nil {
 		return name

@@ -179,3 +179,24 @@ state: {"holder":"id1","ids":["id1","id0"]}
 ------
 `, printTrace(path))
 }
+
+// renameLabel renames role refs and nominal values in the label formats
+// the checker emits, and leaves other words and numbers alone.
+func TestRenameLabel(t *testing.T) {
+	frame := SymRenaming{"id": {0: 1, 1: 0}, "Worker": {0: 2, 2: 0}}
+	for label, want := range map[string]string{
+		"Worker#0.Work":            "Worker#2.Work",
+		"Worker#1.Work":            "Worker#1.Work",
+		"Any:v=id1":                "Any:v=id0",
+		"Any:v=(id0, Worker#2)":    "Any:v=(id1, Worker#0)",
+		"Any:copies left=3":        "Any:copies left=3",
+		"Server#0.Handle":          "Server#0.Handle",
+		"Any:x=idx1":               "Any:x=idx1",
+		"crash":                    "crash",
+		"Any:Worker left=2":        "Any:Worker left=2",
+		"Worker#0.Send(id0, id12)": "Worker#2.Send(id1, id12)",
+	} {
+		assert.Equal(t, want, renameLabel(label, frame), label)
+	}
+	assert.Equal(t, "Worker#0.Work", renameLabel("Worker#0.Work", nil))
+}
