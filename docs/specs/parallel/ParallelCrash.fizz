@@ -1,0 +1,224 @@
+---
+# ParallelCrash: the FizzBee 2.0 crash rules for parallel fork/join.
+#
+# Same program model as ParallelJoin.fizz (read that first), plus crashes
+# and remote calls. A statement named "B.r1" runs on role B: consecutive
+# B statements are one synchronous RPC from a thread whose base role is A.
+# An RPC runs on the caller's thread, so a thread between two B statements
+# is mid-RPC: its current frame is on B.
+#
+# Crash rules modelled (FizzBee 2.0 release plan, decided by JP Dec 24/25):
+#   - Thread crash of a branch: that branch ends at a yield, including
+#     before its first statement. It counts as ended, so the parent resumes
+#     once every branch has finished or crashed. Its siblings keep running.
+#   - Thread crash of a parent, also while parked at the join: every
+#     unfinished branch it owns dies, recursively, wherever it runs,
+#     including one mid-RPC. The parent never resumes. Effects already
+#     applied (on A or on B) stay.
+#   - Role crash of A: every thread whose base role is A dies, with its
+#     branches, through the same teardown as a parent crash. A branch mid-RPC
+#     to B dies with its call; B's applied effects stay. Keeping the remote
+#     half alive as an orphan is phase-4 work, not 2.0.
+#   - Role crash of B: today's rule, unchanged: a thread whose current frame
+#     is on B dies, and with it, now, the branches it owns.
+#   - A crash never changes `executed`: no effect is rolled back.
+#
+# Crash on yield is modelled as a non-fair action that may fire at any yield
+# point. Every live thread is at a yield between steps, and a parked parent's
+# yields are those of its branches, so this is the same set of crash points.
+deadlock_detection: false
+options:
+  max_actions: 100
+---
+
+# One branch finishes on A while the other calls B, then finishes on A.
+# A second action Q runs on A, and R runs on B, to tell a role crash of A
+# from a thread crash of P.
+RPC = ("x", (("a1", "a2"), ("B.r1", "B.r2", "b2")), "y")
+# A branch that itself forks: crashes follow ownership.
+NESTED = ("x", (("a1", (("c1",), ("d1",)), "a2"), ("b1",)), "y")
+
+PROGRAMS = {"rpc": RPC, "nested": NESTED}
+
+
+def is_block(ins):
+    return type(ins) == "tuple"
+
+
+def on_b(ins):
+    return type(ins) == "string" and ins.startswith("B.")
+
+
+# The role whose frame is on top of the thread's stack.
+def current_role(th):
+    if th.live == 0 and th.pc > 0 and th.pc < len(th.prog) and on_b(th.prog[th.pc - 1]) and on_b(th.prog[th.pc]):
+        return "B"
+    return th.base
+
+
+# As in ParallelJoin.fizz: fork at a block, end at the end of the program,
+# and resume the parent when its last live branch ended.
+atomic func settle(tid):
+    todo = [tid]
+    while len(todo) > 0:
+        t = todo.pop()
+        th = threads[t]
+        if th.pc < len(th.prog) and is_block(th.prog[th.pc]):
+            block = th.prog[th.pc]
+            th.live = len(block)
+            for i in range(len(block)):
+                cid = t + "." + str(i)
+                threads[cid] = record(prog=block[i], pc=0, parent=t, live=0, base=th.base)
+                todo.append(cid)
+        elif th.pc == len(th.prog):
+            branch_ended(t, "finished")
+
+
+# Removes t, records how it ended, and resumes its parent if t was the last
+# live branch.
+atomic func branch_ended(t, how):
+    th = threads.pop(t)
+    ended[t] = how
+    if th.parent != None and th.parent in threads:
+        parent = threads[th.parent]
+        parent.live -= 1
+        if parent.live == 0:
+            parent.pc += 1
+            settle(th.parent)
+
+
+# Thread crash or teardown of t: its whole subtree dies first (children
+# never resume a parent that is dying), then t ends as crashed, which counts
+# as ended for t's own parent.
+atomic func kill(t, how):
+    if t in threads and threads[t].live > 0:
+        crashed_parked.add(t)
+    doomed = [t]
+    i = 0
+    while i < len(doomed):
+        for u in threads:
+            if threads[u].parent == doomed[i]:
+                doomed.append(u)
+        i += 1
+    for u in doomed[1:]:
+        if current_role(threads[u]) == "B":
+            killed_mid_rpc.add(u)
+    for u in reversed(doomed[1:]):
+        threads.pop(u)
+        ended[u] = "killed"
+    threads[t].live = 0
+    branch_ended(t, how)
+
+
+action Init:
+    name = oneof PROGRAMS.keys()
+    threads = {
+        "P": record(prog=PROGRAMS[name], pc=0, parent=None, live=0, base="A"),
+        "Q": record(prog=("q1",), pc=0, parent=None, live=0, base="A"),
+        "R": record(prog=("B.s1",), pc=0, parent=None, live=0, base="B"),
+    }
+    ended = {}
+    executed = set()
+    crashed_parked = set()
+    killed_mid_rpc = set()
+    role_crashed = set()
+
+
+atomic fair action Step:
+    t = oneof [t for t in threads if threads[t].live == 0 and threads[t].pc < len(threads[t].prog)]
+    th = threads[t]
+    executed.add(th.prog[th.pc])
+    th.pc += 1
+    settle(t)
+
+
+# Crash on yield of one thread: a running branch, a branch before its first
+# statement, a parked parent, or a root action thread.
+atomic action ThreadCrash:
+    t = oneof threads.keys()
+    kill(t, "crashed")
+
+
+# Role crash. A: every thread based on A that is not owned by another A
+# thread (killing the owner takes the rest). B: every thread whose current
+# frame is on B (today's rule).
+atomic action RoleCrash:
+    r = oneof ["A", "B"]
+    require not r in role_crashed
+    role_crashed.add(r)
+    if r == "A":
+        victims = [t for t in threads if threads[t].base == "A" and threads[t].parent == None]
+    else:
+        victims = [t for t in threads if current_role(threads[t]) == "B"]
+    for t in victims:
+        if t in threads:
+            kill(t, "crashed")
+
+
+# No branch outlives its parent: every live thread's parent is live.
+always assertion NoOrphanBranch:
+    for t in threads:
+        if threads[t].parent != None and not threads[t].parent in threads:
+            return False
+    return True
+
+
+# A parent runs past its block only after every branch has ended, finished
+# or crashed.
+always assertion JoinWaitsForAll:
+    for t in threads:
+        th = threads[t]
+        if th.pc > 0 and is_block(th.prog[th.pc - 1]):
+            for i in range(len(th.prog[th.pc - 1])):
+                if not (t + "." + str(i)) in ended:
+                    return False
+    return True
+
+
+# A parent that crashed while parked never runs the statement after its
+# block. In both programs that statement is "y" (root) or "a2" (nested).
+always assertion CrashedParentNeverResumes:
+    if "P" in crashed_parked and "y" in executed:
+        return False
+    if "P.0" in crashed_parked and "a2" in executed:
+        return False
+    return True
+
+
+# A crashed branch never blocks the join: one branch crashes part way, the
+# other finishes, and the parent resumes.
+exists assertion CrashedBranchCountsAsEnded:
+    return name == "rpc" and ended.get("P.1") == "crashed" and "B.r1" in executed and "y" in executed
+
+
+# A branch can crash before its first statement (a lost request): B never
+# sees it, and the parent still resumes.
+exists assertion CrashBeforeFirstStep:
+    return name == "rpc" and ended.get("P.1") == "crashed" and not "B.r1" in executed and "y" in executed
+
+
+# The coordinator dies mid-fan-out: a finished branch's effects stay, the
+# branch mid-RPC stops with its remote update applied, nothing is left.
+exists assertion ParentCrashAtJoin:
+    return (name == "rpc" and "P" in crashed_parked and ended.get("P.0") == "finished" and
+            "P.1" in killed_mid_rpc and "B.r1" in executed and not "B.r2" in executed and
+            not "P.1" in threads)
+
+
+# Role crash of A while a branch waits on an RPC to B: the branch dies with
+# its call, B's applied effect stays, and R, which runs on B, is untouched.
+exists assertion RoleCrashMidRpc:
+    return ("A" in role_crashed and not "B" in role_crashed and "P.1" in killed_mid_rpc and
+            "B.r1" in executed and "R" in threads)
+
+
+# Nested: a crash of the inner parent takes its branches; the outer parent
+# still resumes once its other branch ends.
+exists assertion NestedCrashFollowsOwnership:
+    return (name == "nested" and "P.0" in crashed_parked and ended.get("P.0.0") == "killed" and
+            not "c1" in executed and "y" in executed)
+
+
+# Crashes only end threads, so with fair steps every thread ends.
+eventually always assertion AllEnd:
+    return len(threads) == 0
