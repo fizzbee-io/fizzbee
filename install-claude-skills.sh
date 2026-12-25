@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO="fizzbee-io/fizzbee"
-BRANCH="main"
+BRANCH="release/0.x"
 RAW="https://raw.githubusercontent.com/${REPO}/${BRANCH}"
 SKILLS_DIR="${HOME}/.claude/skills"
 DOCS_DIR="${SKILLS_DIR}/fizzbee-docs"
