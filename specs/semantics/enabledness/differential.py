@@ -9,10 +9,12 @@ spec's reference functions predict:
   --rule 0x   reachable iff the path completes and 0.x would not drop it
               (ref_old_dropped); this checks the warning's reference
               against v0.6.0 behaviour.
-  --rule 2.0  reachable iff the path completes (ref_outcome == done).
+  --rule 2.0  reachable iff the path completes (ref_outcome == done), and
+              the checker prints a migration warning iff some path would
+              have been dropped by 0.x.
 
-It also checks the number of yield points the thread passes on each path
-(serial only), against ref_yields for 2.0, or the 0.x rule (after a write).
+With --rule 2.0 it also checks the states where the thread is paused at a
+yield point against ref_yields.
 
 Usage: differential.py FIZZ --rule {0x,2.0} [--len N] [--jobs N] [--only OP,OP]
 """
@@ -100,6 +102,34 @@ def spec_text(prog, flow):
             f"{flow} action A:\n{body}\n")
 
 
+def ref_yields(prog, opts, flow):
+    """2.0: the pcs after each yield, as in Enabledness.fizz."""
+    out, alt, k = [], 0, 0
+    for pc, ins in enumerate(prog):
+        if aborts(ins, alt) or ins == "ret":
+            return out
+        if ins == "choose":
+            alt = opts[k]
+            k += 1
+        if flow == "serial" and ins in ("write", "choose") and pc + 1 < len(prog):
+            out.append(pc + 1)
+    return out
+
+
+def prefix_state(prog, opts, upto):
+    """The state after running the path's first upto instructions."""
+    s = {"t": 0, "e": 0}
+    k = 0
+    for i in range(len(prog)):
+        s[f"w{i}"] = 1 if (i < upto and prog[i] == "write") else 0
+        s[f"c{i}"] = -1
+        if prog[i] == "choose":
+            if i < upto:
+                s[f"c{i}"] = opts[k]
+            k += 1
+    return json.dumps(s, sort_keys=True)
+
+
 def end_state(prog, opts):
     ran, ok = walk(prog, opts)
     s = {"t": 0, "e": 0}
@@ -126,29 +156,39 @@ def run(fizz, prog, flow, tmp):
     out = subprocess.run([fizz, path], capture_output=True, text=True, cwd=d)
     if "PASSED" not in out.stdout + out.stderr:
         return None, out.stdout + out.stderr
+    warned = "Migration warning" in out.stderr
     runs = sorted(os.listdir(os.path.join(d, "out")))
     dot = open(os.path.join(d, "out", runs[-1], "graph.dot")).read()
     # An end state equal to the initial one is merged into it, so count a
     # node with no threads as finished when any edge leads into it.
     targets = set(re.findall(r'-> "(0x[0-9a-f]+)"', dot))
-    finished = set()
+    finished, paused = set(), set()
     for m in NODE.finditer(dot):
         node, name, state, threads = m.group(1), m.group(2), m.group(4), m.group(5)
+        st = json.dumps(json.loads(state.replace('\\"', '"')), sort_keys=True)
         if name == "yield" and not threads and node in targets:
-            finished.add(json.dumps(json.loads(state.replace('\\"', '"')), sort_keys=True))
-    return finished, None
+            finished.add(st)
+        if name == "yield" and threads:
+            paused.add(st)
+    return (finished, paused, warned), None
 
 
 def check(args, prog, flow, tmp):
-    finished, err = run(args.fizz, prog, flow, tmp)
-    if finished is None:
+    res, err = run(args.fizz, prog, flow, tmp)
+    if res is None:
         return [f"{flow} {prog}: checker error: {err[-300:]}"]
+    finished, paused, warned = res
     nchoose = prog.count("choose")
     want, may = set(), set()
+    want_paused = set()
+    should_warn = False
     for opts in itertools.product([0, 1], repeat=nchoose):
+        for pc in ref_yields(prog, opts, flow):
+            want_paused.add(prefix_state(prog, opts, pc))
         ok, s = end_state(prog, opts)
         if not ok:
             continue
+        should_warn = should_warn or ref_old_dropped(prog, opts, flow)
         if args.rule == "2.0" or not ref_old_dropped(prog, opts, flow):
             want.add(s)
         else:
@@ -161,6 +201,10 @@ def check(args, prog, flow, tmp):
         errs.append(f"{flow} {prog}: missing end states {sorted(missing)}")
     if extra:
         errs.append(f"{flow} {prog}: unexpected end states {sorted(extra)}")
+    if args.rule == "2.0" and paused != want_paused:
+        errs.append(f"{flow} {prog}: paused states {sorted(paused)}, expected {sorted(want_paused)}")
+    if args.rule == "2.0" and warned != should_warn:
+        errs.append(f"{flow} {prog}: migration warning {'given' if warned else 'missing'}, expected {'one' if should_warn else 'none'}")
     return errs
 
 

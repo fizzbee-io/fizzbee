@@ -29,7 +29,7 @@ BUG = "none"       # a plausible implementation bug (see mutants below)
 #   choose       x = oneof [0, 1]. 2.0: ends a step in serial. 0.x: neither
 #                enables nor yields, and clears ThreadProgress.
 #   empty        x = oneof [] (or oneof xs if c with nothing qualifying).
-#   if_false     an if whose condition is false (or an empty for). Control.
+#   if_false     an if whose condition is false. Control.
 #   require_ok   a require that holds. Control; clears ThreadProgress in 0.x.
 #   require_alt0 a require that holds only if the last choice took 0.
 #   require_fail a require that fails.

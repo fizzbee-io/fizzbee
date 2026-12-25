@@ -1,7 +1,8 @@
-# A oneof choice alone does not enable an action: when the if below is
-# false for every choice, Go is disabled, as `if x: ...` is without a
-# oneof. Once flag is set nothing is enabled, so this deadlocks.
-# Expected: FAILED (deadlock).
+# FizzBee 2.0: only require (or a oneof with nothing to pick) disables. In
+# 0.x the if below disabled Go once flag was set, so this deadlocked. In 2.0
+# Go keeps running as a step that changes nothing, so there is no deadlock,
+# and the migration warning points at the if.
+# Expected: PASSED, with a migration warning for Go.
 
 action Init:
     flag = False

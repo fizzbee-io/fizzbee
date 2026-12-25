@@ -9,7 +9,9 @@ The 2.0 rules this pins down:
   disables a path. A false `if`, an empty loop or an early `return` doesn't:
   the action completes as a no-op.
 - In a serial block every simple statement and every `oneof` choice ends a
-  step. `pass` and control statements (`if`, `require`, loops) don't.
+  step. `pass`, a false `if` and a `require` don't. (A loop's exit or a
+  `break` still yields when its atomic body ran, as the end of an atomic
+  block does.)
   Atomic blocks never yield inside.
 - The migration warning fires on a path exactly when v0.6.0 would have
   dropped one of its steps. The 0.x flag is computed beside the new one and,
