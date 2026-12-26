@@ -510,23 +510,31 @@ func HasFormulaAssertions(file *ast.File) bool {
 	return false
 }
 
-// declaresNominal reports whether file declares a nominal symmetry domain.
-func declaresNominal(file *ast.File) bool {
-	found := false
+// unfollowedDomains returns the kinds of the ordinal, interval and
+// rotational symmetry domains file declares, sorted: the domains whose
+// renamings the liveness check doesn't follow (see sccGraph.universe).
+func unfollowedDomains(file *ast.File) []string {
+	kinds := map[string]bool{}
 	walkAST(file.ProtoReflect(), func(m protoreflect.Message) {
-		if c, ok := m.Interface().(*ast.CallStmt); ok && c.GetName() == "nominal" && len(c.GetVars()) > 0 {
-			found = true
-			return
+		if c, ok := m.Interface().(*ast.CallStmt); ok && len(c.GetVars()) > 0 {
+			switch c.GetName() {
+			case "ordinal", "interval", "rotational":
+				kinds[c.GetName()] = true
+			}
 		}
 		// A domain built inside an expression keeps its source.
 		m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
-			if fd.Kind() == protoreflect.StringKind && !fd.IsList() && strings.Contains(v.String(), "symmetry.nominal(") {
-				found = true
+			if fd.Kind() == protoreflect.StringKind && !fd.IsList() {
+				for _, k := range []string{"ordinal", "interval", "rotational"} {
+					if strings.Contains(v.String(), "symmetry."+k+"(") {
+						kinds[k] = true
+					}
+				}
 			}
-			return !found
+			return true
 		})
 	})
-	return found
+	return slices.Sorted(maps.Keys(kinds))
 }
 
 // walkAST calls fn on m and every message under it.
@@ -546,50 +554,39 @@ func walkAST(m protoreflect.Message, fn func(protoreflect.Message)) {
 	})
 }
 
-// SymmetricFairActions lists the fair actions of symmetric roles, as
-// Role.Action, and the fair choices of a spec with a nominal symmetry
-// domain, when file has a liveness assertion. Symmetry reduction can hide
-// a liveness violation that depends on them: a link into a stored
-// symmetric state renames the role ids and symmetric values, and the
-// fairness check doesn't follow the renaming (issue #427).
-func SymmetricFairActions(file *ast.File) []string {
+// UnfollowedSymmetricChoices lists the fair choices of file, by line, and
+// the kinds of its ordinal, interval and rotational symmetry domains, when
+// file has a liveness assertion and both lists are non-empty. The liveness
+// check follows the renamings of nominal values, symmetric roles and
+// threads, but not of those domains, so symmetry reduction can still hide
+// a violation that depends on a fair choice over their values (issue
+// #427). The check can't see statically which values a choice ranges over,
+// so any fair choice counts.
+func UnfollowedSymmetricChoices(file *ast.File) (choices, kinds []string) {
 	hasLiveness := false
-	for _, invariant := range file.Invariants {
-		alwaysEventually, eventuallyAlways := livenessOperators(invariant)
-		if invariant.Formula != nil || alwaysEventually || eventuallyAlways {
+	for _, invariant := range allAssertions(file) {
+		alwaysEventually, eventuallyAlways := livenessOperators(invariant.invariant)
+		if invariant.invariant.Formula != nil || alwaysEventually || eventuallyAlways {
 			hasLiveness = true
 			break
 		}
 	}
 	if !hasLiveness {
-		return nil
+		return nil, nil
 	}
-	var actions []string
-	for _, role := range file.Roles {
-		if !slices.Contains(role.Modifiers, "symmetric") {
-			continue
+	kinds = unfollowedDomains(file)
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+	walkAST(file.ProtoReflect(), func(m protoreflect.Message) {
+		if a, ok := m.Interface().(*ast.AnyStmt); ok && isFairLevel(a.GetFairness().GetLevel()) {
+			choices = append(choices, fmt.Sprintf("line %d", a.GetSourceInfo().GetStart().GetLine()))
 		}
-		for _, action := range role.Actions {
-			if action.Name != "Init" && isFairLevel(action.GetFairness().GetLevel()) {
-				actions = append(actions, role.Name+"."+action.Name)
-			}
-		}
+	})
+	if len(choices) == 0 {
+		return nil, nil
 	}
-	// The check can't see statically which values a choice ranges over, so
-	// any fair choice in a spec with a nominal domain counts.
-	if declaresNominal(file) {
-		walkAST(file.ProtoReflect(), func(m protoreflect.Message) {
-			if a, ok := m.Interface().(*ast.AnyStmt); ok && isFairLevel(a.GetFairness().GetLevel()) {
-				actions = append(actions, fmt.Sprintf("fair choice at line %d", a.GetSourceInfo().GetStart().GetLine()))
-			}
-		})
-	}
-	for _, name := range assumedFairSymmetricActions(file) {
-		if !slices.Contains(actions, name) {
-			actions = append(actions, name)
-		}
-	}
-	return actions
+	return choices, kinds
 }
 
 // CheckStrictLivenessScc is CheckStrictLiveness on the SCC-based engine.

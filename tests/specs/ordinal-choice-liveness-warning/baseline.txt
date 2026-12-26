@@ -1,0 +1,17 @@
+Model checking tests/specs/ordinal-choice-liveness-warning/OrdinalChoice.json
+configFileName: tests/specs/ordinal-choice-liveness-warning/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+WARNING: symmetry reduction can miss liveness violations that depend on fair choices over ordinal symmetry values (fair choices at line 24). Run with --no-symmetry-reduction to avoid this symmetry problem. See https://github.com/fizzbee-io/fizzbee/issues/427
+Nodes: 3, queued: 0, elapsed: 822.572µs
+Peak (new): queue=1 pendingActionStarts=2
+Time taken for model checking: 985.277µs
+Writen graph dotfile: tests/specs/ordinal-choice-liveness-warning/out/run_2026-12-26_21-51-15/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/ordinal-choice-liveness-warning/out/run_2026-12-26_21-51-15/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 3 Unique states: 2
+Checking eventually always Done
+IsLive: true
+Time taken to check liveness: 270.126µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/ordinal-choice-liveness-warning/out/run_2026-12-26_21-51-15
