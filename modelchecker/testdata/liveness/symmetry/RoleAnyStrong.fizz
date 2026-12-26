@@ -1,0 +1,33 @@
+---
+deadlock_detection: false
+---
+# Three symmetric workers. The token moves to any other worker. Work is only
+# enabled for the holder. Weak: never continuously enabled, so Done fails.
+# Strong: each holder is enabled infinitely often, so Done holds.
+symmetric role Worker:
+    action Init:
+        self.has_token = False
+
+    atomic fair<strong> action Work:
+        require self.has_token and not done
+        done = True
+
+action Init:
+    workers = bag()
+    for i in range(3):
+        workers.add(Worker())
+    done = False
+    w = oneof workers
+    w.has_token = True
+    # Init's variables become state; drop the choice so it isn't kept.
+    w = None
+
+atomic action Pass:
+    require not done
+    w = oneof workers if w.has_token
+    x = oneof workers if not x.has_token
+    w.has_token = False
+    x.has_token = True
+
+eventually always assertion Done:
+    return done
