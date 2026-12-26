@@ -41,6 +41,10 @@ jobs:
         run: |
           FIZZ=./fizzbee-test-linux_x86/fizz python3 test_references.py --skip-lovable
 
+      - name: fizz --version
+        run: |
+          FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/test_version.py
+
       - name: Oneof vs constant differential test
         run: |
           FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/test_oneof_vs_constant.py

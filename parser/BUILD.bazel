@@ -6,15 +6,18 @@ py_library(
     srcs = [
         "__init__.py",
         "BuildAstVisitor.py",
+        "errors.py",
         "ErrorListener.py",
         "FizzLexer.py",
         "FizzParser.py",
         "FizzParserListener.py",
         "FizzParserVisitor.py",
         "oneof_target.py",
+        "block_modifier.py",
         "PythonLexerBase.py",
         "PythonParserBase.py",
         "parser.py",
+        "removed_syntax.py",
     ],
     visibility = ["//visibility:public"],
     deps = [
@@ -65,5 +68,17 @@ py_test(
 py_test(
     name = "parser_test",
     srcs = ["parser_test.py"],
+    deps = [":fizz"],
+)
+
+py_test(
+    name = "removed_syntax_test",
+    srcs = ["removed_syntax_test.py"],
+    deps = [":fizz"],
+)
+
+py_test(
+    name = "block_modifier_test",
+    srcs = ["block_modifier_test.py"],
     deps = [":fizz"],
 )

@@ -17,9 +17,9 @@ role TaskRunner:
 
 action Init:
     runner = None
-    x = any [1, 2]
+    x = oneof [1, 2]
 
 atomic fair action Restart:
     runner = None
-    x = any [1, 2]
+    x = oneof [1, 2]
     runner = TaskRunner()

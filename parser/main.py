@@ -12,6 +12,7 @@ import proto.fizz_ast_pb2 as ast
 # from parser.BuildAstVisitor import BuildAstVisitor
 # from parser.ErrorListener import MyErrorListener
 from parser.parser import EmptySpecError, parse_file, writeJsonToFile
+from parser.errors import FizzSyntaxError
 from google.protobuf.json_format import MessageToJson
 from pathlib import Path
 
@@ -29,6 +30,9 @@ def main(argv):
         answer = parse_file(filename, content)
     except EmptySpecError as error:
         raise SystemExit(f"Error: {error}") from None
+    except FizzSyntaxError as e:
+        print(f"Error: {filename}: {e}", file=sys.stderr)
+        sys.exit(1)
     json_obj = MessageToJson(answer)
     print("json:\n", json_obj)
     writeJsonToFile(sys.argv[1], json_obj)
