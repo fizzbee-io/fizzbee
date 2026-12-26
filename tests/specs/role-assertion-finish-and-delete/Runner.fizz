@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+---
+# The runner is marked done and deleted in the same step. The frozen values
+# are the ones it had when deleted (done), so the assertion holds.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = None
+
+atomic fair action Start:
+    require runner == None
+    runner = TaskRunner()
+
+atomic fair action FinishAndRemove:
+    require runner != None
+    runner.status = "done"
+    runner = None

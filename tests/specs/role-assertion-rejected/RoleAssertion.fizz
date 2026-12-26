@@ -1,6 +1,7 @@
 # Example: Role Assertion Rejected at Load
-# An assertion declared inside a role is never evaluated, so the spec is
-# rejected at load instead of passing vacuously.
+# A safety assertion declared inside a role is not checked per instance
+# yet (only temporal ones are), so the spec is rejected at load instead of
+# passing vacuously.
 # Demonstrates: role-scoped assertion, load-time FAILED, top-level workaround
 
 role Server:

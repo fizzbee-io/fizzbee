@@ -27,6 +27,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -46,15 +48,6 @@ const (
 // When true: canonicalize symmetric values by only permuting values actually used in the state
 // When false: permute all symmetric values from the definition
 const canonicalizeSymmetricValues = true
-
-// excludeReturnsFromState, when true, omits Process.Returns from HashCode,
-// JSON state serialization, and the dot-file state label. Returns remain
-// populated during execution (functions/invariants still read them) and are
-// always available on Link.Returns. Use this to verify downstream consumers
-// have migrated to reading return values from links rather than from state.
-// Toggled via Processor.SetExperimentalNoStateReturns; planned to become the
-// default once consumers have migrated.
-var excludeReturnsFromState bool
 
 const enableCaptureStackTrace = false
 
@@ -239,6 +232,11 @@ type Process struct {
 	// assertionBindings holds, for each assertion instance a `for` header
 	// expanded to, the values its clause names are bound to.
 	assertionBindings map[string]starlark.StringDict
+
+	// stateSides maps a transition assertion's before and after structs to
+	// the process each one describes, for threads.of. It is set only on the
+	// clone a transition assertion runs on.
+	stateSides map[starlark.Value]*Process
 }
 
 func NewProcess(name string, files []*ast.File, parent *Process) *Process {
@@ -279,7 +277,7 @@ func NewProcess(name string, files []*ast.File, parent *Process) *Process {
 	}
 	p := &Process{
 		Name:        name,
-		Heap:        &Heap{starlark.StringDict{}, starlark.StringDict{}, ""},
+		Heap:        &Heap{state: starlark.StringDict{}, globals: starlark.StringDict{}},
 		Threads:     []*Thread{},
 		Current:     0,
 		Files:       files,
@@ -313,9 +311,6 @@ func (p *Process) MarshalJSON() ([]byte, error) {
 		"roles":            p.Roles,
 		"channels":         p.Channels,
 		"channel_messages": p.ChannelMessages,
-	}
-	if !excludeReturnsFromState {
-		fields["returns"] = StringDictToJsonString(p.Returns)
 	}
 	return lib.MarshalJSON(fields)
 }
@@ -421,7 +416,6 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
-	p2.Roles = MapRoleValuesInOrder(refs, p.Roles)
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -430,6 +424,8 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 			p2.ChannelMessages[i][j] = msg.Clone(refs, nil, 0)
 		}
 	}
+	// The role list last: every root above has cloned the roles it refers to.
+	p2.Roles = rolesForFork(refs, p.Roles)
 	if p.RotationalLastAllocated != nil {
 		p2.RotationalLastAllocated = make(map[string]int64, len(p.RotationalLastAllocated))
 		for k, v := range p.RotationalLastAllocated {
@@ -446,15 +442,6 @@ func (p *Process) CloneForAssert(permutations map[*lib.SymmetricValue][]*lib.Sym
 }
 
 func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, refs map[starlark.Value]starlark.Value) *Process {
-	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
-	// hashing) sees the same action-return data as the original. A fresh
-	// empty map here would silently strip per-action returns from the
-	// dedup key and collapse states that differ only in what an action
-	// returned.
-	returnsCopy := make(starlark.StringDict, len(p.Returns))
-	for k, v := range p.Returns {
-		returnsCopy[k] = v
-	}
 	p2 := &Process{
 		Name:      p.Name,
 		Heap:      p.Heap.Clone(refs, permutations, alt),
@@ -467,7 +454,6 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 
 		Children:    []*Process{},
 		Files:       p.Files,
-		Returns:     returnsCopy,
 		SymbolTable: p.SymbolTable,
 		Modules:     p.Modules,
 		Labels:      make([]string, 0),
@@ -490,7 +476,6 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
-	p2.Roles = MapRoleValuesInOrder(refs, p.Roles)
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -499,7 +484,34 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 			p2.ChannelMessages[i][j] = msg.Clone(refs, permutations, alt)
 		}
 	}
+	// Copy p.Returns: they aren't part of the state, but the step that
+	// produced them still reads them (Link.Returns, the failure trace,
+	// ordinal respacing). Cloned after the state variables and threads so
+	// that a role they share keeps its clone.
+	p2.Returns = CopyDict(p.Returns, make(starlark.StringDict, len(p.Returns)), refs, nil, 0)
+	// The role list last: every root above has cloned the roles it refers to.
+	p2.Roles = rolesForFork(refs, p.Roles)
 	return p2
+}
+
+// rolesForFork is the fork's role list: the clones of the roles the state
+// refers to, plus the deleted plain roles, which stay listed (unchanged and
+// shared) until the next yield so that their ids aren't reused within the
+// step (pruneDeadRoles). Deleted symmetric roles are dropped: canonical
+// renaming may give their ids to live roles.
+func rolesForFork(refs map[starlark.Value]starlark.Value, oldList []*lib.Role) []*lib.Role {
+	r := make([]*lib.Role, 0, len(oldList))
+	for _, v := range oldList {
+		if v == nil {
+			continue
+		}
+		if role, ok := refs[v]; ok {
+			r = append(r, role.(*lib.Role))
+		} else if !v.Symmetric {
+			r = append(r, v)
+		}
+	}
+	return r
 }
 
 // MapRoleValuesInOrder returns the values of the map m.
@@ -606,17 +618,14 @@ func (n *Node) appendState(p *Process, buf *strings.Builder) {
 		buf.WriteString("State: ")
 		buf.WriteString(escapedString)
 	}
-	if !excludeReturnsFromState && len(p.Returns) > 0 {
-		jsonString := StringDictToJsonString(p.Returns)
-		// Escape double quotes
-		escapedString := strings.ReplaceAll(jsonString, "\"", "\\\"")
-		buf.WriteString("Returns: ")
-		buf.WriteString(escapedString)
-	}
 	if len(p.Roles) > 0 {
 		for _, role := range p.Roles {
 			buf.WriteString("\\n")
 			buf.WriteString(role.RefStringShort())
+			if role.Copies != nil {
+				buf.WriteString(" ×")
+				buf.WriteString(role.Copies.String())
+			}
 			buf.WriteString(": ")
 			fieldsStr := role.Fields.String()
 			escapedFields := strings.ReplaceAll(fieldsStr, "\"", "\\\"")
@@ -656,50 +665,6 @@ func (p *Process) removeThread(threadIndex int) {
 	}
 }
 
-// GetAllVariables returns all variables visible in the Current thread.
-// This includes state variables and variables from the Current thread's variables in the top call frame
-func (p *Process) GetAllVariables() starlark.StringDict {
-	// Resolution precedence (Python-like, last write wins via maps.Copy):
-	// builtins < globals < state < self < locals/scope. Builtins seed the
-	// dict so any user-defined name (global, state, self, local) with the
-	// same spelling shadows them. Without this ordering, a global or local
-	// named `sum`, `bag`, `enum`, `record`, ... would be silently replaced
-	// by the matching builtin — see #340 (sum builtin) + the 11-04
-	// role-functions runtime panic that motivated this fix.
-	dict := maps.Clone(lib.Builtins)
-	maps.Copy(dict, p.Heap.globals)
-
-	roleRefs := make(map[starlark.Value]starlark.Value)
-	for _, role := range p.Roles {
-		roleRefs[role] = role
-	}
-
-	CopyDict(p.Heap.state, dict, roleRefs, nil, 0)
-	frame := p.currentThread().currentFrame()
-	if frame.obj != nil {
-		self, err := deepCloneStarlarkValue(frame.obj, roleRefs)
-		if err != nil {
-			panic(err)
-		}
-		dict["self"] = self
-	}
-	CopyDict(frame.vars, dict, roleRefs, nil, 0)
-	frame.scope.getAllVisibleVariablesResolveRoles(dict, roleRefs)
-	dict["deepcopy"] = starlark.NewBuiltin("deepcopy", DeepCopyBuiltIn)
-	dict["resolve_role"] = lib.CreateResolveRoleBuiltIn(&p.Roles)
-	maps.Copy(dict, p.Modules)
-
-	for _, file := range p.Files {
-		for _, role := range file.Roles {
-			symmetric := slices.Contains(role.Modifiers, "symmetric")
-			dict[role.Name] = lib.CreateRoleBuiltin(role, symmetric, &p.Roles)
-		}
-	}
-	dict["Channel"] = lib.CreateChannelBuiltin(p.Channels)
-	p.addPredicateFuncs(dict)
-	return dict
-}
-
 // deepcopyBuiltin is shared by every environment; it holds no state.
 var deepcopyBuiltin = starlark.NewBuiltin("deepcopy", DeepCopyBuiltIn)
 
@@ -721,6 +686,8 @@ func (p *Process) createSymmetryContext() *lib.SymmetryContext {
 	ctx.FizzCall = p.fizzCall
 	ctx.Roles = &p.Roles
 	ctx.Channels = p.Channels
+	ctx.Process = p
+	ctx.RoleIdsInUse = p.roleIdsInUse
 	return ctx
 }
 
@@ -751,7 +718,7 @@ func (p *Process) fixedEnvironment() starlark.StringDict {
 }
 
 // lookupName resolves one name as the statement environment would, with
-// the same precedence as GetAllVariables: the fixed names win, then
+// this precedence: the fixed names win, then
 // the innermost scope outwards, the frame's arguments, self, state,
 // globals, the top-level fizz funcs (when predicate calls are on) and the
 // builtins.
@@ -972,7 +939,7 @@ func (p *Process) PanicIfFalse(ok bool, sourceInfo *ast.SourceInfo, msg string) 
 	}
 }
 
-func (p *Process) RecordCall(callerFrame *CallFrame, receiverFrame *CallFrame, flow ast.Flow) {
+func (p *Process) RecordCall(callerFrame *CallFrame, receiverFrame *CallFrame, params []*ast.Parameter, flow ast.Flow) {
 	if (callerFrame.obj == nil && receiverFrame.obj == nil) || callerFrame.obj == receiverFrame.obj {
 		return
 	}
@@ -985,9 +952,10 @@ func (p *Process) RecordCall(callerFrame *CallFrame, receiverFrame *CallFrame, f
 	if receiverFrame.obj != nil {
 		msg.Receivers = []string{receiverFrame.obj.RefStringShort()}
 	}
-	for name, value := range receiverFrame.vars {
-		str := strings.ReplaceAll(value.String(), lib.SymmetryPrefix, "")
-		msg.Values = append(msg.Values, &ast.NameValue{Name: name, Value: str})
+	// In declaration order: ranging over vars would differ from run to run.
+	for _, param := range params {
+		str := strings.ReplaceAll(receiverFrame.vars[param.Name].String(), lib.SymmetryPrefix, "")
+		msg.Values = append(msg.Values, &ast.NameValue{Name: param.Name, Value: str})
 	}
 	if flow != ast.Flow_FLOW_ATOMIC {
 		msg.Lossy = true
@@ -1111,14 +1079,18 @@ type Link struct {
 	ChoiceFairness ast.FairnessLevel
 	// Action is the action this step belongs to ("Action" or "Role.Action"),
 	// for every step of its thread, like Fairness. Empty when no statement ran.
-	Action           string
+	Action string
+	// Owner is the role instance whose action this link starts, nil for a
+	// top-level action. Liveness reads it to tie fairness to the instance.
+	Owner            *RoleOwner
 	Messages         []*ast.Message
 	ReqId            int
 	ThreadsMap       map[int]int
 	FailedInvariants map[int][]int
 	// Returns holds the action's return value (if any) for this transition.
-	// Forward-compatible field for consumers (graph, MBT, explorer) to migrate
-	// to reading return values from the link instead of from Process.Returns.
+	// Return values aren't part of the state (Process.Returns is left out of
+	// the hash, the JSON state and the dot state label), so this is where
+	// consumers (graph, MBT, explorer) read them.
 	Returns starlark.StringDict
 
 	// Weight is this link's share of its source node's fan-out at the time
@@ -1129,6 +1101,17 @@ type Link struct {
 	// Choices are the names of the collapsed steps this link stands for,
 	// in order, when --experimental_collapse_steps removed their nodes.
 	Choices []string
+
+	// Born and Died are the plain role instances that became reachable on
+	// this link and that stopped being reachable on it, recorded only when
+	// the processor tracks role lifetimes (see role_lifetimes.go). A born
+	// instance is its object in the link's end state. A died instance is
+	// its frozen snapshot: its values at the end of the link, which include
+	// the changes the deleting step made. Facts about one path belong on
+	// the link: two links that delete an instance with different last
+	// values can reach the same stored state.
+	Born []*lib.Role
+	Died []*lib.Role
 }
 
 // linkWeight is a link's weight for probability purposes: an unrecorded
@@ -1138,6 +1121,21 @@ func linkWeight(l *Link) float64 {
 		return l.Weight
 	}
 	return 1
+}
+
+// RoleOwner identifies a role instance by its role name and id.
+type RoleOwner struct {
+	Name      string
+	Ref       int64
+	Symmetric bool
+}
+
+// roleOwnerOf returns the owner for an action or step of role, nil for none.
+func roleOwnerOf(role *lib.Role) *RoleOwner {
+	if role == nil {
+		return nil
+	}
+	return &RoleOwner{Name: role.Name, Ref: role.GetRef(), Symmetric: role.Symmetric}
 }
 
 func (l *Link) IsCrashLink() bool {
@@ -1212,11 +1210,14 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 		Fairness:       n.Inbound[0].Fairness,
 		ChoiceFairness: n.Inbound[0].ChoiceFairness,
 		Action:         n.Inbound[0].Action,
+		Owner:          n.Inbound[0].Owner,
 		Messages:       n.Inbound[0].Messages,
 		ReqId:          n.Inbound[0].ReqId,
 		Returns:        n.Inbound[0].Returns,
 		Weight:         n.Inbound[0].Weight,
 		Choices:        n.Inbound[0].Choices,
+		Born:           n.Inbound[0].Born,
+		Died:           n.Inbound[0].Died,
 	}
 	parent.Outbound = append(parent.Outbound, newOutLink)
 
@@ -1272,11 +1273,14 @@ func (n *Node) Attach() {
 		Fairness:       n.Inbound[0].Fairness,
 		ChoiceFairness: n.Inbound[0].ChoiceFairness,
 		Action:         n.Inbound[0].Action,
+		Owner:          n.Inbound[0].Owner,
 		Messages:       n.Inbound[0].Messages,
 		ReqId:          n.Inbound[0].ReqId,
 		Returns:        n.Inbound[0].Returns,
 		Weight:         n.Inbound[0].Weight,
 		Choices:        n.Inbound[0].Choices,
+		Born:           n.Inbound[0].Born,
+		Died:           n.Inbound[0].Died,
 
 		FailedInvariants: n.Inbound[0].FailedInvariants,
 	}
@@ -1305,7 +1309,7 @@ func (n *Node) ForkForAction(process *Process, role *lib.Role, action *ast.Actio
 		stacktrace:  captureStackTrace(),
 	}
 	forkNode.Process.Name = actionName
-	forkNode.Inbound = append(forkNode.Inbound, &Link{Node: n, Type: "action", Name: actionName})
+	forkNode.Inbound = append(forkNode.Inbound, &Link{Node: n, Type: "action", Name: actionName, Owner: roleOwnerOf(role)})
 	forkNode.Process.Stats.Increment(actionName)
 	return forkNode
 }
@@ -1356,6 +1360,7 @@ func mergeCollapsedLink(top *Link, cur *Link) *Link {
 		Fairness:       top.Fairness,
 		ChoiceFairness: top.ChoiceFairness,
 		Action:         top.Action,
+		Owner:          top.Owner,
 		ReqId:          top.ReqId,
 		Weight:         linkWeight(top) * linkWeight(cur),
 	}
@@ -1402,6 +1407,15 @@ type Processor struct {
 	hashes             JoinHashes
 	guidedTrace        *GuidedTrace
 
+	// recordRoleLifetimes records the role instances born and died on each
+	// link (Link.Born, Link.Died). Off unless something reads them.
+	recordRoleLifetimes bool
+
+	// manyOptionsChecked is set once checkManyRoleOptions has passed.
+	manyOptionsChecked atomic.Bool
+	// manyRolesChecked holds the role names whose action_options
+	// checkManyRoleOptions has checked.
+	manyRolesChecked sync.Map
 	// Lazy action forks (see lazyfork.go).
 	lazyForks          bool
 	scratch            *Process // clean clone of scratchParent, free for reuse
@@ -1610,21 +1624,12 @@ func (p *Processor) SetDisableSymmetryReduction(v bool) {
 	p.disableSymmetryReduction = v
 }
 
-// SetExperimentalNoStateReturns toggles whether Process.Returns is included
-// in HashCode, JSON state, and dot labels. When true, returns are visible
-// only via Link.Returns — use this to verify downstream consumers have
-// migrated. Sets a package-level variable (the flag is process-wide, not
-// per-Processor).
 // SetExperimentalLazyFork enables lazy action forks: the clone of a yield
 // state for an action is made when the action start is dequeued, and a
 // clone left clean by a disabled action is reused for the next action.
 func (p *Processor) SetExperimentalLazyFork(v bool) {
 	p.lazyForks = v
 	lazyForksEnabled = v
-}
-
-func (p *Processor) SetExperimentalNoStateReturns(v bool) {
-	excludeReturnsFromState = v
 }
 
 // breakParentRef releases a freshly-forked child's back-reference to its
@@ -1761,7 +1766,6 @@ func NewProcessorWithVisitedTracking(files []*ast.File, options *ast.StateSpaceO
 		collection = lib.NewQueue[*Node]()
 		intermediateStates = lib.NewQueue[*Node]()
 	}
-	lib.ClearRoleRefs()
 	lib.ResetSymmetryUsed()
 	durabilitySpec := &DurabilitySpec{RoleDurabilitySpec: make(map[string]RoleDurabilitySpec)}
 	mc := NewModelChecker("example")
@@ -1793,6 +1797,9 @@ func NewProcessorWithVisitedTracking(files []*ast.File, options *ast.StateSpaceO
 		preinitHookContent: preinitHookContent,
 
 		visitedMapTracking: visitedMapTracking,
+
+		// The role assertion tracker reads births and deaths from links.
+		recordRoleLifetimes: !simulation && len(files) > 0 && HasRoleFormulaAssertions(files[0]),
 	}
 }
 
@@ -1878,6 +1885,9 @@ func (p *Processor) InitializeNode() (*Node, *Node, error) {
 
 // Start the model checker
 func (p *Processor) Start() (init *Node, failedNode *Node, err error) {
+	if err := checkLabels(p.Files); err != nil {
+		return nil, nil, err
+	}
 	if p.simulation {
 		return p.StartSimulation()
 	}
@@ -2449,6 +2459,9 @@ func (p *Processor) probeNextStates(process *Process) []*NextTransition {
 				}
 				continue
 			}
+			// MANY role groups are left unmerged, as the step produced
+			// them: like transition assertions, next_states() sees the
+			// raw after-state.
 			// Key on (transition name, state hash): two different actions
 			// reaching the same state are distinct transitions, and name
 			// filtering in assertions must see both.
@@ -2763,8 +2776,17 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		p.offerScratch(node.Process)
 		return false, false
 	}
+	// Transition assertions see the after-state as the step produced it,
+	// before MANY role groups are merged: a check never depends on which
+	// interchangeable group a merge kept. Forks inside an atomic step are
+	// not transitions of their own.
+	var failedTransitions map[int][]int
 	if yield {
 		node.Process.mergeCopies()
+		if node.actionDepth > 0 {
+			failedTransitions = CheckTransitionInvariants(node.Process)
+		}
+		p.normalizeRoleGroups(node.Process)
 	}
 	if node.ThreadProgress {
 		node.Enable()
@@ -2806,6 +2828,13 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 			node.Inbound[0].Returns = returns
 		}
 	}
+	if !transient {
+		// Against the link's start, which is the nearest kept ancestor when
+		// steps were collapsed, so an instance created and deleted within
+		// collapsed steps is neither born nor died. Before the pruning
+		// below, which drops the deleted roles this needs from the list.
+		p.recordLifetimes(node)
+	}
 
 	// If the node is already visited, merge the nodes and return
 	// In this case, we are skipping checking invariants as well.
@@ -2815,13 +2844,9 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	// determined by the statement, and we include program counter in the hash code,
 	// this may not be an issue.
 	if node.actionDepth > 0 {
-		// Forks inside an atomic step are not transitions of their own.
-		var failedInvariants map[int][]int
-		if yield {
-			failedInvariants = CheckTransitionInvariants(node.Process)
-		}
-		if len(failedInvariants[0]) > 0 {
-			node.Inbound[0].FailedInvariants = failedInvariants
+		// The transition assertions ran above, before the merge.
+		if len(failedTransitions[0]) > 0 {
+			node.Inbound[0].FailedInvariants = failedTransitions
 			if !p.config.ContinuePathOnInvariantFailures {
 				if yield {
 					node.Name = "yield"
@@ -2834,6 +2859,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		if len(node.Process.Files[0].Refinements) > 0 {
 			result := CheckRefinement(node.Process, p.Files[0].Refinements[0], p.hashes)
 			if !result {
+				p.intermediateStates.ClearAll()
 				return true, false
 			}
 		}
@@ -2860,6 +2886,11 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	// Mid-action steps are deduplicated only within this expansion (see
 	// stepVisited); yield points, init and crash nodes across the run.
 	step := !yield && !isKeptNodeName(node.Name)
+	if !step {
+		// A state between steps: deleted roles leave the role list here,
+		// and their ids become free for the next step.
+		node.Process.pruneDeadRoles()
+	}
 	other, found, canonicalHash := p.findVisitedSymmetric(node, step)
 	if p.experimentalNoGraph {
 		// No-graph mode: visited stores hashes only (values are nil). Skip
@@ -3023,7 +3054,12 @@ func (p *Processor) crashRoles(node *Node, safeRolesList []*lib.Role) *Node {
 	var failedNode *Node
 	var crashNode *Node
 	for _, role := range node.Roles {
-		if !slices.Contains(safeRolesList, role) {
+		// node may be a crash fork whose roles are copies of the ones in
+		// safeRolesList, so match by instance, not by pointer.
+		isSafe := slices.ContainsFunc(safeRolesList, func(safe *lib.Role) bool {
+			return sameRoleInstance(safe, role)
+		})
+		if !isSafe {
 			crashNode, failedNode = p.crashRole(node, role)
 			if failedNode != nil {
 				return failedNode
@@ -3040,10 +3076,38 @@ func (p *Processor) crashRoles(node *Node, safeRolesList []*lib.Role) *Node {
 	return failedNode
 }
 
+// sameRoleInstance reports whether a and b are the same role instance,
+// possibly copies of it in different processes.
+func sameRoleInstance(a, b *lib.Role) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Name != b.Name {
+		return false
+	}
+	eq, err := starlark.Equal(a.ID, b.ID)
+	return err == nil && eq
+}
+
+// recordLifetimes records on node's inbound link the role instances born
+// and died on it (Link.Born, Link.Died), when recordRoleLifetimes is set.
+// Every link the graph keeps must go through it: the role assertion
+// tracker reads lifetimes only from links.
+func (p *Processor) recordLifetimes(node *Node) {
+	if !p.recordRoleLifetimes || len(node.Inbound) == 0 {
+		return
+	}
+	if parent := node.Inbound[0].Node; parent != nil && parent.Process != nil {
+		node.Inbound[0].Born, node.Inbound[0].Died = roleLifetimes(parent.Process, node.Process)
+	}
+}
+
 func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	if role == nil || !p.durabilitySpec.HasDurabilitySpec(role.Name) {
 		return nil, nil
 	}
+	node.Process.PanicIfFalse(role.Copies == nil || !role.Copies.IsMany(), nil,
+		fmt.Sprintf("Crashing one member of the MANY role group %s is not supported yet", role.RefStringShort()))
 	crashFork := node.Process.Fork()
 	crashFork.Name = "crash"
 	crashFork.Labels = append(crashFork.Labels, fmt.Sprintf("crash-%s", role.RefString()))
@@ -3052,14 +3116,24 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 		return nil, nil
 	}
 	for i, thread := range crashNode.Threads {
-		if thread == nil || thread.currentFrame().obj == nil || thread.currentFrame().obj.Name != role.Name {
+		// Only the crashed instance's threads die. crashNode is a fork, so
+		// its frames hold the fork's copies of the roles: compare by type
+		// and ID, not by pointer, and not by type alone (which would also
+		// kill the threads of every other instance of the role).
+		if thread == nil || !sameRoleInstance(thread.currentFrame().obj, role) {
 			continue
 		}
 		crashNode.removeThread(i)
 	}
 	// Reset ephemeral variables
 	p.ResetEphemeralVariables(crashNode, role)
+	p.normalizeRoleGroups(crashNode.Process)
 	crashNode.Enable()
+	// Lifetimes before the pruning, which drops the deleted roles they need.
+	p.recordLifetimes(crashNode)
+	// A crash state is a state between steps: deleted roles leave the role
+	// list, and their ids become free, as in processNode.
+	crashNode.Process.pruneDeadRoles()
 
 	failedInvariants := CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))
 	p.accumulateExistsWitness(crashFork)
@@ -3104,14 +3178,47 @@ func (p *Processor) crashThread(node *Node) {
 	p.attachCrashFork(node, crashFork)
 }
 
+// normalizeRoleGroups merges interchangeable MANY role group instances
+// and checks the references to groups, at every state that is stored: a
+// yield or a crash.
+func (p *Processor) normalizeRoleGroups(proc *Process) {
+	if !proc.hasRoleGroups() {
+		return
+	}
+	// Each split mints a fresh role ID; only canonical renaming makes
+	// equal groups reached by different paths the same state. Without it
+	// the state space never closes.
+	proc.PanicIfFalse(!p.disableSymmetryReduction || p.simulation, nil,
+		"cardinality.many needs symmetry reduction: without it every split creates a new role ID and the state space is unbounded. Remove --no-symmetry-reduction, or use a fixed number of roles.")
+	// A member with an action in flight stays apart from its group, so with
+	// no limit on concurrent actions the number of members has no bound.
+	if where := p.uncappedConcurrencySetting(); where != "" {
+		proc.PanicIfFalse(false, nil, fmt.Sprintf("cardinality.many cannot be used with max_concurrent_actions: -1 (set in %s): "+
+			"each member with an action in flight is kept apart from its group, so the state space has no bound. "+
+			"Set a fixed max_concurrent_actions, or use a fixed number of roles.", where))
+	}
+	p.checkManyRoleOptions(proc)
+	proc.mergeRoleGroups()
+	proc.checkGroupReferences()
+}
+
 // attachCrashFork adds crashFork, a copy of node's process with the
 // crashed thread gone, as node's crash successor.
 func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	crashFork.Name = "crash"
+	// The crashed thread no longer holds its role: it may merge now.
+	p.normalizeRoleGroups(crashFork)
 	crashNode := node.ForkForAlternatePaths(crashFork, "crash")
 	if !p.ShouldScheduleNode(crashNode) {
 		return
 	}
+	// A crashed thread drops its locals, so roles only they held die here.
+	// Lifetimes before the pruning, which drops the deleted roles they need.
+	p.recordLifetimes(crashNode)
+	// A crash state is a state between steps: the roles that only the
+	// crashed thread held leave the role list, and their ids become free,
+	// as in processNode.
+	crashFork.pruneDeadRoles()
 	// TODO: We could just copy the failed invariants from the parent
 	// instead of checking again
 	CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))

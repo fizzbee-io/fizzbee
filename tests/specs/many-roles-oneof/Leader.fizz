@@ -1,0 +1,20 @@
+---
+deadlock_detection: false
+---
+# oneof over a MANY group returns one member, which splits off the group.
+# The group keeps ONE or MANY members, so there are two successor states.
+
+symmetric role Node:
+    action Init:
+        self.up = True
+
+action Init:
+    nodes = cardinality.many(Node)
+    leader = None
+
+atomic action PickLeader:
+    require leader == None
+    leader = oneof nodes
+
+always assertion LeaderIsAMember:
+    return leader == None or leader in nodes

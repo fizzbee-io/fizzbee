@@ -60,7 +60,7 @@ func (n *Node) newLazyActionNode(parent *Process, role *lib.Role, roleIndex int,
 		stacktrace:  captureStackTrace(),
 		lazy:        &lazyAction{parent: parent, role: role, roleIndex: roleIndex, action: action, actionIndex: actionIndex},
 	}
-	forkNode.Inbound = append(forkNode.Inbound, &Link{Node: n, Type: "action", Name: actionName, ReqId: nextThreadIndex(parent)})
+	forkNode.Inbound = append(forkNode.Inbound, &Link{Node: n, Type: "action", Name: actionName, ReqId: nextThreadIndex(parent), Owner: roleOwnerOf(role)})
 	return forkNode
 }
 

@@ -185,14 +185,19 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 		}
 		return newVal, nil
 	case "RoleStub":
+		// Register the copy before cloning its role, so every reference to
+		// one stub (x = s; y = s) reaches one copy, and a role whose field
+		// holds its own stub leads back to it. Stubs compare by identity, so
+		// without this x == y turned False after a clone.
 		r := value.(*lib.RoleStub)
+		newStub := &lib.RoleStub{Channel: r.Channel}
+		refs[value] = newStub
 		role, err := deepCloneStarlarkValueWithPermutations(r.Role, refs, permutations, alt)
 		if err != nil {
 			return nil, err
 		}
-		stub := lib.NewRoleStub(role.(*lib.Role), r.Channel)
-		refs[value] = stub
-		return stub, nil
+		newStub.Role = role.(*lib.Role)
+		return newStub, nil
 	case "symmetry_segment":
 		s := value.(*lib.Segment)
 		newLeft := s.Left
@@ -297,8 +302,25 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 			*newBag = *lib.NewBag(elems)
 		}
 		return newBag, nil
+	case "population":
+		pop := value.(*lib.Population)
+		newPop := lib.NewPopulation(nil)
+		refs[value] = newPop
+		elems, err := deepCloneIterableToList(starlark.NewList(pop.Elems()), refs, permutations, alt)
+		if err != nil {
+			return nil, err
+		}
+		if permutations == nil {
+			*newPop = *lib.PopulationFromSortedSlice(elems)
+		} else {
+			*newPop = *lib.NewPopulation(elems)
+		}
+		return newPop, nil
 	case "role":
 		r := value.(*lib.Role)
+		// A role already cloned, or being cloned higher up (a.peer.peer),
+		// was returned from refs at the top of this function, before its id
+		// is cloned again.
 		prefix := r.Name
 		id := r.GetId() // Get the ID object directly
 		if r.IsSymmetric() {
@@ -322,31 +344,42 @@ func deepCloneStarlarkValueWithPermutations(value starlark.Value, refs map[starl
 			id = newVal
 		}
 
-		if cached, ok := refs[value]; ok {
-			return cached, nil
-		} else {
-			params, err := deepCloneStarlarkValueWithPermutations(r.Params, refs, permutations, alt)
-			if err != nil {
-				return nil, err
-			}
-			fields, err := deepCloneStarlarkValueWithPermutations(r.Fields, refs, permutations, alt)
-			if err != nil {
-				return nil, err
-			}
-			newRole := &lib.Role{
-				ID:          id,
-				Name:        prefix,
-				Symmetric:   r.IsSymmetric(),
-				Params:      params.(*lib.Struct),
-				Fields:      fields.(*lib.Struct),
-				Methods:     r.Methods,
-				RoleMethods: r.RoleMethods,
-				InitValues:  r.InitValues,
-			}
-			refs[value] = newRole
-			return newRole, nil
+		// Register the copy before cloning its params and fields, so a
+		// reference back to this role (a.peer.peer, self.me, a list holding
+		// it) reaches this same copy and not a second one. The id is cloned
+		// first, as above, so symmetric ids are still permuted.
+		newRole := &lib.Role{
+			ID:          id,
+			Name:        prefix,
+			Symmetric:   r.IsSymmetric(),
+			Methods:     r.Methods,
+			RoleMethods: r.RoleMethods,
+			InitValues:  r.InitValues,
+			Deleted:     r.Deleted,
+			Copies:      r.Copies,
 		}
+		refs[value] = newRole
+		params, err := deepCloneStarlarkValueWithPermutations(r.Params, refs, permutations, alt)
+		if err != nil {
+			return nil, err
+		}
+		fields, err := deepCloneStarlarkValueWithPermutations(r.Fields, refs, permutations, alt)
+		if err != nil {
+			return nil, err
+		}
+		newRole.Params = params.(*lib.Struct)
+		newRole.Fields = fields.(*lib.Struct)
+		return newRole, nil
 	default:
+		if _, ok := value.(*threadHandle); ok {
+			return nil, errThreadHandleKept
+		}
+		if _, ok := value.(*threadGroup); ok {
+			return nil, errThreadGroupKept
+		}
+		if _, ok := value.(*threadsView); ok {
+			return nil, errThreadsViewKept
+		}
 		return nil, fmt.Errorf("unsupported type: %T, %s", value, value.Type())
 	}
 }

@@ -1,0 +1,40 @@
+Model checking tests/specs/labels-group-kept/Kept.json
+configFileName: tests/specs/labels-group-kept/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}  deadlock_detection:false
+Warn: unknown type:  thread_group  value:  <thread group threads.inside("Hold.region"): 0>  using default json.Marshal
+panic: threads: a thread group (from threads.inside or threads.at) is still held in a variable at a yield or a oneof branch, where the state is copied; groups can't be stored. Use one within a single statement, for example threads.inside(path).count(), or store the count
+
+goroutine 1 [running]:
+github.com/fizzbee-io/fizzbee/modelchecker.PanicOnError(...)
+	/home/user/fizzbee/modelchecker/thread.go:408
+github.com/fizzbee-io/fizzbee/modelchecker.CopyDict(0x4880c498ba0?, 0x4895b3?, 0x4880c499320, 0x0, 0x0)
+	/home/user/fizzbee/modelchecker/thread.go:241 +0x20e
+github.com/fizzbee-io/fizzbee/modelchecker.CloneDict(...)
+	/home/user/fizzbee/modelchecker/thread.go:228
+github.com/fizzbee-io/fizzbee/modelchecker.(*Scope).Clone(0x4880c4a02a0, 0x4880c499320, 0x0, 0x0)
+	/home/user/fizzbee/modelchecker/thread.go:163 +0x2b1
+github.com/fizzbee-io/fizzbee/modelchecker.(*CallFrame).Clone(0x4880c49c540, 0x4880c499320, 0x0, 0x0)
+	/home/user/fizzbee/modelchecker/thread.go:294 +0xbb
+github.com/fizzbee-io/fizzbee/modelchecker.(*CallStack).CloneFrames(0x10000008a3300?, 0x4880c499320, 0x0, 0x0)
+	/home/user/fizzbee/modelchecker/thread.go:320 +0x87
+github.com/fizzbee-io/fizzbee/modelchecker.(*CallStack).Clone(0x4880c482090, 0x4880c499320, 0x0, 0x0)
+	/home/user/fizzbee/modelchecker/thread.go:329 +0xc8
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Clone(0x4880c4a2740, 0x4880c4993b0?, 0x4880c200c04?, 0x4?)
+	/home/user/fizzbee/modelchecker/thread.go:424 +0x25
+github.com/fizzbee-io/fizzbee/modelchecker.(*Process).forkWithRefs(0x4880c4b4800)
+	/home/user/fizzbee/modelchecker/processor.go:420 +0x6f3
+github.com/fizzbee-io/fizzbee/modelchecker.(*Process).Fork(0x94f058?)
+	/home/user/fizzbee/modelchecker/processor.go:369 +0x13
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).YieldNode(0x4880c4a4008, 0x4880c4be1e0)
+	/home/user/fizzbee/modelchecker/processor.go:3829 +0x10d
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).startProcessedQueue(0x4880c4a4008)
+	/home/user/fizzbee/modelchecker/processor.go:2107 +0x2f0
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0x4880c4a4008)
+	/home/user/fizzbee/modelchecker/processor.go:1889 +0x11b
+main.startModelChecker(0x4880c4a4008)
+	/home/user/fizzbee/main.go:1348 +0xc5
+main.modelCheckSingleSpec(0x4880c2f0d80, 0x4880c3e8660, {0x7ffc533ddec8, 0x1d}, {0x4880c21c7c0, 0x39}, {0x4880c21af60, 0x27}, {0x7ffc533ddec8, 0x27}, ...)
+	/home/user/fizzbee/main.go:786 +0xb2f
+main.main()
+	/home/user/fizzbee/main.go:201 +0xc37

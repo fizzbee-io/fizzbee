@@ -1,0 +1,62 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_actions: 1
+---
+# When `g = F()` stores F's result: in the same step as F's last statement.
+#  - ReturnAfter: `return 7` is its own statement after the atomic block, so
+#    there is a state with x == 2 and g still 0, and the next step stores 7.
+#  - ReturnInside: `return 7` is inside the atomic block, so y == 2 and
+#    h == 7 appear together.
+#  - Implicit: no return, so the step that runs the last atomic block also
+#    stores None: z == 2 and k == None appear together.
+
+action Init:
+    x = 0
+    y = 0
+    z = 0
+    g = 0
+    h = 0
+    k = 0
+
+serial func ReturnAfter():
+    atomic:
+        x = 1
+    atomic:
+        x = 2
+    return 7
+
+serial func ReturnInside():
+    atomic:
+        y = 1
+    atomic:
+        y = 2
+        return 7
+
+serial func Implicit():
+    atomic:
+        z = 1
+    atomic:
+        z = 2
+
+serial action RunReturnAfter:
+    g = ReturnAfter()
+
+serial action RunReturnInside:
+    h = ReturnInside()
+
+serial action RunImplicit:
+    k = Implicit()
+
+always assertion ReturnAfterStoredByReturnStep:
+    return g == 0 or (g == 7 and x == 2)
+
+exists assertion ReturnAfterNotYetStored:
+    return x == 2 and g == 0
+
+always assertion ReturnInsideStoredWithLastBlock:
+    return (y == 2) == (h == 7)
+
+always assertion ImplicitStoredWithLastBlock:
+    return (z == 2) == (k == None)

@@ -140,22 +140,22 @@ always assertion BalanceNonNegative:
 
 ---
 
-## 7. `any` on Empty Collection Disables the Action
+## 7. `oneof` on Empty Collection Disables the Action
 
 **Symptom**: Action never fires.
 
-**Cause**: `any []` (empty iterable) disables the action, similar to
+**Cause**: `oneof []` (empty iterable) disables the action, similar to
 `require False`. This is by design — there's nothing to choose from.
 
-**Implication**: You don't need `require len(xs) > 0` before `any xs`:
+**Implication**: You don't need `require len(xs) > 0` before `oneof xs`:
 
 ```python
-# Redundant guard — any already handles empty case
+# Redundant guard — oneof already handles empty case
 require len(items) > 0
-chosen = any items
+chosen = oneof items
 
 # Equivalent and simpler
-chosen = any items
+chosen = oneof items
 ```
 
 ---
@@ -213,58 +213,33 @@ reusable because new instances are interchangeable with old ones.
 
 ---
 
-## 11. `any` Keyword vs. Python `any()` Function Collision
+## 11. `x = any(...)` Is an Error
 
-**Symptom**: Parse error or unexpected behavior when using `any(...)` to
-check if at least one element in a collection satisfies a condition.
+**Symptom**: The parser reports that `x = any ...` was removed in FizzBee 2.0.
 
-**Cause**: `any` is a FizzBee keyword for nondeterministic choice
-(deprecated — prefer `oneof`). The parser tries to interpret `any` as the
-nondeterministic choice operator first. When used in an assignment like
-`x = any([...])`, the parser sees it as a nondeterministic choice over a
-list literal, not a function call, causing a parse error or wrong semantics.
-
-In some contexts (e.g., directly inside `if` or `require`) the parser
-falls back to treating `any` as an identifier, so the Python `any()`
-function *does* work — but this is context-dependent and fragile.
+**Cause**: Before 2.0, `any` was also an alias of `oneof`, so
+`x = any([...])` parsed as a nondeterministic choice over the list, not as
+Python's `any()`. FizzBee 2.0 removed the alias, and `any` is only Python's
+builtin. A choice assignment that starts with `any` stays an error in 2.0,
+so a spec written for the old meaning can't silently start assigning
+True or False.
 
 ```python
-# FAILS: parser treats this as nondeterministic choice, not function call
+# Error in 2.0
+x = any items
 is_valid = any([x > 0 for x in items])
 
-# WORKS in these contexts (any treated as identifier/function):
-if not any([x > 0 for x in items]):
-    return
+# To choose one item
+x = oneof items
+
+# To call the builtin and assign the result
+is_valid = bool(any([x > 0 for x in items]))
+
+# The builtin works as usual everywhere else
+if any([x > 0 for x in items]):
+    pass
 require any([x > 0 for x in items])
-```
-
-**Workarounds** (prefer these — they work unambiguously in all contexts):
-
-```python
-# Option 1: use all() with negation (symmetric, always safe)
-require all([x > 0 for x in items])        # require all positive
-is_valid = all([x > 0 for x in items])     # assign works fine
-
-# Option 2: use len() > 0 on a filtered comprehension
-is_valid = len([x for x in items if x > 0]) > 0
-
-# Option 3: inline into if/require directly (works but couples logic)
-if not any([x > 0 for x in items]):
-    return
-```
-
-**Rule of thumb**: never write `x = any(...)`. Use `all(...)` or
-`len([...]) > 0` for assignments. For guards, `require all([not ...])` is
-the idiomatic FizzBee style anyway (see Performance Guide).
-
-**Note**: The `oneof` keyword (preferred over `any` for nondeterministic
-choice) does not have this collision — `oneof` cannot be used as an
-identifier, so `oneof([...])` is always a parse error. Use `oneof` to
-avoid the ambiguity entirely:
-
-```python
-x = oneof items          # preferred (no collision risk)
-x = any items            # deprecated (emits DeprecationWarning)
+return any([x > 0 for x in items])
 ```
 
 ---

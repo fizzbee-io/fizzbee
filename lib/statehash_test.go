@@ -62,9 +62,12 @@ func i(n int64) starlark.Int       { return starlark.MakeInt64(n) }
 func str(s string) starlark.String { return starlark.String(s) }
 
 // family tells apart the places the binary encoding is finer than the JSON
-// text: ordered sequences vs sets, and dicts with non-string keys.
+// text: ordered sequences vs sets, dicts with non-string keys, and model
+// values vs strings.
 func family(v starlark.Value) string {
 	switch v.Type() {
+	case ModelValueType, SymmetricValueType:
+		return "model value"
 	case "set", "genericset", "bag":
 		return "set"
 	case "dict":
@@ -76,6 +79,8 @@ func family(v starlark.Value) string {
 	}
 	return "other"
 }
+
+var segDomain = &SymmetryDomain{Name: "ts", Kind: SymmetryKindOrdinal}
 
 // TestStateEncoderMatchesJSONPartition checks that two values get the same
 // binary encoding exactly when they had the same JSON text, except for the
@@ -96,6 +101,13 @@ func TestStateEncoderMatchesJSONPartition(t *testing.T) {
 		mkrecord(), mkrecord("a", i(1)), mkrecord("aa", i(1), "b", i(2)), mkrecord("a", str("1")),
 		NewModelValue("Customer#", 1), NewModelValue("Customer#", 2), str("Customer#1"),
 		NewSymmetricValue("sv", 3), str("sv3"),
+		// A segment's memo and point flag were in the JSON text, and
+		// value() reads them.
+		&Segment{Domain: segDomain, Left: 1, Right: 9},
+		&Segment{Domain: segDomain, Left: 1, Right: 9, Resolved: true, ResolvedID: 5},
+		&Segment{Domain: segDomain, Left: 1, Right: 9, Resolved: true, ResolvedID: 6},
+		&Segment{Domain: segDomain, Left: 1, Right: 1, IsPoint: true},
+		&Segment{Domain: segDomain, Left: 1, Right: 1},
 	}
 	for a := 0; a < len(values); a++ {
 		for b := 0; b < len(values); b++ {
@@ -122,6 +134,49 @@ func TestStateEncoderDictKeyType(t *testing.T) {
 		if bytes.Equal(encode(p[0]), encode(p[1])) {
 			t.Errorf("%s and %s encode alike", p[0], p[1])
 		}
+	}
+}
+
+func TestStateEncoderDeepAndCyclic(t *testing.T) {
+	nest := func(v starlark.Value, depth int) starlark.Value {
+		for n := 0; n < depth; n++ {
+			v = mklist(v)
+		}
+		return v
+	}
+	if bytes.Equal(encode(nest(i(0), 25)), encode(nest(i(1), 25))) {
+		t.Errorf("lists that differ 25 levels deep encode alike")
+	}
+	selfList := func(first starlark.Value) *starlark.List {
+		l := mklist(first)
+		if err := l.Append(l); err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	if bytes.Equal(encode(selfList(i(0))), encode(selfList(i(1)))) {
+		t.Errorf("lists that contain themselves and differ in an element encode alike")
+	}
+	// A value referenced twice is not a cycle: it encodes like two copies.
+	shared := mklist(i(0))
+	if !bytes.Equal(encode(mklist(shared, shared)), encode(mklist(mklist(i(0)), mklist(i(0))))) {
+		t.Errorf("a list referenced twice encodes differently from two equal lists")
+  }
+}
+
+func TestStateEncoderModelValue(t *testing.T) {
+	pairs := [][2]starlark.Value{
+		{NewModelValue("N", 10), NewModelValue("N1", 0)},
+		{NewSymmetricValue("k", 10), NewSymmetricValue("k1", 0)},
+		{NewModelValue("N", 10), str("N10")},
+	}
+	for _, p := range pairs {
+		if bytes.Equal(encode(p[0]), encode(p[1])) {
+			t.Errorf("%s and %s encode alike", p[0].Type(), p[1].Type())
+		}
+	}
+	if !bytes.Equal(encode(NewModelValue("N", 10)), encode(NewModelValue("N", 10))) {
+		t.Errorf("equal model values encode differently")
 	}
 }
 
@@ -173,5 +228,21 @@ func TestStateEncoderRole(t *testing.T) {
 	}
 	if bytes.Equal(enc(mk(1)), enc(mk(2))) {
 		t.Errorf("roles with different fields encode alike")
+	}
+}
+
+// A population hashes apart from a bag or set holding the same elements:
+// it behaves differently (no len or iteration, oneof splits a group).
+func TestPopulationHashesApartFromBag(t *testing.T) {
+	elems := []starlark.Value{starlark.String("a"), starlark.String("b")}
+	pop := encode(NewPopulation(elems))
+	if bytes.Equal(pop, encode(NewBag(elems))) {
+		t.Error("population and bag with the same elements encode the same")
+	}
+	if bytes.Equal(pop, encode(mkset(elems...))) {
+		t.Error("population and set with the same elements encode the same")
+	}
+	if !bytes.Equal(pop, encode(NewPopulation([]starlark.Value{starlark.String("b"), starlark.String("a")}))) {
+		t.Error("population encoding depends on element order")
 	}
 }

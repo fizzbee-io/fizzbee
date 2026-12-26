@@ -1,0 +1,85 @@
+Model checking examples/references/17-02-capped-threads/Withdraw.json
+configFileName: examples/references/17-02-capped-threads/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:-1 crash_on_yield:false} deadlock_detection:false
+Nodes: 96, queued: 10, elapsed: 2.187118ms
+Peak (new): queue=16 pendingActionStarts=3
+Time taken for model checking: 2.245843ms
+Writen graph dotfile: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/graph.dot
+To generate svg, run: 
+dot -Tsvg examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  NeverOverdrawn
+------
+Init
+--
+state: {"balance":10}
+------
+Withdraw
+--
+state: {"balance":10}
+------
+Withdraw
+--
+state: {"balance":10}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":9}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":8}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":7}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":6}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":5}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":4}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":3}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":2}
+------
+thread-0
+    copies left=MANY
+--
+state: {"balance":1}
+------
+thread-0
+    copies left=1
+--
+state: {"balance":0}
+------
+thread-0
+--
+state: {"balance":-1}
+------
+Writen graph json: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-graph.json
+Writen graph dotfile: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-states.html
+To open: 
+open examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-states.html

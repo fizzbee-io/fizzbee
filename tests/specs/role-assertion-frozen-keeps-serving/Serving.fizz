@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+---
+# Frozen fields: a server deleted while serving reads "serving" forever, so
+# this passes although the killed server never serves again (the known
+# cost of "keeps being X" after deletion; requiring not self.__deleted__
+# in the eventually part makes it fail).
+# A server alternates between serving and idle. Kill only happens while it
+# is serving. Does each server keep serving?
+role Server:
+    action Init:
+        self.status = "idle"
+
+    atomic fair action Serve:
+        require self.status == "idle"
+        self.status = "serving"
+
+    atomic fair action Rest:
+        require self.status == "serving"
+        self.status = "idle"
+
+    assertion KeepsServing:
+        return always (eventually self.status == "serving")
+
+action Init:
+    server = Server()
+
+atomic action Kill:
+    require server != None and server.status == "serving"
+    server = None

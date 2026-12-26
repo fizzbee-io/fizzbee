@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+action_options:
+    "Kill":
+        max_actions: 3
+---
+# Every runner finishes unless it is deleted first. Kill deletes some
+# runners while running, which this property allows, so it passes.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion FinishesUnlessKilled:
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+
+action Init:
+    runner = None
+
+atomic fair action Start:
+    require runner == None
+    runner = TaskRunner()
+
+atomic action Kill:
+    require runner != None
+    runner = None

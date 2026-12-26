@@ -1,0 +1,42 @@
+---
+deadlock_detection: false
+action_options:
+    "Run":
+        max_actions: 1
+    "Make":
+        max_actions: 1
+---
+# The other half of role-ids-crash-frees-id: Run's task is also held by a
+# global, so when Run's thread crashes the task survives. It keeps its id,
+# so Make's new task takes another one, and it stays in the role list, so
+# its own action Finish is still scheduled and it finishes. Pruning too
+# much at the crash state would drop it from the list: Finish would never
+# run again and SharedFinishes would fail.
+role Task:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+action Init:
+    shared = None
+    kept = None
+    count = 0
+
+action Run:
+    t = Task()
+    shared = t
+    count += 1
+    count += 1
+
+atomic action Make:
+    require shared != None
+    kept = Task()
+
+always assertion DistinctIds:
+    return kept == None or shared == None or kept.__id__ != shared.__id__
+
+eventually always assertion SharedFinishes:
+    return shared == None or shared.status == "done"

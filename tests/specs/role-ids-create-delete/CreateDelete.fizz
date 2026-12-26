@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+---
+
+# Regression: a role gets the lowest id its state doesn't use, and a deleted
+# role leaves the state. Creating and deleting a node over and over reaches
+# just 2 states, where a run-wide id counter made every Create a new state
+# until max_actions.
+
+role Node:
+    action Init:
+        self.value = 0
+
+action Init:
+    node = None
+
+atomic action Create:
+    require not node
+    node = Node()
+
+atomic action Delete:
+    require node
+    node = None

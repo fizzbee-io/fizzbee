@@ -1,0 +1,15 @@
+Model checking tests/specs/oneof-write-then-guard/WriteThenGuard.json
+configFileName: tests/specs/oneof-write-then-guard/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
+Nodes: 4, queued: 0, elapsed: 593.721µs
+Peak (new): queue=2 pendingActionStarts=1
+Time taken for model checking: 683.93µs
+Writen graph dotfile: tests/specs/oneof-write-then-guard/out/run_2026-11-29_09-18-50/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/oneof-write-then-guard/out/run_2026-11-29_09-18-50/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 4 Unique states: 3
+IsLive: true
+Time taken to check liveness: 159.854µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/oneof-write-then-guard/out/run_2026-11-29_09-18-50

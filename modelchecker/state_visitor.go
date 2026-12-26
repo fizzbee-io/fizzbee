@@ -22,6 +22,17 @@ type SegmentVisitor interface {
 	VisitSegment(s *lib.Segment)
 }
 
+// RoleVisitor is implemented by state visitors that also want each role
+// reached in the state, and ModelValueVisitor by those that want each model
+// value (a plain role's __id__ stored as a value is one).
+type RoleVisitor interface {
+	VisitRole(r *lib.Role)
+}
+
+type ModelValueVisitor interface {
+	VisitModelValue(mv *lib.ModelValue)
+}
+
 // UsedSymmetricValuesCollector collects all SymmetricValue instances in the current state
 type UsedSymmetricValuesCollector struct {
 	usedValues map[string]map[int64]bool                // prefix -> set of IDs
@@ -116,7 +127,13 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 	switch value.Type() {
 	case "NoneType", "int", "float", "bool", "string", "bytes", "function",
 		"builtin_function_or_method", "range", "symmetric_values",
-		"model_value", "Channel", "cardinality_counter":
+		"Channel", "cardinality_counter":
+		return
+
+	case "model_value":
+		if mv, ok := visitor.(ModelValueVisitor); ok {
+			mv.VisitModelValue(value.(*lib.ModelValue))
+		}
 		return
 
 	case "symmetric_value":
@@ -178,6 +195,11 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 			visitStarlarkValue(elem, visitor, visited)
 		}
 
+	case "population":
+		for _, elem := range value.(*lib.Population).Elems() {
+			visitStarlarkValue(elem, visitor, visited)
+		}
+
 	case "genericset":
 		gset := value.(*lib.GenericSet)
 		iter := gset.Iterate()
@@ -205,6 +227,9 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 
 	case "role":
 		role := value.(*lib.Role)
+		if rv, ok := visitor.(RoleVisitor); ok {
+			rv.VisitRole(role)
+		}
 		if role.IsSymmetric() {
 			roleId := lib.NewSymmetricValue(role.Name, role.GetRef())
 			visitor.VisitSymmetricValue(roleId) // roleId is already a pointer now
@@ -221,7 +246,7 @@ func visitStarlarkValue(value starlark.Value, visitor StateVisitor, visited map[
 // isPointerType returns true if the value is a pointer type that could cause cycles
 func isPointerType(value starlark.Value) bool {
 	switch value.Type() {
-	case "list", "set", "dict", "bag", "genericset", "genericmap", "record", "role", "RoleStub", "struct":
+	case "list", "set", "dict", "bag", "population", "genericset", "genericmap", "record", "role", "RoleStub", "struct":
 		return true
 	default:
 		return false
@@ -237,38 +262,27 @@ func visitStringDict(dict starlark.StringDict, visitor StateVisitor, visited map
 
 // AcceptVisitor traverses the entire process state calling visitor for each SymmetricValue
 func (p *Process) AcceptVisitor(visitor StateVisitor) {
-	visited := make(map[starlark.Value]bool)
+	// The same roots allocation and pruning use (visitStateRoots), so every
+	// walk agrees on what the state is, then the role list, which also
+	// holds roles deleted earlier in the current step.
+	p.acceptVisitorFrom(visitor, make(map[starlark.Value]bool))
+}
 
-	visitStringDict(p.Heap.state, visitor, visited)
-
-	for _, thread := range p.Threads {
-		if thread == nil {
-			continue
-		}
-		frames := thread.Stack.RawArray()
-		for _, frame := range frames {
-			visitStringDict(frame.vars, visitor, visited)
-			if frame.obj != nil {
-				visitStarlarkValue(frame.obj, visitor, visited)
-			}
-			visitScope(frame.scope, visitor, visited)
-		}
-	}
-
+func (p *Process) acceptVisitorFrom(visitor StateVisitor, visited map[starlark.Value]bool) {
+	p.visitStateRootsFrom(visitor, visited)
 	for _, role := range p.Roles {
 		if role != nil {
 			visitStarlarkValue(role, visitor, visited)
 		}
 	}
+}
 
-	for _, messages := range p.ChannelMessages {
-		for _, msg := range messages {
-			if msg != nil {
-				visitStringDict(msg.params, visitor, visited)
-			}
-		}
-	}
-
+// acceptVisitorWithReturns is AcceptVisitor that also visits Returns, which
+// aren't part of the state. Ordinal respacing and the failure trace rewrite
+// Returns too, so they need every value held there.
+func (p *Process) acceptVisitorWithReturns(visitor StateVisitor) {
+	visited := make(map[starlark.Value]bool)
+	p.acceptVisitorFrom(visitor, visited)
 	visitStringDict(p.Returns, visitor, visited)
 }
 
@@ -600,7 +614,11 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 				}
 				fields = cloned
 			}
-			fmt.Fprintf(w, "%s: %s\n", role.RefStringShort(), strip(fields.String()))
+			name := role.RefStringShort()
+			if role.Copies != nil {
+				name += " ×" + role.Copies.String()
+			}
+			fmt.Fprintf(w, "%s: %s\n", name, strip(fields.String()))
 		}
 	}
 	fmt.Fprintln(w, "------")
@@ -624,7 +642,7 @@ func ordinalRanks(path []*Link) map[ordinalKey]int64 {
 			continue
 		}
 		collector := NewUsedSymmetricValuesCollector()
-		link.Node.Process.AcceptVisitor(collector)
+		link.Node.Process.acceptVisitorWithReturns(collector)
 		for prefix, values := range collector.pointers {
 			for id, sv := range values {
 				k := ordinalKey{prefix, id}
@@ -665,7 +683,7 @@ func ordinalDisplayPermutation(p *Process, ranks map[ordinalKey]int64) map[*lib.
 		return nil
 	}
 	collector := NewUsedSymmetricValuesCollector()
-	p.AcceptVisitor(collector)
+	p.acceptVisitorWithReturns(collector)
 	perm := make(map[*lib.SymmetricValue][]*lib.SymmetricValue)
 	anyOrdinal := false
 	for prefix, values := range collector.pointers {

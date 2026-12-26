@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 3
+---
+# A value an action returns isn't part of the state: a role held only by a
+# return is deleted at that step, so the two returned workers (v = 1 and
+# v = 2) reach the same state (2 in all). The return is still on the link.
+
+role W:
+    action Init:
+        self.v = 0
+
+action Init:
+    count = 0
+
+atomic action Make:
+    require count < 1
+    count = count + 1
+    w = W()
+    w.v = oneof [1, 2]
+    return w

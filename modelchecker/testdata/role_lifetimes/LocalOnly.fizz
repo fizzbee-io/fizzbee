@@ -1,0 +1,23 @@
+# Temp makes a runner held only by a local variable, then drops it after a
+# choice inside the same atomic action. Hold keeps one in a local across a
+# yield, so it lives until the action ends.
+role Runner:
+    action Init:
+        self.status = "running"
+
+action Init:
+    count = 0
+
+atomic action Temp:
+    require count == 0
+    tmp = Runner()
+    c = oneof [1, 2]
+    tmp.status = "seen"
+    tmp = None
+    count = c
+
+action Hold:
+    require count > 0 and count < 3
+    held = Runner()
+    count = 3
+    held.status = "held"

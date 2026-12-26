@@ -1,0 +1,18 @@
+Model checking examples/references/17-03-many-roles/Clients.json
+configFileName: examples/references/17-03-many-roles/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
+Nodes: 64, queued: 0, elapsed: 7.37594ms
+Peak (new): queue=9 pendingActionStarts=4
+Time taken for model checking: 7.453551ms
+Writen graph dotfile: examples/references/17-03-many-roles/out/run_2026-12-10_21-45-11/graph.dot
+To generate svg, run: 
+dot -Tsvg examples/references/17-03-many-roles/out/run_2026-12-10_21-45-11/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: examples/references/17-03-many-roles/out/run_2026-12-10_21-45-11/communication.dot
+To generate svg, run: 
+dot -Tsvg examples/references/17-03-many-roles/out/run_2026-12-10_21-45-11/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 51 Unique states: 30
+IsLive: true
+Time taken to check liveness: 4.163538ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir examples/references/17-03-many-roles/out/run_2026-12-10_21-45-11

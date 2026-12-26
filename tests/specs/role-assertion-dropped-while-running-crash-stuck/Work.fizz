@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+action_options:
+    "Drop":
+        max_actions: 1
+    "Task#0.Work":
+        max_actions: 1
+---
+# role-assertion-dropped-while-running-crash-deleted with Drop unfair. A
+# crash of Work's thread before Drop leaves the task "working" and still
+# referenced, and nothing has to delete it, so it neither finishes nor is
+# deleted. FinishesOrDeleted fails.
+role Task:
+    action Init:
+        self.status = "idle"
+
+    fair action Work:
+        require self.status == "idle"
+        self.status = "working"
+        self.status = "done"
+
+    assertion FinishesOrDeleted:
+        return self.status == "working" leadsto (self.status == "done" or self.__deleted__)
+
+action Init:
+    task = Task()
+
+atomic action Drop:
+    require task != None
+    task = None

@@ -1,0 +1,14 @@
+---
+deadlock_detection: false
+---
+# A channel stub names its role like a plain reference: a variable holding
+# a stub to a MANY group holds the group where one member is expected.
+
+symmetric role W:
+    action Init:
+        self.on = False
+
+action Init:
+    ws = cardinality.many(W)
+    ch = Channel(ordering="unordered", delivery="exactly_once", blocking="fire_and_forget")
+    s = ch.stub(ws.representatives()[0])

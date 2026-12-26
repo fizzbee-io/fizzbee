@@ -1,0 +1,19 @@
+---
+deadlock_detection: false
+action_options:
+  W#0.Work:
+    max_actions: 1
+---
+# An action option keyed by one instance (W#0) of a MANY role names no
+# fixed member, so the run stops with an error.
+
+symmetric role W:
+    action Init:
+        self.n = 0
+
+    atomic action Work:
+        require self.n < 1
+        self.n += 1
+
+action Init:
+    ws = cardinality.many(W)

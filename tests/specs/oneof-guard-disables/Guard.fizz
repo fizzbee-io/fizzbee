@@ -1,0 +1,12 @@
+# A oneof choice alone does not enable an action: when the if below is
+# false for every choice, Go is disabled, as `if x: ...` is without a
+# oneof. Once flag is set nothing is enabled, so this deadlocks.
+# Expected: FAILED (deadlock).
+
+action Init:
+    flag = False
+
+atomic action Go:
+    c = oneof [False, True]
+    if c and not flag:
+        flag = True

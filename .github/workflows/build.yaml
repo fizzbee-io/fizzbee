@@ -2,12 +2,12 @@ name: Build
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "release/**" ]
     paths-ignore:
       - "**.md"
 
   push:
-    branches: [ "main" ]
+    branches: [ "main", "release/**" ]
     paths-ignore:
       - "**.md"
 
@@ -41,11 +41,34 @@ jobs:
         run: |
           FIZZ=./fizzbee-test-linux_x86/fizz python3 test_references.py --skip-lovable
 
+      - name: fizz --version
+        run: |
+          FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/test_version.py
+
+      - name: Oneof vs constant differential test
+        run: |
+          FIZZ=./fizzbee-test-linux_x86/fizz python3 tests/test_oneof_vs_constant.py
+
+      # Role assertions against their ghost encoding: both sides on the
+      # design's worked examples, then a fixed sample of the generated
+      # pairs (the whole set takes hours).
+      - name: Role assertion ghost encoding examples
+        run: |
+          GHOST_FIZZ=./fizzbee-test-linux_x86/fizz ROLE_FIZZ=./fizzbee-test-linux_x86/fizz \
+            python3 tests/differential_role_assertions.py --examples
+
+      - name: Role assertion differential test
+        run: |
+          GHOST_FIZZ=./fizzbee-test-linux_x86/fizz ROLE_FIZZ=./fizzbee-test-linux_x86/fizz \
+            python3 tests/differential_role_assertions.py --limit 400 --seed 1 --jobs 4
+
       # Only the maintained unit tests run here. The older tests in
       # //lib and //modelchecker have stale expectations and need their
       # own cleanup before they can join.
       - name: Unit tests
         run: |
-          bazel test --test_output=errors //modelchecker/liveness/... //parser/... //lib:symmetry_test //lib:starlarkstruct_test
+          bazel test --test_output=errors //modelchecker/liveness/... //parser/... //lib:symmetry_test //lib:starlarkstruct_test //pkg/modelchecker:modelchecker_test
+          bazel test --test_output=errors //lib:lib_test \
+            --test_filter='^(TestSnapshotKey|TestRoleDeletedField|TestStateEncoder|TestRoleString|TestStateCodecRoleStub)'
           bazel test --test_output=errors //modelchecker:modelchecker_test \
-            --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestOrdinalRespace|TestSymmetricFairActions)'
+            --test_filter='^(TestFormula|TestIncrementalLiveness|TestExpandAssertionHeaderErrors|TestSccLivenessMatchesCycleFinder|TestPredicateCall|TestModelErrorStackTraceShowsCause|TestCloneSegment|TestCloneRoleCycleKeepsIdentity|TestCloneRoleStubKeepsIdentity|TestOrdinalRespace|TestSymmetricFairActions|TestRoleLifetimes|TestAcceptVisitorUsesStateRoots|TestRejectRoleInvariants|TestValidateAssumptions|TestRoleAssertionAssumptions)'

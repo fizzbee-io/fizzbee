@@ -1,0 +1,28 @@
+---
+deadlock_detection: false
+action_options:
+    "Process":
+        max_actions: 2
+---
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+    assertion FinishesUnlessDeleted:
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+
+action Init:
+    runner = None
+
+serial action Process:
+    require runner == None
+    runner = TaskRunner()
+
+    runner = None

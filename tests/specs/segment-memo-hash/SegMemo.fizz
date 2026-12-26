@@ -1,0 +1,39 @@
+# seg and seg2 are the same gap. ResolveSeg2 (explored first) resolves seg2
+# and ResolveSeg resolves seg, each keeping the value in x. Only after
+# ResolveSeg does seg.value() reuse x; after ResolveSeg2 it allocates, which
+# hits the limit of 2 and disables Use. The two states must not merge: when
+# the state hash left out a segment's memo, they did, and with ResolveSeg2
+# first the checker missed that phase 3 is reachable and passed.
+TIMES = symmetry.ordinal(name="ts", limit=2)
+
+action Init:
+    a = TIMES.fresh()
+    seg = None
+    seg2 = None
+    x = None
+    v = None
+    phase = 0
+
+atomic action Pick:
+    require phase == 0
+    seg = TIMES.segments(after=a)[0]
+    seg2 = TIMES.segments(after=a)[0]
+    phase = 1
+
+atomic action ResolveSeg2:
+    require phase == 1
+    x = seg2.value()
+    phase = 2
+
+atomic action ResolveSeg:
+    require phase == 1
+    x = seg.value()
+    phase = 2
+
+atomic action Use:
+    require phase == 2
+    v = seg.value()
+    phase = 3
+
+always assertion NeverUsed:
+    return phase != 3

@@ -1,12 +1,13 @@
 Model checking examples/references/12-01-nested-flow-modifiers/Nested.json
 configFileName: examples/references/12-01-nested-flow-modifiers/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
-Nodes: 5206, queued: 0, elapsed: 225.311166ms
-Time taken for model checking: 225.341041ms
-Skipping dotfile generation. Too many Nodes: 5206
-Valid Nodes: 5206 Unique states: 5200
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
+Nodes: 3303, queued: 0, elapsed: 95.97121ms
+Peak (new): queue=34 pendingActionStarts=4
+Time taken for model checking: 96.098264ms
+Skipping dotfile generation. Too many Nodes: 3303
+Valid Nodes: 3303 Unique states: 3299
 IsLive: true
-Time taken to check liveness: 10.189ms
+Time taken to check liveness: 12.591342ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/12-01-nested-flow-modifiers/out/run_2026-03-07_23-55-23
+Writen 1 node files and 1 link files to dir examples/references/12-01-nested-flow-modifiers/out/run_2026-12-01_18-26-24

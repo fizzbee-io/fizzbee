@@ -1,0 +1,19 @@
+---
+deadlock_detection: false
+---
+# An action that returns a MANY group's representative. Returns aren't part
+# of the state, so this is not the "group where one member is expected"
+# error a state variable gets; the return is only on the link.
+
+symmetric role W:
+    action Init:
+        self.on = False
+
+action Init:
+    ws = cardinality.many(W)
+    done = False
+
+atomic action Pick:
+    require not done
+    done = True
+    return ws.representatives()[0]

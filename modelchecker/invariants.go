@@ -4,6 +4,7 @@ import (
 	ast "fizz/proto"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -18,6 +19,9 @@ type InvariantPosition struct {
 	// Note explains a counterexample, such as where a possibly fails, one
 	// line per point. It is a string so positions stay comparable.
 	Note string
+	// Name names an assertion that isn't one of the file's, such as a role
+	// assertion (Role.Name); InvariantIndex is -1 then.
+	Name string
 }
 
 func NewInvariantPosition(fileIndex, invariantIndex int) *InvariantPosition {
@@ -27,13 +31,19 @@ func NewInvariantPosition(fileIndex, invariantIndex int) *InvariantPosition {
 	}
 }
 
-// RejectRoleInvariants returns an error when any role declares an assertion.
-// Only file-level invariants are evaluated, so a role-scoped assertion would
-// never run and the spec would pass vacuously.
+// RejectRoleInvariants returns an error when any role declares an assertion
+// that isn't checked per instance. Only temporal role assertions are
+// (role_assertions.go); any other would never run, and the spec would pass
+// vacuously.
 func RejectRoleInvariants(file *ast.File) error {
 	offenders := make([]string, 0)
 	for _, role := range file.GetRoles() {
 		for _, invariant := range role.GetInvariants() {
+			if isRoleTemporal(invariant) {
+				// Temporal assertions in roles are checked per instance
+				// (role_assertions.go).
+				continue
+			}
 			name := "unnamed assertion"
 			if invariant.GetName() != "" {
 				name = fmt.Sprintf("assertion '%s'", invariant.GetName())
@@ -45,9 +55,46 @@ func RejectRoleInvariants(file *ast.File) error {
 	if len(offenders) == 0 {
 		return nil
 	}
-	return fmt.Errorf("assertions inside roles are not supported: %s. "+
-		"Declare them at the top level and loop over the role instances instead "+
+	return fmt.Errorf("only temporal assertions are supported inside roles, such as "+
+		"always eventually, eventually always and leadsto: %s. "+
+		"Declare safety assertions at the top level and loop over the role instances instead "+
 		"(see https://github.com/fizzbee-io/fizzbee/issues/179)", strings.Join(offenders, ", "))
+}
+
+var returnsName = regexp.MustCompile(`\b__returns__\b`)
+
+// RejectReturnsInAssertions refuses assertions that read __returns__. Since
+// 2.0 the values an action returns aren't part of the state, so two paths
+// that differ only in what they returned reach the same state, and an
+// assertion on __returns__ would be checked on only one of them: a missed
+// violation with no warning.
+func RejectReturnsInAssertions(file *ast.File) error {
+	offenders := make([]string, 0)
+	check := func(inv *ast.Invariant, where string) {
+		if !returnsName.MatchString(inv.String()) {
+			return
+		}
+		name := "unnamed assertion"
+		if inv.GetName() != "" {
+			name = fmt.Sprintf("assertion '%s'", inv.GetName())
+		}
+		offenders = append(offenders, fmt.Sprintf("%s%s (line %d)", name, where, inv.GetSourceInfo().GetStart().GetLine()))
+	}
+	for _, inv := range file.GetInvariants() {
+		check(inv, "")
+	}
+	for _, role := range file.GetRoles() {
+		for _, inv := range role.GetInvariants() {
+			check(inv, fmt.Sprintf(" in role '%s'", role.GetName()))
+		}
+	}
+	if len(offenders) == 0 {
+		return nil
+	}
+	return fmt.Errorf("__returns__ is no longer available in assertions: %s. "+
+		"Action return values aren't part of the state since FizzBee 2.0, so an assertion on them "+
+		"could miss violations. Store the value in a state variable and assert on that instead",
+		strings.Join(offenders, ", "))
 }
 
 func CheckRefinement(process *Process, refinement *ast.Refinement, joinHashes JoinHashes) bool {
@@ -153,6 +200,11 @@ func CheckInvariantsWithProber(process *Process, prober NextStatesProber) map[in
 			}
 		}
 	}
+	if process.Atoms == nil && HasRoleFormulaAssertions(process.Files[0]) {
+		// Role assertions are evaluated per instance after exploration, on
+		// the states labeled here.
+		process.Atoms = make([]uint64, len(process.Files[0].Invariants))
+	}
 	return results
 }
 
@@ -171,11 +223,10 @@ func CheckInvariant(process *Process, invariant *ast.Invariant) bool {
 	cloned := process.CloneForAssert(nil, 0)
 	cloned.enablePredicateCalls()
 	// Builtins and constants first, so state variables shadow them, as in
-	// assertion bodies (see GetAllVariables).
+	// assertion bodies (see lookupName).
 	vars := maps.Clone(lib.Builtins)
 	maps.Copy(vars, cloned.Heap.globals)
 	maps.Copy(vars, cloned.Heap.state)
-	vars["__returns__"] = NewDictFromStringDict(cloned.Returns)
 	cloned.addPredicateFuncs(vars)
 	symCtx := cloned.createSymmetryContext()
 	cond, err := cloned.Evaluator.EvalPyExprWithContext(process.Files[0].GetSourceInfo().GetFileName(), pyExpr, vars, symCtx)
@@ -193,9 +244,14 @@ func CheckAssertion(process *Process, invariant *ast.Invariant, index int, probe
 // assertionClone is the process an assertion body runs on: a clone of
 // process that can call fizz funcs, and see next_states() when prober is set.
 func assertionClone(process *Process, prober NextStatesProber) *Process {
-	cloned := process.CloneForAssert(nil, 0)
+	return assertionCloneWithRefs(process, prober, make(map[starlark.Value]starlark.Value))
+}
+
+// assertionCloneWithRefs is assertionClone that leaves in refs the clone of
+// each value of process it copied.
+func assertionCloneWithRefs(process *Process, prober NextStatesProber, refs map[starlark.Value]starlark.Value) *Process {
+	cloned := process.CloneWithRefs(nil, 0, refs)
 	cloned.enablePredicateCalls()
-	cloned.Heap.state["__returns__"] = NewDictFromStringDict(cloned.Returns)
 	if prober != nil {
 		// next_states() gives assertions one-step lookahead: the list of
 		// successor transitions from the state under check, each a struct
@@ -255,10 +311,19 @@ func ExecFunction(process *Process, name string) starlark.Value {
 // execFunctionBlock runs the block at pc on a new thread, with vars (if any)
 // bound in its frame, and returns what it returns.
 func execFunctionBlock(cloned *Process, name string, pc string, vars starlark.StringDict) starlark.Value {
+	return execFunctionBlockOn(cloned, name, pc, vars, nil)
+}
+
+// execFunctionBlockOn is execFunctionBlock with self bound to obj, for a
+// block declared in a role, such as a role assertion.
+func execFunctionBlockOn(cloned *Process, name string, pc string, vars starlark.StringDict, obj *lib.Role) starlark.Value {
 	numThreads := cloned.GetThreadsCount()
 	assertThread := cloned.NewThread()
 	if vars != nil {
 		assertThread.currentFrame().vars = maps.Clone(vars)
+	}
+	if obj != nil {
+		assertThread.currentFrame().obj = obj
 	}
 
 	assertThread.currentFrame().pc = pc
@@ -287,8 +352,11 @@ func CheckTransitionAssertion(process, before *Process, invariant *ast.Invariant
 	}
 	cloned := process.CloneForAssert(nil, 0)
 	cloned.enablePredicateCalls()
-	cloned.Heap.state[afterParam] = starlarkstruct.FromStringDict(starlark.String(afterParam), cloned.Heap.state)
-	cloned.Heap.state[beforeParam] = starlarkstruct.FromStringDict(starlark.String(beforeParam), before.Heap.state)
+	afterStruct := starlarkstruct.FromStringDict(starlark.String(afterParam), cloned.Heap.state)
+	beforeStruct := starlarkstruct.FromStringDict(starlark.String(beforeParam), before.Heap.state)
+	cloned.Heap.state[afterParam] = afterStruct
+	cloned.Heap.state[beforeParam] = beforeStruct
+	cloned.stateSides = map[starlark.Value]*Process{afterStruct: cloned, beforeStruct: before}
 
 	return execAssertionFunction(cloned, index, invariant)
 }

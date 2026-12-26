@@ -1,0 +1,15 @@
+Model checking tests/specs/labels-structure/Structure.json
+configFileName: tests/specs/labels-structure/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:1 crash_on_yield:false} deadlock_detection:false
+Nodes: 18, queued: 0, elapsed: 1.278494ms
+Peak (new): queue=5 pendingActionStarts=6
+Time taken for model checking: 1.473937ms
+Writen graph dotfile: tests/specs/labels-structure/out/run_2026-12-25_20-05-53/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/labels-structure/out/run_2026-12-25_20-05-53/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 18 Unique states: 13
+IsLive: true
+Time taken to check liveness: 268.508µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/labels-structure/out/run_2026-12-25_20-05-53

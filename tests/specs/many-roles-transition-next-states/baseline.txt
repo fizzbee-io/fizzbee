@@ -1,0 +1,18 @@
+Model checking tests/specs/many-roles-transition-next-states/Workers.json
+configFileName: tests/specs/many-roles-transition-next-states/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} deadlock_detection:false
+Nodes: 12, queued: 0, elapsed: 1.252789ms
+Peak (new): queue=3 pendingActionStarts=2
+Time taken for model checking: 1.340595ms
+Writen graph dotfile: tests/specs/many-roles-transition-next-states/out/run_2026-12-10_18-38-36/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-transition-next-states/out/run_2026-12-10_18-38-36/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/many-roles-transition-next-states/out/run_2026-12-10_18-38-36/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/many-roles-transition-next-states/out/run_2026-12-10_18-38-36/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 9 Unique states: 6
+IsLive: true
+Time taken to check liveness: 273.351µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/many-roles-transition-next-states/out/run_2026-12-10_18-38-36

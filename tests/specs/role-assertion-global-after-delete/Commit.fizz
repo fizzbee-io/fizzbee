@@ -1,0 +1,21 @@
+---
+deadlock_detection: false
+---
+role Worker:
+    action Init:
+        self.status = "running"
+
+    assertion EventuallyCommitted:
+        return self.status == "running" leadsto committed
+
+action Init:
+    worker = Worker()
+    committed = False
+
+atomic action Delete:
+    require worker != None
+    worker = None
+
+atomic fair action Commit:
+    require not committed
+    committed = True

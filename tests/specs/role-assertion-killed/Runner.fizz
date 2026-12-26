@@ -1,0 +1,27 @@
+---
+deadlock_detection: false
+action_options:
+    "Kill":
+        max_actions: 3
+---
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = None
+
+atomic fair action Start:
+    require runner == None
+    runner = TaskRunner()
+
+atomic action Kill:
+    require runner != None
+    runner = None

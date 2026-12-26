@@ -1,0 +1,59 @@
+DeprecationWarning: 'VAR = any COLLECTION' is deprecated, use 'VAR = oneof COLLECTION' instead
+DeprecationWarning: 'VAR = any COLLECTION' is deprecated, use 'VAR = oneof COLLECTION' instead
+Model checking tests/specs/role-assertion-restart-across-choice-collapsed/Restart.json
+configFileName: tests/specs/role-assertion-restart-across-choice-collapsed/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  action_options:{key:"Restart"  value:{max_actions:3}}  deadlock_detection:false
+Nodes: 11, queued: 0, elapsed: 1.018924ms
+Time taken for model checking: 1.08014ms
+Writen graph dotfile: tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 11 Unique states: 10
+Checking role assertion TaskRunner.Finishes
+IsLive: false
+Time taken to check liveness: 1.163656ms
+FAILED: Liveness check failed
+Invariant: TaskRunner.Finishes
+Note: the instance is TaskRunner#1, created at step 3 (Init is step 0), deleted at step 4 with fields(status = "running")
+------
+Init
+    x=1
+--
+state: {"runner":null,"x":1}
+------
+Restart
+--
+state: {"runner":"role TaskRunner#0","x":1}
+TaskRunner#0: fields(status = "running")
+------
+Restart
+--
+state: {"runner":"role TaskRunner#1","x":1}
+TaskRunner#1: fields(status = "running")
+------
+Restart
+--
+state: {"runner":"role TaskRunner#0","x":1}
+TaskRunner#0: fields(status = "running")
+------
+Restart
+--
+state: {"runner":"role TaskRunner#1","x":1}
+TaskRunner#1: fields(status = "running")
+------
+Restart
+--
+state: {"runner":"role TaskRunner#0","x":1}
+TaskRunner#0: fields(status = "running")
+------
+Writen graph json: tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/error-graph.json
+Writen graph dotfile: tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/error-states.html
+To open: 
+open tests/specs/role-assertion-restart-across-choice-collapsed/out/run_2026-12-08_21-52-13/error-states.html
