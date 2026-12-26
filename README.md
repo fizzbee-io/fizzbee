@@ -33,6 +33,11 @@ You can try without installation at https://fizzbee.io/play
 
 You can try without installation at [fizzbee.io/play](https://fizzbee.io/play).
 
+## Local Playground
+
+A small browser IDE for specs on your own disk: editor on the left, model checker result on the right,
+save with Cmd+S / Ctrl+S to re-run. See [playground/README.md](playground/README.md).
+
 ## Pre-built Binary
 
 If you want to run the model checker locally,
