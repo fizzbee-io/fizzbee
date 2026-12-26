@@ -274,7 +274,13 @@ func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bo
 
 // threadMatches reports whether some frame of t matches lt.
 func (lt *labelTarget) threadMatches(files []*ast.File, t *Thread, role *lib.Role) bool {
-	for _, f := range t.Stack.RawArray() {
+	for i, f := range t.Stack.RawArray() {
+		if i == 0 && t.ForkPath != "" && !strings.HasPrefix(lt.prefix, t.ForkPath+".") {
+			// A parallel branch's root frame is inside the labels within
+			// its construct only: the regions around the construct count
+			// the parked parent, not its branches.
+			continue
+		}
 		if lt.frameMatches(files, f, role) {
 			return true
 		}

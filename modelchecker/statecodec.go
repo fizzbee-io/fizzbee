@@ -52,6 +52,7 @@ const (
 	pfChoiceFairness
 	pfTopLevelVars
 	pfAction
+	pfBranches
 )
 
 // Bits of pfFlags.
@@ -258,6 +259,26 @@ func writeProcess(w *lib.StateWriter, p *Process) error {
 			}
 		}
 	}
+	if p.hasBranches() {
+		// Parallel branches: per slot, the parent's Id (0 for none), the
+		// live branch count, the root action and the fork path. A branch's
+		// root scope chain was cut at its branch root (writeScopeChain).
+		w.WriteUvarint(pfBranches)
+		w.WriteUvarint(uint64(len(p.Threads)))
+		for _, t := range p.Threads {
+			if t == nil {
+				w.WriteVarint(0)
+				w.WriteVarint(0)
+				w.WriteString("")
+				w.WriteString("")
+				continue
+			}
+			w.WriteVarint(int64(t.ParentId))
+			w.WriteVarint(int64(t.Live))
+			w.WriteString(t.Action)
+			w.WriteString(t.ForkPath)
+		}
+	}
 	if len(p.ChannelMessages) > 0 {
 		w.WriteUvarint(pfChannelMessages)
 		keys := sortedIntKeys(p.ChannelMessages)
@@ -434,6 +455,10 @@ func writeScopeChain(w *lib.StateWriter, s *Scope) error {
 	var chain []*Scope
 	for ; s != nil; s = s.parent {
 		chain = append(chain, s)
+		if s.branchRoot {
+			// The rest of the chain is the parent thread's.
+			break
+		}
 	}
 	w.WriteUvarint(uint64(len(chain)))
 	for i := len(chain) - 1; i >= 0; i-- {
@@ -452,7 +477,7 @@ func writeScopeChain(w *lib.StateWriter, s *Scope) error {
 				}
 			}
 		}
-		if s.parent == nil {
+		if s.parent == nil || s.branchRoot {
 			if err := w.WriteStringDict(s.vars); err != nil {
 				return err
 			}
@@ -541,6 +566,7 @@ func decodeProcess(data []byte, template *Process, ctx *lib.CodecContext) (p *Pr
 	if err := r.Done(); err != nil {
 		return nil, err
 	}
+	p.relinkBranches()
 	if p.Stats == nil {
 		p.Stats = NewStats()
 	}
@@ -590,6 +616,27 @@ func readProcessFields(r *lib.StateReader, p *Process) error {
 			for i := range p.Threads {
 				if p.Threads[i], err = readThread(r, p); err != nil {
 					return err
+				}
+			}
+		case pfBranches:
+			n := r.ReadCount()
+			if n != len(p.Threads) {
+				return fmt.Errorf("%w: %d branch entries for %d threads", lib.ErrCorruptState, n, len(p.Threads))
+			}
+			for _, t := range p.Threads {
+				parent, live, action, forkPath := int(r.ReadVarint()), int(r.ReadVarint()), r.ReadString(), r.ReadString()
+				if t == nil {
+					continue
+				}
+				t.ParentId, t.Live, t.Action, t.ForkPath = parent, live, action, forkPath
+				if parent != 0 && t.Stack.Len() > 0 {
+					root := t.Stack.RawArray()[0].scope
+					for root != nil && root.parent != nil {
+						root = root.parent
+					}
+					if root != nil {
+						root.branchRoot = true
+					}
 				}
 			}
 		case pfChannelMessages:
@@ -865,5 +912,7 @@ func roundTripProcess(p *Process) *Process {
 		panic("state codec: decoded process encodes differently")
 	}
 	p2.Parent = p.Parent
+	// Not state: which threads may crash at the coming yield.
+	p2.stepRoot = p.stepRoot
 	return p2
 }

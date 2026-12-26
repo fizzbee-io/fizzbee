@@ -1,0 +1,44 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: false
+---
+# Branches share the enclosing action's locals by reference. A
+# read-modify-write split over two statements can lose an update; the same
+# in atomic: cannot. Names first bound inside a branch (x, y) are private.
+
+action Init:
+    racy = -1
+    safe = -1
+
+action Racy:
+    n = 0
+    parallel:
+        serial:
+            x = n
+            n = x + 1
+        serial:
+            y = n
+            n = y + 1
+    racy = n
+
+action Safe:
+    n = 0
+    parallel:
+        atomic:
+            x = n
+            n = x + 1
+        atomic:
+            y = n
+            n = y + 1
+    safe = n
+
+exists assertion LostUpdate:
+    return racy == 1
+
+exists assertion BothUpdates:
+    return racy == 2
+
+always assertion AtomicNeverLoses:
+    return safe in (-1, 2)

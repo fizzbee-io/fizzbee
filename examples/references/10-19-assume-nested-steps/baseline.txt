@@ -2,19 +2,19 @@ DeprecationWarning: 'VAR = any COLLECTION' is deprecated, use 'VAR = oneof COLLE
 Model checking examples/references/10-19-assume-nested-steps/NestedSteps.json
 configFileName: examples/references/10-19-assume-nested-steps/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}
-Nodes: 363, queued: 0, elapsed: 13.397772ms
-Peak (new): queue=99 pendingActionStarts=6
-Time taken for model checking: 13.419027ms
-Skipping dotfile generation. Too many Nodes: 363
-Writen communication diagram dotfile: examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/communication.dot
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2 crash_on_yield:false}
+Nodes: 362, queued: 0, elapsed: 28.630783ms
+Peak (new): queue=102 pendingActionStarts=7
+Time taken for model checking: 28.921863ms
+Skipping dotfile generation. Too many Nodes: 362
+Writen communication diagram dotfile: examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/communication.dot
 To generate svg, run: 
-dot -Tsvg examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/communication.dot -o communication.svg && open communication.svg
-Valid Nodes: 363 Unique states: 228
+dot -Tsvg examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 362 Unique states: 278
 Liveness shadow agree HealthyIfTheyStop: cycle finder PASS, scc PASS
 Liveness shadow agree HealthyWithoutAssumptions: cycle finder FAIL (counterexample valid), scc FAIL (counterexample valid)
 IsLive: false
-Time taken to check liveness: 2.165677ms
+Time taken to check liveness: 4.333795ms
 FAILED: Liveness check failed
 Invariant: HealthyWithoutAssumptions
 ------
@@ -38,10 +38,10 @@ thread-0
 state: {"healthy":false,"node":"role Node#0"}
 Node#0: fields(healthy = True)
 ------
-Writen graph json: examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/error-graph.json
-Writen graph dotfile: examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/error-graph.dot
+Writen graph json: examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/error-graph.json
+Writen graph dotfile: examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/error-states.html
+dot -Tsvg examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/error-states.html
 To open: 
-open examples/references/10-19-assume-nested-steps/out/run_2026-11-05_22-22-40/error-states.html
+open examples/references/10-19-assume-nested-steps/out/run_2026-12-25_20-12-58/error-states.html

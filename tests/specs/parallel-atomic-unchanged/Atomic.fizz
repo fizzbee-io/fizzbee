@@ -1,0 +1,20 @@
+---
+options:
+  max_actions: 1
+---
+# Inside an atomic action nothing changes in FizzBee 2.0: the branches
+# run whole, one after another, in every order, so they never interleave.
+
+action Init:
+    a = 0
+    b = 0
+atomic action A:
+    parallel:
+        serial:
+            a = 1
+            a = 2
+        serial:
+            b = 1
+            b = 2
+always assertion NeverInterleaved:
+    return not (a == 1 and b == 1)

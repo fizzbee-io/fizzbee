@@ -167,6 +167,7 @@ func (p *Processor) resetScratch(proc *Process, parent *Process) {
 	}
 	p.scratchThread = -1
 	proc.Current = p.scratchPrevCurrent
+	proc.stepRoot = parent.stepRoot
 	proc.Returns = make(starlark.StringDict)
 	proc.Labels = make([]string, 0)
 	proc.Messages = make([]*ast.Message, 0)

@@ -1,0 +1,148 @@
+---
+# ParallelJoin: the FizzBee 2.0 semantics of parallel fork/join, without crashes.
+#
+# This spec models the semantics, not the Go code. A "program" is a tuple of
+# instructions run by one thread:
+#   "a1"        a statement that takes one step (the thread yields after it)
+#   "a2?b1"     the same, guarded by require: it can run only once b1 ran
+#   (p1, p2..)  a parallel block whose branches run the programs p1, p2, ...
+#
+# Rules modelled (FizzBee 2.0 release plan, "Must-have: parallel semantics"):
+#   - Each branch is its own thread, so branches interleave at every yield.
+#   - The fork happens at the yield before the block: the parent parks and
+#     the children exist, but no child has taken a step yet.
+#   - The parent stays parked until every branch has ended, then runs the
+#     statement after the block in its own next step. If nothing follows,
+#     it ends in the same step as its last branch (no empty step).
+#   - A require inside a branch blocks only that branch.
+#   - Nested parallel blocks follow the same rules one level down.
+#
+# Every program starts with a statement, so the root needs no settling in Init.
+#
+# Threads are named by their position in the tree ("P", "P.0", "P.0.1"), so
+# no symmetry reduction is needed.
+deadlock_detection: false
+options:
+  max_actions: 100
+---
+
+# a = 1 and b = 1 in JP's example: two serial branches of two steps each.
+AB = ("x", (("a1", "a2"), ("b1", "b2")), "y")
+# A pipeline: a2 can run only after b1.
+PIPE = ("x", (("a1", "a2?b1"), ("b1",)))
+# Nested: the first branch forks again; the outer block is the last statement.
+NESTED = ("x", (("a1", (("c1",), ("d1", "d2")), "a2"), ("b1",)))
+
+PROGRAMS = {"ab": AB, "pipe": PIPE, "nested": NESTED}
+
+
+def is_block(ins):
+    return type(ins) == "tuple"
+
+
+def step_name(ins):
+    return ins.split("?")[0]
+
+
+def guard_of(ins):
+    parts = ins.split("?")
+    if len(parts) == 1:
+        return None
+    return parts[1]
+
+
+# Runs a thread forward from its pc without taking a step: forks the
+# children of a block it reached (and parks), or ends it when its program is
+# done, resuming its parent if it was the parent's last live branch. Stops
+# when every touched thread is at a statement or parked.
+atomic func settle(tid):
+    todo = [tid]
+    while len(todo) > 0:
+        t = todo.pop()
+        th = threads[t]
+        if th.pc < len(th.prog) and is_block(th.prog[th.pc]):
+            block = th.prog[th.pc]
+            th.live = len(block)
+            for i in range(len(block)):
+                cid = t + "." + str(i)
+                threads[cid] = record(prog=block[i], pc=0, parent=t, live=0)
+                todo.append(cid)
+        elif th.pc == len(th.prog):
+            threads.pop(t)
+            ended[t] = "finished"
+            if th.parent != None:
+                parent = threads[th.parent]
+                parent.live -= 1
+                if parent.live == 0:
+                    parent.pc += 1
+                    todo.append(th.parent)
+
+
+action Init:
+    name = oneof PROGRAMS.keys()
+    threads = {"P": record(prog=PROGRAMS[name], pc=0, parent=None, live=0)}
+    ended = {}
+    executed = []
+
+
+# One step of one runnable thread: a thread at a statement whose guard holds.
+# A parked parent (live > 0) is never runnable.
+atomic fair action Step:
+    t = oneof [t for t in threads if threads[t].live == 0 and threads[t].pc < len(threads[t].prog) and (guard_of(threads[t].prog[threads[t].pc]) == None or guard_of(threads[t].prog[threads[t].pc]) in executed)]
+    th = threads[t]
+    executed.append(step_name(th.prog[th.pc]))
+    th.pc += 1
+    settle(t)
+
+
+# A parent runs past its block only after every branch has ended.
+always assertion JoinWaitsForAll:
+    for t in threads:
+        th = threads[t]
+        if th.pc > 0 and is_block(th.prog[th.pc - 1]):
+            for i in range(len(th.prog[th.pc - 1])):
+                if not (t + "." + str(i)) in ended:
+                    return False
+    return True
+
+
+# Every branch of a parked parent is still alive, or has ended; none is lost.
+always assertion NoLostBranch:
+    for t in threads:
+        th = threads[t]
+        if th.live > 0:
+            block = th.prog[th.pc]
+            alive = [i for i in range(len(block)) if (t + "." + str(i)) in threads]
+            if len(alive) != th.live:
+                return False
+    return True
+
+
+# Each statement runs at most once, so the parent resumes at most once.
+always assertion EachStepOnce:
+    return len(executed) == len(set(executed))
+
+
+# The bug this fixes: both branches part way through at once.
+exists assertion BranchesInterleave:
+    return name == "ab" and "a1" in executed and "b1" in executed and not "a2" in executed and not "b2" in executed
+
+
+# The parent's next statement runs as its own step, after both branches.
+exists assertion ParentResumes:
+    return name == "ab" and "a2" in executed and "b2" in executed and not "y" in executed and "P" in threads
+
+
+# A guarded statement waits for its sibling.
+exists assertion PipelineBlocks:
+    return name == "pipe" and "a1" in executed and not "b1" in executed
+
+
+# The inner join finishes before the outer branch goes on.
+exists assertion InnerJoinFirst:
+    return name == "nested" and "d2" in executed and "c1" in executed and not "a2" in executed and "b1" in executed
+
+
+# With fair steps, every program runs to the end.
+eventually always assertion AllEnd:
+    return len(threads) == 0

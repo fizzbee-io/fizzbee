@@ -233,6 +233,11 @@ type Process struct {
 	// expanded to, the values its clause names are bound to.
 	assertionBindings map[string]starlark.StringDict
 
+	// stepRoot is the Id of the root thread of the action instance whose
+	// thread ran the current step: its parked parents and branches not yet
+	// started may crash at the yield (crashCandidates). Not state.
+	stepRoot int
+
 	// stateSides maps a transition assertion's before and after structs to
 	// the process each one describes, for threads.of. It is set only on the
 	// clone a transition assertion runs on.
@@ -393,6 +398,8 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 		Stats:       p.Stats.Clone(),
 
 		assertionBindings: p.assertionBindings,
+
+		stepRoot: p.stepRoot,
 	}
 
 	if p.Stats.TotalActions <= 1 {
@@ -416,6 +423,7 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
+	p2.relinkBranches()
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -476,6 +484,7 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
+	p2.relinkBranches()
 	p2.Channels = make(map[int]*lib.Channel)
 	p2.ChannelMessages = make(map[int][]*ChannelMessage)
 	for i, msgs := range p.ChannelMessages {
@@ -3173,9 +3182,22 @@ func (p *Processor) crashThread(node *Node) {
 		}
 		return
 	}
-	crashFork := node.Process.Fork()
-	crashFork.removeCurrentThread()
-	p.attachCrashFork(node, crashFork)
+	if !node.Process.hasBranches() {
+		crashFork := node.Process.Fork()
+		crashFork.removeCurrentThread()
+		p.attachCrashFork(node, crashFork)
+		return
+	}
+	// With parallel branches, the current thread crashes with its own
+	// branches, and so can each parked ancestor of the thread that stepped,
+	// and each branch forked in this step before its first statement
+	// (parallel.go, docs/specs/parallel/ParallelCrash.fizz).
+	victims := append([]int{node.Process.Current}, node.Process.crashCandidates()...)
+	for _, i := range victims {
+		crashFork := node.Process.Fork()
+		crashFork.crashThreadAt(i)
+		p.attachCrashFork(node, crashFork)
+	}
 }
 
 // normalizeRoleGroups merges interchangeable MANY role group instances
@@ -3234,6 +3256,15 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	crashNode.Attach()
 	p.visited[canonicalHash] = crashNode
 	p.publishYieldPoint(crashNode, nil)
+	if crashFork.hasBranches() {
+		// More threads of the instance can crash at the same yield: a
+		// parked parent, or another branch before its first statement.
+		for _, i := range crashFork.crashCandidates() {
+			next := crashFork.Fork()
+			next.crashThreadAt(i)
+			p.attachCrashFork(crashNode, next)
+		}
+	}
 }
 
 func (p *Process) getSymmetryTranslations() []string {
@@ -4154,6 +4185,10 @@ func (p *Processor) ExceedsActionCountLimits(action *ast.Action, statProcess *Pr
 	concurrentStats := make(map[string]int)
 
 	for _, thread := range statProcess.GetThreads() {
+		if thread.ParentId != 0 {
+			// A parallel branch is part of its action's run.
+			continue
+		}
 		frames := thread.Stack.RawArray()
 		rootFrame := frames[0]
 		name := rootFrame.Name
