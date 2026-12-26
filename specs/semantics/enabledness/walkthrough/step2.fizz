@@ -22,10 +22,7 @@ action Init:
 
 def run_step(program, flow, pc):
     # Returns the new pc and the outcome: "running" if the step yielded.
-    for i in range(len(program)):
-        if pc == len(program):
-            break
-        stmt = program[pc]
+    for stmt in program[pc:]:
         if stmt == "require_fail":
             return pc, "disabled"
         pc += 1

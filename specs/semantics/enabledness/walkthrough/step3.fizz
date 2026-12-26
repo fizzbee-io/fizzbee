@@ -39,10 +39,7 @@ def fails(stmt, last_choice):
     return stmt == "require_fail" or stmt == "empty" or (stmt == "require_alt0" and last_choice != 0)
 
 def run_step(program, flow, choices, pc, next_choice, last_choice):
-    for i in range(len(program)):
-        if pc == len(program):
-            break
-        stmt = program[pc]
+    for stmt in program[pc:]:
         if fails(stmt, last_choice):
             return pc, next_choice, last_choice, "disabled"
         if stmt == "choose":

@@ -149,10 +149,7 @@ def run_step(program, choices, flow, thread):
     old_enabled = False
     new_yield = False        # this step ends at a yield 0.x didn't have
     outcome = RUNNING
-    for i in range(len(program)):
-        if pc == len(program):
-            break
-        stmt = program[pc]
+    for stmt in program[pc:]:
         if fails(stmt, last_choice):
             outcome = DISABLED
             break

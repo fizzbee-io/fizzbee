@@ -58,10 +58,7 @@ def run_step(program, flow, choices, pc, next_choice, started):
     old_enabled = False   # 0.x: a write ran in this step
     resumed = started     # 0.x: the step resumes the thread, and kept that mark
     status = "done"
-    for i in range(len(program)):
-        if pc == len(program):
-            break
-        stmt = program[pc]
+    for stmt in program[pc:]:
         if stmt == "require_fail":
             return pc, next_choice, "disabled", False
         pc += 1
