@@ -619,72 +619,74 @@ func TestRecordCallArgumentOrder(t *testing.T) {
 	require.Equal(t, []string{"src", "dst", "amount", "memo"}, names)
 }
 
-// TestNoTopLevelAction is the regression for issue #477. A spec whose file
-// has no top-level actions — only a role (`role Server: pass`), only actions
-// nested in a role, or only an assertion — used to panic in InitializeNode
-// and processNode by indexing Actions[0] to see if the spec starts with
-// Init. Such a spec is valid: state is initialized, assertions are checked,
-// and there is nothing to schedule.
-func TestNoTopLevelAction(t *testing.T) {
-	passStmt := &ast.Statement{PyStmt: &ast.PyStmt{Code: "pass"}}
-	cases := []struct {
-		name   string
-		file   *ast.File
-		failed bool
-	}{
-		{
-			name: "role only",
-			file: &ast.File{Roles: []*ast.Role{{
-				Name:  "Server",
-				Stmts: []*ast.Statement{passStmt},
-			}}},
-		},
-		{
-			name: "role actions only",
-			file: &ast.File{Roles: []*ast.Role{{
-				Name: "Server",
-				Actions: []*ast.Action{{
-					Name:  "Ping",
-					Block: &ast.Block{Stmts: []*ast.Statement{passStmt}},
-				}},
-			}}},
-		},
-		{
-			name: "assertion only",
-			file: &ast.File{Invariants: []*ast.Invariant{{
-				Name: "Holds", Always: true, PyExpr: "True",
-			}}},
-		},
-		{
-			name: "failing assertion only",
-			file: &ast.File{Invariants: []*ast.Invariant{{
-				Name: "Holds", Always: true, PyExpr: "False",
-			}}},
-			failed: true,
-		},
+func TestProcessorInitialState(t *testing.T) {
+	atomic := func(stmt *ast.Statement) *ast.Block {
+		return &ast.Block{Flow: ast.Flow_FLOW_ATOMIC, Stmts: []*ast.Statement{stmt}}
 	}
-	for _, processedQueue := range []bool{false, true} {
+	pass := func(name string) *ast.Action {
+		return &ast.Action{
+			Name: name, Flow: ast.Flow_FLOW_ATOMIC,
+			Block: atomic(&ast.Statement{PyStmt: &ast.PyStmt{Code: "pass"}}),
+		}
+	}
+	fails := &ast.Invariant{
+		Name: "Holds", TemporalOperators: []string{"always"},
+		Block: atomic(&ast.Statement{ReturnStmt: &ast.ReturnStmt{PyExpr: "False"}}),
+	}
+	for _, processed := range []bool{false, true} {
 		queue := "bfs"
-		if processedQueue {
+		if processed {
 			queue = "processed-queue"
 		}
-		for _, tc := range cases {
+		newProcessor := func(file *ast.File) *Processor {
+			detectDeadlock := true
+			p := NewProcessor([]*ast.File{file}, &ast.StateSpaceOptions{
+				Options:           &ast.Options{MaxActions: 10, MaxConcurrentActions: 1},
+				DeadlockDetection: &detectDeadlock,
+			}, false, 0, "", "", true, nil, nil, "")
+			p.SetExperimentalProcessedQueue(processed)
+			return p
+		}
+		t.Run(queue+"/no top-level action", func(t *testing.T) {
+			for _, file := range []*ast.File{
+				{Roles: []*ast.Role{{Name: "Server"}}},
+				{Roles: []*ast.Role{{Name: "Server", Actions: []*ast.Action{pass("Ping")}}}},
+				{Invariants: []*ast.Invariant{fails}},
+			} {
+				_, _, err := newProcessor(file).Start()
+				require.EqualError(t, err, "No actions defined: add an action Init and other actions")
+			}
+		})
+		t.Run(queue+"/initial assertion", func(t *testing.T) {
+			// Without an Init action the assertion runs before a thread exists.
+			root, failed, err := newProcessor(&ast.File{
+				Actions:    []*ast.Action{pass("Tick")},
+				Invariants: []*ast.Invariant{fails},
+			}).Start()
+			require.NoError(t, err)
+			require.NotNil(t, failed)
+			require.Same(t, root, failed)
+			require.Equal(t, []int{0}, failed.FailedInvariants[0])
+		})
+		for _, tc := range []struct {
+			name     string
+			actions  []*ast.Action
+			deadlock bool
+		}{
+			{"Init only", []*ast.Action{pass("Init")}, true},
+			{"Init and Tick", []*ast.Action{pass("Init"), pass("Tick")}, false},
+		} {
 			t.Run(queue+"/"+tc.name, func(t *testing.T) {
-				noDeadlock := false
-				p := NewProcessor([]*ast.File{tc.file}, &ast.StateSpaceOptions{
-					Options:           &ast.Options{MaxActions: 10, MaxConcurrentActions: 2},
-					DeadlockDetection: &noDeadlock,
-				}, false, 0, "", "", true, nil, nil, "")
-				p.SetExperimentalProcessedQueue(processedQueue)
+				p := newProcessor(&ast.File{Actions: tc.actions})
 				root, failed, err := p.Start()
-				require.Nil(t, err)
+				require.NoError(t, err)
+				require.Nil(t, failed)
 				require.NotNil(t, root)
-				if tc.failed {
-					require.NotNil(t, failed)
-					require.NotEmpty(t, failed.FailedInvariants[0])
-					return
+				deadlock := p.GetEarlyDeadlock()
+				if !processed {
+					_, _, deadlock, _ = GetAllNodes(root, p.config.Options.MaxActions)
 				}
-				assert.Nil(t, failed)
+				require.Equal(t, tc.deadlock, deadlock != nil)
 			})
 		}
 	}
