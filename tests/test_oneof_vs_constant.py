@@ -91,6 +91,7 @@ serial action Inc:
 """,
     "choice in a parallel branch": """\
 serial action Inc:
+    v = 0    # assigned before the block, so the branch shares it (2.0)
     parallel:
         atomic:
             v = x
