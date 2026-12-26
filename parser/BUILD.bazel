@@ -61,3 +61,9 @@ py_test(
     srcs = ["import_test.py"],
     deps = [":fizz"],
 )
+
+py_test(
+    name = "parser_test",
+    srcs = ["parser_test.py"],
+    deps = [":fizz"],
+)
