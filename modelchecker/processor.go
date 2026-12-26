@@ -1843,6 +1843,9 @@ func (p *Processor) GetVisitedNodesCount() int {
 }
 
 func (p *Processor) InitializeNode() (*Node, *Node, error) {
+	if len(p.Files[0].Actions) == 0 {
+		return nil, nil, fmt.Errorf("No actions defined: add an action Init and other actions")
+	}
 	process := NewProcess("init", p.Files, nil)
 	process.durabilitySpec = p.durabilitySpec
 	if p.guidedTrace == nil {
@@ -1935,7 +1938,7 @@ func (p *Processor) Start() (init *Node, failedNode *Node, err error) {
 	p.collapseActive = p.experimentalCollapseSteps && p.guidedTrace == nil && len(p.Files[0].Refinements) == 0
 	startTime := time.Now()
 	init, failedNode, err = p.InitializeNode()
-	if err != nil {
+	if err != nil || failedNode != nil {
 		return init, failedNode, err
 	}
 
@@ -2086,7 +2089,7 @@ func (p *Processor) startProcessedQueue() (init *Node, failedNode *Node, err err
 	p.collapseActive = p.experimentalCollapseSteps && p.experimentalNoGraph && p.guidedTrace == nil && len(p.Files[0].Refinements) == 0
 	startTime := time.Now()
 	init, failedNode, err = p.InitializeNode()
-	if err != nil {
+	if err != nil || failedNode != nil {
 		return init, failedNode, err
 	}
 

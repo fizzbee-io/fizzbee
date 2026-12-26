@@ -329,9 +329,9 @@ func TestProcessor_Tutorials(t *testing.T) {
 			expectedNodes:        1630, // 0.16s 131
 		},
 		{
-			filename:             "examples/tutorials/16-elements-counter-parallel/Counter.json",
-			stateConfig: 		  "examples/tutorials/16-elements-counter-parallel/fizz.yaml",
-			expectedNodes:        1630, // 0.16s 131
+			filename:      "examples/tutorials/16-elements-counter-parallel/Counter.json",
+			stateConfig:   "examples/tutorials/16-elements-counter-parallel/fizz.yaml",
+			expectedNodes: 1630, // 0.16s 131
 		},
 		{
 			filename:             "examples/tutorials/16-elements-counter-parallel/Counter.json",
@@ -617,4 +617,77 @@ func TestRecordCallArgumentOrder(t *testing.T) {
 		names = append(names, v.Name)
 	}
 	require.Equal(t, []string{"src", "dst", "amount", "memo"}, names)
+}
+
+func TestProcessorInitialState(t *testing.T) {
+	atomic := func(stmt *ast.Statement) *ast.Block {
+		return &ast.Block{Flow: ast.Flow_FLOW_ATOMIC, Stmts: []*ast.Statement{stmt}}
+	}
+	pass := func(name string) *ast.Action {
+		return &ast.Action{
+			Name: name, Flow: ast.Flow_FLOW_ATOMIC,
+			Block: atomic(&ast.Statement{PyStmt: &ast.PyStmt{Code: "pass"}}),
+		}
+	}
+	fails := &ast.Invariant{
+		Name: "Holds", TemporalOperators: []string{"always"},
+		Block: atomic(&ast.Statement{ReturnStmt: &ast.ReturnStmt{PyExpr: "False"}}),
+	}
+	for _, processed := range []bool{false, true} {
+		queue := "bfs"
+		if processed {
+			queue = "processed-queue"
+		}
+		newProcessor := func(file *ast.File) *Processor {
+			detectDeadlock := true
+			p := NewProcessor([]*ast.File{file}, &ast.StateSpaceOptions{
+				Options:           &ast.Options{MaxActions: 10, MaxConcurrentActions: 1},
+				DeadlockDetection: &detectDeadlock,
+			}, false, 0, "", "", true, nil, nil, "")
+			p.SetExperimentalProcessedQueue(processed)
+			return p
+		}
+		t.Run(queue+"/no top-level action", func(t *testing.T) {
+			for _, file := range []*ast.File{
+				{Roles: []*ast.Role{{Name: "Server"}}},
+				{Roles: []*ast.Role{{Name: "Server", Actions: []*ast.Action{pass("Ping")}}}},
+				{Invariants: []*ast.Invariant{fails}},
+			} {
+				_, _, err := newProcessor(file).Start()
+				require.EqualError(t, err, "No actions defined: add an action Init and other actions")
+			}
+		})
+		t.Run(queue+"/initial assertion", func(t *testing.T) {
+			// Without an Init action the assertion runs before a thread exists.
+			root, failed, err := newProcessor(&ast.File{
+				Actions:    []*ast.Action{pass("Tick")},
+				Invariants: []*ast.Invariant{fails},
+			}).Start()
+			require.NoError(t, err)
+			require.NotNil(t, failed)
+			require.Same(t, root, failed)
+			require.Equal(t, []int{0}, failed.FailedInvariants[0])
+		})
+		for _, tc := range []struct {
+			name     string
+			actions  []*ast.Action
+			deadlock bool
+		}{
+			{"Init only", []*ast.Action{pass("Init")}, true},
+			{"Init and Tick", []*ast.Action{pass("Init"), pass("Tick")}, false},
+		} {
+			t.Run(queue+"/"+tc.name, func(t *testing.T) {
+				p := newProcessor(&ast.File{Actions: tc.actions})
+				root, failed, err := p.Start()
+				require.NoError(t, err)
+				require.Nil(t, failed)
+				require.NotNil(t, root)
+				deadlock := p.GetEarlyDeadlock()
+				if !processed {
+					_, _, deadlock, _ = GetAllNodes(root, p.config.Options.MaxActions)
+				}
+				require.Equal(t, tc.deadlock, deadlock != nil)
+			})
+		}
+	}
 }
