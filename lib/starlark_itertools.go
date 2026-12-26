@@ -119,39 +119,73 @@ func itertoolsPermutations(thread *starlark.Thread, fn *starlark.Builtin, args s
 	return starlark.NewList(result), nil
 }
 
+// itertoolsProduct implements itertools.product(*iterables, repeat=1) with
+// Python's semantics: the result is the cartesian product of the iterables,
+// with the sequence of iterables repeated `repeat` times. repeat=0, or no
+// iterables, yields a single empty tuple. A negative repeat is an error, as
+// in Python. Tuples are emitted in lexicographic order of the input
+// positions (the rightmost element advances fastest).
 func itertoolsProduct(thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	iterables := make([]starlark.Iterable, len(args))
+	repeat := 1
+	for _, kv := range kwargs {
+		name := string(kv[0].(starlark.String))
+		if name != "repeat" {
+			return nil, fmt.Errorf("product: unexpected keyword argument %q", name)
+		}
+		if err := starlark.AsInt(kv[1], &repeat); err != nil {
+			return nil, fmt.Errorf("product: repeat: %w", err)
+		}
+	}
+	if repeat < 0 {
+		return nil, fmt.Errorf("product: repeat argument cannot be negative")
+	}
+
+	// Materialize all iterables once, as Python does, before repeating.
+	pools := make([][]starlark.Value, len(args))
 	for i, arg := range args {
-		iter, ok := arg.(starlark.Iterable)
+		it, ok := arg.(starlark.Iterable)
 		if !ok {
 			return nil, fmt.Errorf("product: argument %d is not iterable", i)
 		}
-		iterables[i] = iter
-	}
-
-	// Materialize all iterables
-	pools := make([][]starlark.Value, len(iterables))
-	for i, it := range iterables {
 		iter := it.Iterate()
-		defer iter.Done()
 		var v starlark.Value
 		for iter.Next(&v) {
 			pools[i] = append(pools[i], v)
 		}
+		iter.Done()
+	}
+	all := make([][]starlark.Value, 0, len(pools)*repeat)
+	for r := 0; r < repeat; r++ {
+		all = append(all, pools...)
+	}
+	for _, pool := range all {
+		if len(pool) == 0 {
+			return starlark.NewList(nil), nil
+		}
 	}
 
+	// Odometer over indices. Each tuple gets its own backing array, so
+	// tuples never alias each other.
 	var result []starlark.Value
-	var product func(int, []starlark.Value)
-	product = func(depth int, acc []starlark.Value) {
-		if depth == len(pools) {
-			result = append(result, starlark.Tuple(acc))
-			return
+	idx := make([]int, len(all))
+	for {
+		tup := make(starlark.Tuple, len(all))
+		for i, j := range idx {
+			tup[i] = all[i][j]
 		}
-		for _, val := range pools[depth] {
-			product(depth+1, append(acc, val))
+		result = append(result, tup)
+		k := len(all) - 1
+		for ; k >= 0; k-- {
+			idx[k]++
+			if idx[k] < len(all[k]) {
+				break
+			}
+			idx[k] = 0
+		}
+		if k < 0 {
+			break
 		}
 	}
-	product(0, []starlark.Value{})
 	return starlark.NewList(result), nil
 }
 
