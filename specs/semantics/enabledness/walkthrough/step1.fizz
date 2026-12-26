@@ -14,10 +14,10 @@ action Init:
     #         program = program + (stmt,)
     # (repeat=LEN is not supported yet, so the list is repeated by hand.)
     program = oneof itertools.product(*([STATEMENTS] * LEN))
-    status = "running"
+    status = "not_started"
 
 atomic action Run:
-    require status == "running"
+    require status == "not_started"
     status = "done"
     for stmt in program:
         if stmt == "require_fail":
@@ -25,6 +25,6 @@ atomic action Run:
             break
 
 always assertion OnlyRequireDisables:
-    if status == "running":
+    if status == "not_started":
         return True
     return (status == "disabled") == ("require_fail" in program)

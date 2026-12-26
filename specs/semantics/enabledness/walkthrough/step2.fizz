@@ -17,7 +17,7 @@ action Init:
     program = oneof itertools.product(*([STATEMENTS] * LEN))
     flow = oneof ["serial", "atomic"]
     pc = 0               # index of the next statement to run
-    status = "running"
+    status = "not_started"  # "running" once a step has paused part way
     start = 0            # pc where the last step began
 
 def run_step(program, flow, pc):
@@ -31,7 +31,7 @@ def run_step(program, flow, pc):
     return pc, "done"
 
 atomic action Step:
-    require status == "running"
+    require status in ["not_started", "running"]
     start = pc
     pc, status = run_step(program, flow, pc)
 
@@ -39,11 +39,11 @@ atomic action Step:
 
 always assertion AtomicIsOneStep:
     # An atomic action never pauses part way.
-    return flow == "serial" or status != "running" or pc == 0
+    return flow == "serial" or status != "running"
 
 always assertion PausesOnlyAfterWrite:
     # A step that paused part way ended on a write, with statements left.
-    if status != "running" or pc == 0:
+    if status != "running":
         return True
     return program[pc - 1] == "write" and pc < len(program)
 
@@ -52,6 +52,6 @@ always assertion WriteEndsTheStep:
     return flow == "atomic" or "write" not in program[start:pc][:-1]
 
 always assertion OnlyRequireDisables:
-    if status == "running":
+    if status in ["not_started", "running"]:
         return True
     return (status == "disabled") == ("require_fail" in program)
