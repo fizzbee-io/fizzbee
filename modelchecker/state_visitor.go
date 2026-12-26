@@ -599,8 +599,12 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 		if link == nil || link.Node == nil || link.Node.Process == nil {
 			continue
 		}
-		// The link's name is in the frame of the state it leaves.
+		// The link's name and returns are in the frame of the state it
+		// leaves: the action ran there. Returns are the link's, not the
+		// stored state's: they aren't part of the state, so two links into
+		// one stored state can return different values.
 		label := renameLabel(link.Name, frame)
+		returns := displayValues(link.Returns, frame, ranks)
 		if link.SymRename != nil {
 			frame = link.SymRename.then(frame)
 		}
@@ -608,10 +612,9 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 		fmt.Fprintf(w, "------\n%s\n", label)
 		perm := framePermutation(node.Process, frame, ordinalDisplayPermutation(node.Process, ranks))
 		refs := make(map[starlark.Value]starlark.Value)
-		state, returns := node.Heap.state, node.Returns
+		state := node.Heap.state
 		if perm != nil {
 			state = CloneDict(state, refs, perm, 0)
-			returns = CloneDict(returns, refs, perm, 0)
 		}
 		fmt.Fprintf(w, "--\nstate: %s\n", strip(StringDictToJsonString(state)))
 		if len(returns) > 0 {
@@ -657,7 +660,9 @@ func ordinalRanks(path []*Link) map[ordinalKey]int64 {
 			continue
 		}
 		collector := NewUsedSymmetricValuesCollector()
-		link.Node.Process.acceptVisitorWithReturns(collector)
+		visited := make(map[starlark.Value]bool)
+		link.Node.Process.acceptVisitorFrom(collector, visited)
+		visitStringDict(link.Returns, collector, visited)
 		for prefix, values := range collector.pointers {
 			for id, sv := range values {
 				k := ordinalKey{prefix, id}
@@ -715,6 +720,35 @@ func ordinalDisplayPermutation(p *Process, ranks map[ordinalKey]int64) map[*lib.
 		return nil
 	}
 	return perm
+}
+
+// displayValues is d as a trace prints it: nominal values renamed by
+// frame, and ordinal values shown as their ranks on the path.
+func displayValues(d starlark.StringDict, frame SymRenaming, ranks map[ordinalKey]int64) starlark.StringDict {
+	if len(d) == 0 || (frame == nil && ranks == nil) {
+		return d
+	}
+	collector := NewUsedSymmetricValuesCollector()
+	visitStringDict(d, collector, make(map[starlark.Value]bool))
+	perm := make(map[*lib.SymmetricValue][]*lib.SymmetricValue)
+	changed := false
+	for prefix, values := range collector.pointers {
+		for id, sv := range values {
+			display := sv
+			if rank, ok := ranks[ordinalKey{prefix, id}]; ok && sv.GetKind() == lib.SymmetryKindOrdinal {
+				display = lib.NewSymmetricValueWithKind(prefix, rank, lib.SymmetryKindOrdinal)
+				changed = true
+			} else if nid, ok := frame[prefix][id]; ok && nid != id && sv.GetKind() == lib.SymmetryKindNominal {
+				display = lib.NewSymmetricValueWithKind(prefix, nid, sv.GetKind())
+				changed = true
+			}
+			perm[sv] = []*lib.SymmetricValue{display}
+		}
+	}
+	if !changed {
+		return d
+	}
+	return CloneDict(d, make(map[starlark.Value]starlark.Value), perm, 0)
 }
 
 // framePermutation renames p's nominal symmetric values by frame, on top of

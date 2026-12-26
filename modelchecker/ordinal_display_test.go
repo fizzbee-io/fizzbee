@@ -97,7 +97,7 @@ func TestFailureTraceLeavesOtherValuesAlone(t *testing.T) {
 func TestFailureTraceRanksInReturnsAndRoleFields(t *testing.T) {
 	latest := ordinal("e", ordC)
 	step := traceStep(t, "Worker#0.Run", starlark.StringDict{"latest": latest})
-	step.Node.Returns = starlark.StringDict{"got": ordinal("e", ordB)}
+	step.Returns = starlark.StringDict{"got": ordinal("e", ordB)}
 	step.Node.Roles = []*lib.Role{{
 		ID:     lib.NewModelValue("Worker", 0),
 		Name:   "Worker",
@@ -216,4 +216,37 @@ func TestFoldComposesRenamings(t *testing.T) {
 	choice.SymRename = SymRenaming{"id": {0: 1, 1: 0}}
 	folded = FoldChoiceStepsLines([]*Link{traceStep(t, "Init", stored), step, choice})
 	assert.Nil(t, folded[1].SymRename, "two swaps compose to the identity")
+}
+
+// A trace prints each link's own returns, not the stored state's: returns
+// aren't part of the state, so links into one stored state can return
+// different values. They are in the frame of the state the link leaves.
+func TestFailureTracePrintsLinkReturns(t *testing.T) {
+	stored := starlark.StringDict{"holder": nominal("id", 0)}
+	swap := SymRenaming{"id": {0: 1, 1: 0}}
+	pass := func() *Link {
+		l := traceStep(t, "Pass", stored)
+		// The stored state keeps whatever the first path to it returned.
+		l.Node.Process.Returns = starlark.StringDict{"Pass": nominal("id", 0)}
+		l.Returns = starlark.StringDict{"Pass": nominal("id", 1)}
+		l.SymRename = swap
+		return l
+	}
+	out := printTrace([]*Link{traceStep(t, "Init", stored), pass(), pass()})
+	assert.Equal(t, `------
+Init
+--
+state: {"holder":"id0"}
+------
+Pass
+--
+state: {"holder":"id1"}
+returns: {Pass: id1}
+------
+Pass
+--
+state: {"holder":"id0"}
+returns: {Pass: id0}
+------
+`, out)
 }

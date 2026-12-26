@@ -111,7 +111,9 @@ func foldLink(step, choice *Link, name string) *Link {
 		if merged.Returns == nil {
 			merged.Returns = starlark.StringDict{}
 		}
-		for k, v := range choice.Returns {
+		// The choice's returns are in the frame of the state the step
+		// reached, like its label.
+		for k, v := range displayValues(choice.Returns, step.SymRename, nil) {
 			merged.Returns[k] = v
 		}
 	}
