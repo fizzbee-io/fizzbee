@@ -18,7 +18,6 @@ action Init:
     flow = oneof ["serial", "atomic"]
     pc = 0               # index of the next statement to run
     status = "not_started"  # "running" once a step has paused part way
-    start = 0            # pc where the last step began
 
 def run_step(program, flow, pc):
     # Returns the new pc and the outcome: "running" if the step yielded.
@@ -32,10 +31,7 @@ def run_step(program, flow, pc):
 
 atomic action Step:
     require status in ["not_started", "running"]
-    start = pc
     pc, status = run_step(program, flow, pc)
-
-# Each property looks only at the step that just ran: program[start:pc].
 
 always assertion AtomicIsOneStep:
     # An atomic action never pauses part way.
@@ -45,9 +41,10 @@ always assertion PausesOnlyAfterWrite:
     # A step that paused part way ended on a write, with statements left.
     return status == "running" implies (program[pc - 1] == "write" and pc < len(program))
 
-always assertion WriteEndsTheStep:
+transition assertion WriteEndsTheStep(before, after):
     # In a serial action, no write runs before the last statement of a step.
-    return flow == "serial" implies ("write" not in program[start:pc][:-1])
+    ran = after.program[before.pc:after.pc]
+    return after.flow == "serial" implies ("write" not in ran[:-1])
 
 always assertion OnlyRequireDisables:
     return status in ["done", "disabled"] implies ((status == "disabled") == ("require_fail" in program))
