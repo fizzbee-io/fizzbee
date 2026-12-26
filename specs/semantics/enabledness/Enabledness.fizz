@@ -237,10 +237,13 @@ def all_choices(n):
 # statement, so 0.x dropped it.
 
 atomic action Init:
-    program = ()
-    for i in range(LEN):
-        stmt = oneof STATEMENTS
-        program = program + (stmt,)
+    # Every program of LEN statements. The same as:
+    #     program = ()
+    #     for i in range(LEN):
+    #         stmt = oneof STATEMENTS
+    #         program = program + (stmt,)
+    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
+    program = oneof itertools.product(*([STATEMENTS] * LEN))
     flow = oneof [SERIAL, ATOMIC]
     # How many "choose" statements the program has; each picks 0 or 1.
     num_choices = len([stmt for stmt in program if stmt == "choose"])
