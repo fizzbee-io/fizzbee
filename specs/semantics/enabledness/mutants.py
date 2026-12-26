@@ -18,16 +18,16 @@ WARNS = "WarnsExactlyWhen0xWouldHaveDropped"
 # (name, assertion that must fail, old text, new text)
 MUTANTS = [
     ("0.x enabledness: a step with no simple statement is disabled", OUTCOME,
-     "    if outcome == RUNNING and pc == len(prog):\n        outcome = DONE\n",
-     "    if outcome == RUNNING and pc == len(prog):\n        outcome = DONE\n"
-     "    if not th.started and not progress and outcome != DISABLED:\n        outcome = DISABLED\n"),
+     "    if outcome == RUNNING and pc == len(program):\n        outcome = DONE\n",
+     "    if outcome == RUNNING and pc == len(program):\n        outcome = DONE\n"
+     "    if not thread.started and not progress and outcome != DISABLED:\n        outcome = DISABLED\n"),
     ("0.x yields: a choice joins the next statement", YIELDS,
      "            progress = True\n            new_yield = True\n            resumed = False\n",
      "            resumed = False\n"),
     ("0.x yields: pass doesn't end the step", YIELDS,
-     "        if is_simple(ins):\n            progress = True\n",
-     "        if ins == \"pass\":\n            old_enabled = True\n            continue\n"
-     "        if is_simple(ins):\n            progress = True\n"),
+     "        if is_simple(stmt):\n            progress = True\n",
+     "        if stmt == \"pass\":\n            old_enabled = True\n            continue\n"
+     "        if is_simple(stmt):\n            progress = True\n"),
     ("one flag for both, starting enabled: every if and require yields", YIELDS,
      "            continue\n",
      "            if flow == SERIAL and not last:\n                break\n            continue\n"),
@@ -35,10 +35,10 @@ MUTANTS = [
      "    if outcome == RUNNING and new_yield:\n",
      "    if False:\n"),
     ("keep the carry on the process, not on the thread", WARNS,
-     "    th.carry = carry\n",
-     "    th.carry = carry\n    for other in threads:\n        other.carry = carry\n"),
+     "    thread.carry = carry\n",
+     "    thread.carry = carry\n    for other in threads:\n        other.carry = carry\n"),
     ("forget that require clears the resumed mark", WARNS,
-     "            if is_require(ins):\n                resumed = False\n",
+     "            if is_require(stmt):\n                resumed = False\n",
      ""),
     ("forget that 0.x ended its step at an if or require after pass", WARNS,
      "(old_enabled or carry == CARRY_ENABLED)",
