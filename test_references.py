@@ -45,6 +45,7 @@ KEEP_PREFIXES = (
     "WARNING: Trace execution incomplete",
     "Skipping dotfile",    # "Skipping dotfile generation. Too many Nodes: N"
     "TIMEOUT:",            # synthesized by run_spec; cannot appear in real output
+    "Migration warning:",  # 2.0: a step 0.x treated as disabled (once per action)
 )
 
 # Patterns to explicitly SKIP (before the keep check)

@@ -184,8 +184,17 @@ type Process struct {
 	// override the fairness of links by this name.
 	Action string `json:"-"`
 
+	// Enabled, during a step, says whether a statement has run that ends
+	// the step at the next yield point in a serial block. When the step
+	// completes without a require failing it is set, so in the graph it
+	// means the transition is enabled: under the 2.0 rule only a failing
+	// require, a oneof with nothing to pick or a symmetry limit disables.
 	Enabled        bool `json:"-"`
 	ThreadProgress bool `json:"-"`
+	// oldEnabled is Enabled as FizzBee 0.x computed it, kept beside the new
+	// rule only for the migration warning (see migration.go). It never
+	// changes what is explored.
+	oldEnabled bool
 
 	// IsYield: true when this process is at a yield boundary. Set in
 	// processNode-at-yield BEFORE calling YieldNode/YieldFork so the
@@ -536,6 +545,7 @@ func (p *Process) Enable() {
 		p.propagateEnabled()
 	}
 	p.Enabled = true
+	p.oldEnabled = true
 }
 
 func (p *Process) propagateEnabled() {
@@ -2440,9 +2450,9 @@ func (p *Processor) probeNextStates(process *Process) []*NextTransition {
 			stack = stack[:len(stack)-1]
 
 			n.CachedHashCode = ""
-			forks, yield := n.currentThread().Execute()
+			forks, yield := n.currentThread().ExecuteStep()
 			if len(forks) == 0 && !n.Enabled && !n.ThreadProgress {
-				// Disabled path: a require failed or the body was a no-op.
+				// Disabled path: a require failed (or an empty oneof).
 				continue
 			}
 			if n.ThreadProgress {
@@ -2771,7 +2781,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 
 	}
 	node.CachedHashCode = ""
-	forks, yield := node.currentThread().Execute()
+	forks, yield := node.currentThread().ExecuteStep()
 	if len(forks) == 0 && !node.Enabled && !node.ThreadProgress {
 		p.offerScratch(node.Process)
 		return false, false

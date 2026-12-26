@@ -349,6 +349,16 @@ type Thread struct {
 	// action with capped concurrency: ONE or MANY copies. nil is an
 	// ordinary, single thread. See copies.go.
 	Copies *lib.CardinalityCounter `json:"copies,omitempty"`
+
+	// legacyCarry carries the 0.x enabledness of a step across a yield
+	// that only 2.0 has, for the migration warning (see migration.go).
+	// Not part of the state.
+	legacyCarry legacyCarry
+	// newOnlyYield is set during a step that ends at a yield 0.x didn't
+	// have: right after a oneof choice or a pass in a serial block.
+	newOnlyYield bool
+	// lastStmt is the source of the last statement run, for warnings.
+	lastStmt *ast.SourceInfo
 }
 
 // actionName is the name of the action that started t, as set on its
@@ -424,10 +434,31 @@ func (t *Thread) popFrame() *CallFrame {
 
 func (t *Thread) Clone(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) *Thread {
 	// TODO: handle symmetry in stack.Clone()
-	return &Thread{Id: t.Id, Process: t.Process, Files: t.Files, Stack: t.Stack.Clone(refs, permutations, alt), Fairness: t.Fairness, Copies: t.Copies}
+	return &Thread{Id: t.Id, Process: t.Process, Files: t.Files, Stack: t.Stack.Clone(refs, permutations, alt), Fairness: t.Fairness, Copies: t.Copies,
+		legacyCarry: t.legacyCarry, lastStmt: t.lastStmt}
 }
 
+// ExecuteStep runs one step of an action, a thread or a message delivery
+// for the explorer: Execute, then, when the step completes without a
+// require failing it, marks it enabled whatever it ran (the 2.0 rule) and
+// checks it against the 0.x rule for the migration warning.
+func (t *Thread) ExecuteStep() ([]*Process, bool) {
+	forks, yield := t.Execute()
+	if len(forks) == 0 && !t.Aborted {
+		t.finishLegacyStep()
+		t.Process.Enable()
+	}
+	return forks, yield
+}
+
+// Execute runs the thread to the end of its step: a yield point, the end
+// of the thread, a fork, or a require that fails.
 func (t *Thread) Execute() ([]*Process, bool) {
+	t.newOnlyYield = false
+	return t.execute()
+}
+
+func (t *Thread) execute() ([]*Process, bool) {
 	var forks []*Process
 	yield := false
 	hasNonEndOfBlockStmts := false
@@ -458,6 +489,29 @@ func (t *Thread) Execute() ([]*Process, bool) {
 		}
 		hasNonEndOfBlockStmts = true
 		frame := t.currentFrame()
+		if strings.HasSuffix(frame.pc, choiceDoneSuffix) {
+			// A oneof choice's fork in a serial block: the choice is a
+			// statement of its own, so like an assignment it ends the step.
+			// Enabled here only decides the yield; oldEnabled keeps the
+			// 0.x value, where a choice didn't enable.
+			frame.pc = strings.TrimSuffix(frame.pc, choiceDoneSuffix)
+			t.Process.Fairness = t.Fairness
+			t.Process.Action = t.actionName()
+			t.Process.Enabled = true
+			t.newOnlyYield = true
+			forks, yield = t.executeEndOfStatement()
+			if len(forks) > 0 {
+				break
+			}
+			if yield {
+				if t.Stack.Len() == 0 {
+					t.Process.removeCurrentThread()
+					return forks, true
+				}
+				return t.drainEndOfBlocks(forks), true
+			}
+			continue
+		}
 		protobuf := GetProtoFieldByPath(t.currentFileAst(), frame.pc)
 
 		switch msg := protobuf.(type) {
@@ -521,6 +575,7 @@ func (t *Thread) Execute() ([]*Process, bool) {
 func (t *Thread) forkContinuation() *Process {
 	fork := t.Process.Fork()
 	fork.Enabled = t.Process.Enabled
+	fork.oldEnabled = t.Process.oldEnabled
 	return fork
 }
 
@@ -604,6 +659,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 	protobuf := GetProtoFieldByPath(t.currentFileAst(), currentFrame.pc)
 	stmt := convertToStatement(protobuf)
 	t.Process.countPredicateStep(stmt)
+	t.lastStmt = statementSource(stmt)
 	if stmt.Label != "" {
 		t.Process.Labels = append(t.Process.Labels, currentFrame.Name+"."+stmt.Label)
 	}
@@ -615,9 +671,13 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 	oldRolesCount := len(t.Process.Roles)
 	if stmt.PyStmt != nil {
 		if stmt.PyStmt.GetCode() == "pass" {
+			// pass is an ordinary statement: in a serial block it ends the
+			// step. (0.x didn't yield here; the warning carries its flag.)
 			t.Process.Enable()
-			t.currentFrame().pc = t.FindNextProgramCounter()
-			return nil, false
+			if t.currentFrame().scope.flow == ast.Flow_FLOW_SERIAL {
+				t.newOnlyYield = true
+			}
+			return t.executeEndOfStatement()
 		}
 		vars := t.Process.envForPyStmt(stmt.PyStmt)
 		symCtx := t.Process.createSymmetryContext()
@@ -774,6 +834,10 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 
 				if stmt.AnyStmt.Block != nil {
 					fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.AnyStmt.Block", currentFrame.pc)
+				} else if currentFrame.scope.flow == ast.Flow_FLOW_SERIAL {
+					// In a serial block the choice ends the step: the fork
+					// runs the choice's end of statement first.
+					fork.currentThread().currentFrame().pc = currentFrame.pc + choiceDoneSuffix
 				} else {
 					fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
 				}
@@ -1111,6 +1175,9 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			return nil, false
 		}
 	}
+	if stmt.IfStmt != nil || stmt.RequireStmt != nil {
+		return t.executeEndOfControlStatement()
+	}
 	return t.executeEndOfStatement()
 }
 
@@ -1266,6 +1333,54 @@ func removeElement[T any](slice []T, index int) []T {
 	newSlice = append(newSlice, slice[:index]...)
 	// Create a new slice with the element at the specified index removed
 	return append(newSlice, slice[index+1:]...)
+}
+
+// executeEndOfControlStatement ends an if whose branches were all false, or
+// a require. Neither ends a step in a serial block: the condition it read
+// runs with the statement after it. (0.x yielded here when pass had run
+// earlier in its step.) A loop's exit and a break still yield when the
+// loop's atomic body ran statements, as the end of an atomic block does.
+func (t *Thread) executeEndOfControlStatement() ([]*Process, bool) {
+	if t.currentFrame().scope.flow != ast.Flow_FLOW_SERIAL {
+		return t.executeEndOfStatement()
+	}
+	// 0.x yielded here if its step had enabled (after pass).
+	oldYield := t.Process.oldEnabled || t.legacyCarry == carryEnabled
+	forks, yield := t.executeEndOfStatement()
+	if len(forks) == 0 {
+		if oldYield {
+			t.legacyBoundary()
+		}
+		yield = false
+	}
+	return forks, yield
+}
+
+// statementSource is the source of a statement, from the statement or the
+// part of it that carries one.
+func statementSource(stmt *ast.Statement) *ast.SourceInfo {
+	if si := stmt.GetSourceInfo(); si != nil {
+		return si
+	}
+	switch {
+	case stmt.PyStmt != nil:
+		return stmt.PyStmt.GetSourceInfo()
+	case stmt.IfStmt != nil:
+		return stmt.IfStmt.GetSourceInfo()
+	case stmt.RequireStmt != nil:
+		return stmt.RequireStmt.GetSourceInfo()
+	case stmt.ReturnStmt != nil:
+		return stmt.ReturnStmt.GetSourceInfo()
+	case stmt.ForStmt != nil:
+		return stmt.ForStmt.GetSourceInfo()
+	case stmt.WhileStmt != nil:
+		return stmt.WhileStmt.GetSourceInfo()
+	case stmt.AnyStmt != nil:
+		return stmt.AnyStmt.GetSourceInfo()
+	case stmt.CallStmt != nil:
+		return stmt.CallStmt.GetSourceInfo()
+	}
+	return nil
 }
 
 func (t *Thread) executeEndOfStatement() ([]*Process, bool) {

@@ -193,6 +193,11 @@ usage() {
   echo "  $0 mbt-scaffold [options] filename"
   echo "  $0 [-x|--simulation] [--test] [--seed int64Number] [--max_runs intNumber] [--simulation_first_traces intNumber] [--exploration_strategy dfs] [--trace-file tracefile | --trace tracestring] [--preinit-hook-file hookfile | --preinit-hook hookstring] [--copy-ast] [--no-copy-ast] [--output-dir directory] [--parallel intNumber] [experimental] filename"
   echo ""
+  echo "  --no-migration-warnings"
+  echo "    Turn off the FizzBee 2.0 migration warnings, which point at steps"
+  echo "    that 0.x treated as disabled (a guard written as if instead of"
+  echo "    require). They never change a state count or verdict."
+  echo ""
   echo "  --no-symmetry-reduction"
   echo "    Disable symmetry reduction. Every persisted state keeps its"
   echo "    concrete symmetric values / role identities (no canonical"
@@ -256,6 +261,7 @@ experimental_collapse_steps=false
 experimental_lazy_fork=false
 experimental_capped_threads=false
 no_symmetry_reduction=false
+no_migration_warnings=false
 parallel=1
 
 # Parse options
@@ -403,6 +409,10 @@ while [[ "$1" =~ ^- ]]; do
       no_symmetry_reduction=true
       shift
       ;;
+    --no-migration-warnings )
+      no_migration_warnings=true
+      shift
+      ;;
     --parallel )
       if [[ -n "$2" ]] && [[ "$2" =~ ^[0-9]+$ ]]; then
         parallel="$2"
@@ -488,6 +498,9 @@ if [ "$experimental_capped_threads" = true ]; then
 fi
 if [ "$no_symmetry_reduction" = true ]; then
   args+=("--no-symmetry-reduction")
+fi
+if [ "$no_migration_warnings" = true ]; then
+  args+=("--no-migration-warnings")
 fi
 if [ "$seed" -ne 0 ]; then
   args+=("--seed" "$seed")

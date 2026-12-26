@@ -2,14 +2,16 @@ Model checking examples/references/12-03-advanced-any-patterns/Patterns.json
 configFileName: examples/references/12-03-advanced-any-patterns/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
-Nodes: 79, queued: 0, elapsed: 4.173959ms
-Time taken for model checking: 4.19025ms
-Writen graph dotfile: examples/references/12-03-advanced-any-patterns/out/run_2026-03-07_23-55-24/graph.dot
+Nodes: 79, queued: 0, elapsed: 2.282581ms
+Peak (new): queue=21 pendingActionStarts=4
+Time taken for model checking: 2.373662ms
+Writen graph dotfile: examples/references/12-03-advanced-any-patterns/out/run_2026-12-25_20-12-41/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/12-03-advanced-any-patterns/out/run_2026-03-07_23-55-24/graph.dot -o graph.svg && open graph.svg
+dot -Tsvg examples/references/12-03-advanced-any-patterns/out/run_2026-12-25_20-12-41/graph.dot -o graph.svg && open graph.svg
 Valid Nodes: 79 Unique states: 28
 Checking always eventually FairChoiceMade
 IsLive: true
-Time taken to check liveness: 1.880709ms
+Time taken to check liveness: 3.0637ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/12-03-advanced-any-patterns/out/run_2026-03-07_23-55-24
+Writen 1 node files and 1 link files to dir examples/references/12-03-advanced-any-patterns/out/run_2026-12-25_20-12-41
+Migration warning: in action NoOp (Patterns.fizz:42), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
