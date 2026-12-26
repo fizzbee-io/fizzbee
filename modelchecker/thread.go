@@ -354,8 +354,9 @@ type Thread struct {
 	// that only 2.0 has, for the migration warning (see migration.go).
 	// Not part of the state.
 	legacyCarry legacyCarry
-	// choiceYield is set during a step that ends at a oneof choice's yield.
-	choiceYield bool
+	// newOnlyYield is set during a step that ends at a yield 0.x didn't
+	// have: right after a oneof choice or a pass in a serial block.
+	newOnlyYield bool
 	// lastStmt is the source of the last statement run, for warnings.
 	lastStmt *ast.SourceInfo
 }
@@ -453,7 +454,7 @@ func (t *Thread) ExecuteStep() ([]*Process, bool) {
 // Execute runs the thread to the end of its step: a yield point, the end
 // of the thread, a fork, or a require that fails.
 func (t *Thread) Execute() ([]*Process, bool) {
-	t.choiceYield = false
+	t.newOnlyYield = false
 	return t.execute()
 }
 
@@ -497,7 +498,7 @@ func (t *Thread) execute() ([]*Process, bool) {
 			t.Process.Fairness = t.Fairness
 			t.Process.Action = t.actionName()
 			t.Process.Enabled = true
-			t.choiceYield = true
+			t.newOnlyYield = true
 			forks, yield = t.executeEndOfStatement()
 			if len(forks) > 0 {
 				break
@@ -670,9 +671,13 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 	oldRolesCount := len(t.Process.Roles)
 	if stmt.PyStmt != nil {
 		if stmt.PyStmt.GetCode() == "pass" {
+			// pass is an ordinary statement: in a serial block it ends the
+			// step. (0.x didn't yield here; the warning carries its flag.)
 			t.Process.Enable()
-			t.currentFrame().pc = t.FindNextProgramCounter()
-			return nil, false
+			if t.currentFrame().scope.flow == ast.Flow_FLOW_SERIAL {
+				t.newOnlyYield = true
+			}
+			return t.executeEndOfStatement()
 		}
 		vars := t.Process.envForPyStmt(stmt.PyStmt)
 		symCtx := t.Process.createSymmetryContext()
@@ -1333,15 +1338,17 @@ func removeElement[T any](slice []T, index int) []T {
 // executeEndOfControlStatement ends an if whose branches were all false, or
 // a require. Neither ends a step in a serial block: the condition it read
 // runs with the statement after it. (0.x yielded here when pass had run
-// earlier in the step.) A loop's exit and a break still yield when the
+// earlier in its step.) A loop's exit and a break still yield when the
 // loop's atomic body ran statements, as the end of an atomic block does.
 func (t *Thread) executeEndOfControlStatement() ([]*Process, bool) {
 	if t.currentFrame().scope.flow != ast.Flow_FLOW_SERIAL {
 		return t.executeEndOfStatement()
 	}
+	// 0.x yielded here if its step had enabled (after pass).
+	oldYield := t.Process.oldEnabled || t.legacyCarry == carryEnabled
 	forks, yield := t.executeEndOfStatement()
-	if yield && len(forks) == 0 {
-		if t.Process.oldEnabled {
+	if len(forks) == 0 {
+		if oldYield {
 			t.legacyBoundary()
 		}
 		yield = false

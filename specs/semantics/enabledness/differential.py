@@ -111,7 +111,7 @@ def ref_yields(prog, opts, flow):
         if ins == "choose":
             alt = opts[k]
             k += 1
-        if flow == "serial" and ins in ("write", "choose") and pc + 1 < len(prog):
+        if flow == "serial" and ins in ("write", "pass", "choose") and pc + 1 < len(prog):
             out.append(pc + 1)
     return out
 

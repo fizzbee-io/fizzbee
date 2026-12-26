@@ -17,12 +17,12 @@ import (
 // 0.x had it) and warns once per action when a step completes that 0.x would
 // have dropped.
 //
-// 2.0 also ends a step right after a oneof choice in a serial block, where
-// 0.x went on in the same step. At such a yield the 0.x step isn't over, so
+// 2.0 also ends a step right after a oneof choice or a pass in a serial
+// block, where 0.x went on in the same step. At such a yield the 0.x step isn't over, so
 // instead of checking the flag there, the thread carries it into its next
 // step (Thread.legacyCarry). The reverse also happens: after pass, 0.x ended
-// the step at the next control statement, where 2.0 goes on; there the 0.x
-// step starts afresh (legacyBoundary).
+// its step at the next false if or require, where 2.0 goes on; there the
+// 0.x step starts afresh (legacyBoundary).
 //
 // The carry is not part of the state: two states that differ only in it are
 // one state, so a warning that only one of the paths would give can be
@@ -78,8 +78,8 @@ func warnMigrationOnce(key string, msg string) {
 }
 
 // legacyBoundary is called where 0.x would have yielded and 2.0 doesn't:
-// at the end of a control statement in a serial block after pass ran in
-// the step. The 0.x step ended there enabled, and a new one starts.
+// at the end of a false if or a require in a serial block after pass ran
+// in the 0.x step. The 0.x step ended there enabled, and a new one starts.
 func (t *Thread) legacyBoundary() {
 	t.Process.oldEnabled = false
 	t.Process.ThreadProgress = true
@@ -91,7 +91,7 @@ func (t *Thread) legacyBoundary() {
 // 2.0-only yield or checks it, and warns.
 func (t *Thread) finishLegacyStep() {
 	finished := t.Stack.Len() == 0
-	if t.choiceYield && !finished {
+	if t.newOnlyYield && !finished {
 		if t.Process.oldEnabled || t.legacyCarry == carryEnabled {
 			t.legacyCarry = carryEnabled
 		} else {
@@ -102,7 +102,7 @@ func (t *Thread) finishLegacyStep() {
 	carry := t.legacyCarry
 	t.legacyCarry = carryNone
 	// 0.x kept a choice that was the action's last statement enabled.
-	oldEnabled := t.Process.oldEnabled || (t.choiceYield && finished)
+	oldEnabled := t.Process.oldEnabled || (t.newOnlyYield && finished)
 	if carry == carryEnabled || oldEnabled {
 		return
 	}

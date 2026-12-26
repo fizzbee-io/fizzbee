@@ -25,7 +25,8 @@ BUG = "none"       # a plausible implementation bug (see mutants below)
 
 # Instructions:
 #   write        a simple statement (x = 1). Enables in 0.x, yields in serial.
-#   pass         enables in 0.x, never yields.
+#   pass         enables in 0.x. 2.0: an ordinary statement, it ends a step
+#                in serial (0.x didn't yield there).
 #   choose       x = oneof [0, 1]. 2.0: ends a step in serial. 0.x: neither
 #                enables nor yields, and clears ThreadProgress.
 #   empty        x = oneof [] (or oneof xs if c with nothing qualifying).
@@ -59,8 +60,10 @@ CARRY_ENABLED = 2   # 0.x would still be in its step, already enabled
 #                    disabled.
 #   no_old_control_yield  forget that 0.x yields after a control statement
 #                    when pass ran earlier in the step.
+#   pass_no_yield    0.x yield rule for pass: it doesn't end the step.
 BUGS = ["none", "warn_at_choice", "shared_carry", "no_choice_yield",
-        "control_yields", "legacy_tp", "if_disables", "no_old_control_yield"]
+        "control_yields", "legacy_tp", "if_disables", "no_old_control_yield",
+        "pass_no_yield"]
 
 
 # --- The references: the rules, over a whole path -----------------------------
@@ -83,8 +86,8 @@ def ref_outcome(prog, opts):
     return DONE
 
 def ref_yields(prog, opts, flow):
-    # 2.0: in a serial block every simple statement and every choice ends a
-    # step; pass and control statements don't. Atomic never yields. Gives
+    # 2.0: in a serial block every simple statement (pass too) and every
+    # choice ends a step; a false if and a require don't. Atomic never yields. Gives
     # the pc after each yield, up to the end or the first abort.
     out = []
     alt = 0
@@ -96,7 +99,7 @@ def ref_yields(prog, opts, flow):
         if ins == "choose":
             alt = opts[k]
             k += 1
-        if flow == SERIAL and (ins == "write" or ins == "choose") and pc + 1 < len(prog):
+        if flow == SERIAL and (ins == "write" or ins == "pass" or ins == "choose") and pc + 1 < len(prog):
             out.append(pc + 1)
     return out
 
@@ -153,7 +156,7 @@ def run_step(prog, opts, flow, t, shared, bug):
     progress = False        # 2.0: decides yields
     old_en = False          # 0.x Enabled, for the warning
     tp = t["started"]       # 0.x ThreadProgress: true for a continuation
-    choice_yield = False
+    new_only_yield = False
     outcome = RUNNING
     for i in range(len(prog) + 1):
         if pc == len(prog):
@@ -173,7 +176,10 @@ def run_step(prog, opts, flow, t, shared, bug):
         elif ins == "pass":
             progress = True
             old_en = True
-            continue                      # pass never yields
+            if flow == SERIAL and bug != "pass_no_yield":
+                new_only_yield = True       # a yield 0.x didn't have
+            elif bug == "pass_no_yield":
+                continue
         elif ins == "choose":
             alt = opts[k]
             k += 1
@@ -182,7 +188,7 @@ def run_step(prog, opts, flow, t, shared, bug):
                 old_en = True             # 0.x keeps a choice that ends the action
             if flow == SERIAL and bug != "no_choice_yield":
                 progress = True
-                choice_yield = True
+                new_only_yield = True
         elif ins == "require_ok" or ins == "require_alt0":
             tp = False
         if bug == "legacy_tp":
@@ -190,7 +196,7 @@ def run_step(prog, opts, flow, t, shared, bug):
         is_control = ins == "if_false" or ins == "require_ok" or ins == "require_alt0"
         if flow == SERIAL and pc < len(prog):
             if is_control and bug != "control_yields":
-                if old_en and bug != "no_old_control_yield":
+                if (old_en or carry == CARRY_ENABLED) and bug != "no_old_control_yield":
                     # 0.x yields here (pass ran earlier in the step); 2.0
                     # doesn't. The 0.x step ends enabled; a new one starts.
                     old_en = False
@@ -201,12 +207,12 @@ def run_step(prog, opts, flow, t, shared, bug):
                 outcome = RUNNING
                 break
         if pc < len(prog):
-            choice_yield = False          # the step went on past the choice
+            new_only_yield = False          # the step went on past the choice
     if outcome == RUNNING and pc == len(prog):
         outcome = DONE
     warn = False
     if outcome != DISABLED:
-        if outcome == RUNNING and choice_yield and bug != "warn_at_choice":
+        if outcome == RUNNING and new_only_yield and bug != "warn_at_choice":
             # A yield only 2.0 has: 0.x would still be in this step, and
             # the choice cleared ThreadProgress, so it drops the step unless
             # something enabled it. Carry that into the next step.
