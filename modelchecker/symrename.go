@@ -4,6 +4,14 @@ import "slices"
 
 // SymRenaming renames symmetric values: prefix -> old id -> new id. Values
 // not listed are unchanged. A nil renaming is the identity.
+//
+// It is a finite-support permutation that keeps track of which held value
+// is which across canonicalized states. That is the whole meaning of a
+// nominal renaming. For ordinal, interval and rotational values it only
+// pairs the values a state holds; it is not the domain transformation
+// (rank squash, shift, rotation) behind them, so code that needs those
+// semantics, such as liveness over ordinal domains, needs a typed
+// representation instead.
 type SymRenaming map[string]map[int64]int64
 
 // inverse returns r's inverse.

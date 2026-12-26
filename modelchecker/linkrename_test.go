@@ -23,7 +23,9 @@ import (
 // values renamed by the link's renaming must hash the same as the concrete
 // successor the action produced. The hash is the dedup hash, so it covers
 // everything that decides a duplicate: state, role fields and refs,
-// returns, threads and their frames, and channel messages.
+// threads and their frames, and channel messages. Returns aren't in it:
+// they live on the link, in the concrete successor's values, and
+// TestFailureTracePrintsLinkReturns covers how a trace prints them.
 func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 	// The specs allocate channel ids from a global counter; leave it as
 	// found for the tests that check channel ids.
@@ -38,20 +40,21 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 		require.NoError(t, err)
 		specs = append(specs, m...)
 	}
-	// Specs that stop with a model error under this test's options. Any
-	// other panic fails the test.
-	expectedErrors := map[string]bool{
+	// Specs that stop with a model error under this test's options, and
+	// the error each must stop with. Any other panic fails the test, in
+	// these specs too.
+	expectedErrors := map[string]string{
 		// These check that a model error is reported.
-		"predicate_calls/AllocThenFail.json": true,
-		"predicate_calls/DivByZero.json":     true,
-		"predicate_calls/Oneof.json":         true,
-		"predicate_calls/Require.json":       true,
+		"predicate_calls/AllocThenFail.json": "division by zero",
+		"predicate_calls/DivByZero.json":     "division by zero",
+		"predicate_calls/Oneof.json":         "a fizz func called in an expression must be deterministic",
+		"predicate_calls/Require.json":       "a fizz func called in an expression can't disable a transition",
 		// With two concurrent actions, two threads holding the same ordinal
 		// segment across a yield both insert into it, and the second insert
-		// stops with "generated ordinal ID ... already exists". Public main
-		// does the same; their own test runs one action at a time.
-		"ordinal_respace/HeldSegment.json":  true,
-		"ordinal_respace/ResolvedMemo.json": true,
+		// stops. Public main does the same; their own test runs one action
+		// at a time.
+		"ordinal_respace/HeldSegment.json":  "already exists",
+		"ordinal_respace/ResolvedMemo.json": "already exists",
 	}
 	checked, renamed, crashChecked, runs, errored := 0, 0, 0, 0, 0
 	for _, spec := range specs {
@@ -89,7 +92,8 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 				func() {
 					defer func() {
 						if r := recover(); r != nil {
-							if !expectedErrors[name] {
+							want, ok := expectedErrors[name]
+							if !ok || !strings.Contains(fmt.Sprint(r), want) {
 								t.Fatalf("unexpected panic: %v", r)
 							}
 							errored++

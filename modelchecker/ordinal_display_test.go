@@ -250,3 +250,38 @@ returns: {Pass: id0}
 ------
 `, out)
 }
+
+// Two different renamings in a row: a 3-cycle, then a swap. Composing them
+// in the wrong order gives a different state, which a swap composed with
+// itself can't show.
+func TestFailureTraceComposesDistinctRenamings(t *testing.T) {
+	stored := starlark.StringDict{"a": nominal("id", 0), "b": nominal("id", 1)}
+	step := func(name string, r SymRenaming) *Link {
+		l := traceStep(t, name, stored)
+		l.SymRename = r
+		return l
+	}
+	// The first link's run holds id1, id2 where the stored state holds
+	// id0, id1. The second link's renaming is in the stored frame, so the
+	// run's values come from applying it first, then the 3-cycle: a gets
+	// 0 -> 1 -> 2, b gets 1 -> 0 -> 1.
+	path := []*Link{
+		traceStep(t, "Init", stored),
+		step("Rotate", SymRenaming{"id": {0: 1, 1: 2, 2: 0}}),
+		step("Swap", SymRenaming{"id": {0: 1, 1: 0}}),
+	}
+	assert.Equal(t, `------
+Init
+--
+state: {"a":"id0","b":"id1"}
+------
+Rotate
+--
+state: {"a":"id1","b":"id2"}
+------
+Swap
+--
+state: {"a":"id2","b":"id1"}
+------
+`, printTrace(path))
+}
