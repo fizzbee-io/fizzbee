@@ -1562,9 +1562,8 @@ func extractTransitionPath(from *modelchecker.Node, to *modelchecker.Node) []*mo
 }
 
 func GenerateFailurePath(srcFileName string, failurePath []*modelchecker.Link, invariant *modelchecker.InvariantPosition, outDir string) {
-	// The printed trace, the dot file and the html show each choice as part
-	// of the step it was made in; the json keeps every link. The console
-	// puts each choice on its own line.
+	// Keep the original links for JSON and the interactive HTML view.
+	// The dot file folds choices into steps; the console indents them.
 	display := modelchecker.FoldChoiceSteps(failurePath)
 	modelchecker.WriteFailurePathStates(os.Stdout, modelchecker.FoldChoiceStepsLines(failurePath))
 	if !isPlayground {
@@ -1586,7 +1585,7 @@ func GenerateFailurePath(srcFileName string, failurePath []*modelchecker.Link, i
 	if err != nil {
 		return
 	}
-	err = modelchecker.GenerateFailurePathHtml(srcFileName, display, invariant, outDir)
+	err = modelchecker.GenerateFailurePathHtml(srcFileName, failurePath, invariant, outDir)
 	if err != nil {
 		return
 	}

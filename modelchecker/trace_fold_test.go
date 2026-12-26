@@ -1,7 +1,10 @@
 package modelchecker
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	ast "fizz/proto"
@@ -119,5 +122,45 @@ func TestShortChoice(t *testing.T) {
 		if got := shortChoice(in); got != want {
 			t.Errorf("shortChoice(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestHTMLChoiceFilter(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "test.fizz")
+	if err := os.WriteFile(src, []byte("action Pick:\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	render := func(path []*Link) string {
+		t.Helper()
+		if err := GenerateFailurePathHtml(src, path, nil, dir); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, "error-states.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	step := func(name, state string) *Link {
+		return &Link{Name: name, Node: &Node{Process: &Process{Name: state, Heap: &Heap{}}}}
+	}
+	path := []*Link{step("Init", "yield"), step("Pick", "any"), step("Any:x=1", "any"), step("Any:y=2", "yield")}
+	full, compact, ok := strings.Cut(render(path), `<tbody class="compact-trace">`)
+	if !ok || !strings.Contains(full, `id="hide-non-yield"`) || !strings.Contains(full, "Any:x=1") || !strings.Contains(full, "Any:y=2") {
+		t.Fatal("missing filter or full choice rows")
+	}
+	if !strings.Contains(compact, "Pick [x=1; y=2]") || strings.Contains(compact, "Any:x=1") || !strings.Contains(compact, "Show yield diff") {
+		t.Fatal("compact view should preserve choices and yield diff")
+	}
+	if strings.Count(full, "Show diff") != 3 || strings.Count(compact, "Show diff") != 1 {
+		t.Fatal("each view should compare adjacent visible steps")
+	}
+	path[2].Name = "Any:x=<tag>"
+	if html := render(path); strings.Contains(html, "<tag>") || !strings.Contains(html, "Any:x=&lt;tag&gt;") {
+		t.Fatal("choice values must be rendered as text")
+	}
+	if strings.Contains(render(path[:1]), `id="hide-non-yield"`) {
+		t.Fatal("unexpected filter without choices")
 	}
 }

@@ -42,9 +42,10 @@ func writeRow(tmpl *template.Template, file *os.File, rowNum, lineNum int, name 
 	if nodeName != "yield" {
 		nodeName = ""
 	}
+	name = html.EscapeString(name)
 	contentStr := name
 	if lineNum > 0 {
-		contentStr = fmt.Sprintf("%s<br><p id=\"line-%d-ref\" class=\"line-num\">Next Instr: %d<p>", name, lineNum, lineNum)
+		contentStr = fmt.Sprintf("%s<br><p data-line=\"%d\" class=\"line-num\">Next Instr: %d</p>", name, lineNum, lineNum)
 	}
 	if isEnd {
 		contentStr += "<br><span style=\"color: gray; font-weight: 100;\">(thread ended)</span>"
@@ -134,6 +135,13 @@ body, html {
   flex: 1;
   padding-right: 20px;
 }
+.compact-trace,
+#hide-non-yield:checked ~ table .full-trace {
+  display: none;
+}
+#hide-non-yield:checked ~ table .compact-trace {
+  display: table-row-group;
+}
 .content td, .content th {
   padding: 4px 8px;
 }
@@ -216,7 +224,16 @@ code {
   <!-- Main content area (left) -->
   <div class="content">
     <h1>Error States Diff</h1>
-    <table border="1">
+`)
+	compact := FoldChoiceSteps(failurePath)
+	hasChoices := len(compact) < len(failurePath)
+	if hasChoices {
+		file.WriteString(`    <input type="checkbox" id="hide-non-yield">
+    <label for="hide-non-yield">Hide non-yield states</label>
+`)
+	}
+	file.WriteString(`    <table border="1">
+        <thead>
         <tr>
             <th>Row</th>`)
 	for i := 0; i < maxLanes; i++ {
@@ -228,6 +245,7 @@ code {
             <th style="min-width:6em; text-align:center;">Diff Link</th>
             <th style="min-width:6em; text-align:center;">Yield Diff</th>
         </tr>
+        </thead>
 `)
 
 	// Initialize template for rows
@@ -236,68 +254,17 @@ code {
 		return fmt.Errorf("failed to parse template: %w", err)
 	}
 
-	var lastYieldObj *Link
-
-	lane := 0
-
-	// Process the first element (0th object) separately
-	if len(failurePath) > 0 {
-		firstLink := failurePath[0]
-		lineNum := getLineNumber(firstLink)
-		writeRow(tmpl, file, 1, lineNum, firstLink.Name, lane, maxLanes, firstLink.Node.Name, "", "", false)
-		if firstLink.Node.Name == "yield" {
-			lastYieldObj = firstLink
-		}
-
-		lane = firstLink.ReqId
+	file.WriteString(`<tbody class="full-trace">`)
+	if err := writeTraceRows(file, tmpl, failurePath, maxLanes); err != nil {
+		return err
 	}
-
-	// Iterate through remaining pairs
-	for i := 1; i < len(failurePath); i++ {
-		leftLink := failurePath[i-1]
-		rightLink := failurePath[i]
-		lane = rightLink.ReqId
-		lineNum := getLineNumber(rightLink)
-
-		// Convert both Links to base64 JSON
-		leftBase64, err := linkToBase64(leftLink)
-		if err != nil {
-			return fmt.Errorf("failed to encode left link to base64: %w", err)
+	file.WriteString("</tbody>")
+	if hasChoices {
+		file.WriteString(`<tbody class="compact-trace">`)
+		if err := writeTraceRows(file, tmpl, compact, maxLanes); err != nil {
+			return err
 		}
-
-		rightBase64, err := linkToBase64(rightLink)
-		if err != nil {
-			return fmt.Errorf("failed to encode right link to base64: %w", err)
-		}
-
-		// Create the JSON diff URL
-		diffURL := createDiffURL(leftBase64, rightBase64)
-
-		// Check if Node.Name == "yield" for this object
-		yieldDiffURL := ""
-		if rightLink.Node.Name == "yield" && lastYieldObj != nil {
-			// Create a yield diff link between this and the last "yield" object
-			lastYieldBase64, err := linkToBase64(lastYieldObj)
-			if err != nil {
-				return fmt.Errorf("failed to encode last yield link to base64: %w", err)
-			}
-			yieldDiffURL = createDiffURL(lastYieldBase64, rightBase64)
-		}
-
-		isEnd := false
-
-		// Update last yield object and index if current Node.Name is "yield"
-		if rightLink.Node.Name == "yield" {
-			lastYieldObj = rightLink
-		}
-		if rightLink.Node.IsYieldNode() {
-			if rightLink.Node.GetThreadsCount() < leftLink.Node.GetThreadsCount() {
-				isEnd = true
-			}
-		}
-
-		// Write the row to the HTML file
-		writeRow(tmpl, file, i+1, lineNum, rightLink.Name, lane, maxLanes, rightLink.Node.Name, diffURL, yieldDiffURL, isEnd)
+		file.WriteString("</tbody>")
 	}
 
 	// Close the table and HTML file
@@ -374,9 +341,9 @@ document.addEventListener("DOMContentLoaded", function() {
   }
 
   // Scroll the code block to make a specific line visible when a reference in content is clicked
-  document.querySelectorAll("[id^='line-']").forEach(element => {
+  document.querySelectorAll(".line-num").forEach(element => {
     element.addEventListener("click", function() {
-      const lineNumber = parseInt(this.id.split('-')[1], 10) - 1; // Get line number from ID
+      const lineNumber = parseInt(this.dataset.line, 10) - 1; // Get line number from ID
       highlightLine(lineNumber);
     });
   });
@@ -386,6 +353,73 @@ document.addEventListener("DOMContentLoaded", function() {
 </html>
 `)
 
+	return nil
+}
+
+func writeTraceRows(file *os.File, tmpl *template.Template, failurePath []*Link, maxLanes int) error {
+	var lastYieldObj *Link
+
+	// Process the first element (0th object) separately
+	if len(failurePath) > 0 {
+		firstLink := failurePath[0]
+		lineNum := getLineNumber(firstLink)
+		if err := writeRow(tmpl, file, 1, lineNum, firstLink.Name, firstLink.ReqId, maxLanes, firstLink.Node.Name, "", "", false); err != nil {
+			return err
+		}
+		if firstLink.Node.Name == "yield" {
+			lastYieldObj = firstLink
+		}
+	}
+
+	// Iterate through remaining pairs
+	for i := 1; i < len(failurePath); i++ {
+		leftLink := failurePath[i-1]
+		rightLink := failurePath[i]
+		lane := rightLink.ReqId
+		lineNum := getLineNumber(rightLink)
+
+		// Convert both Links to base64 JSON
+		leftBase64, err := linkToBase64(leftLink)
+		if err != nil {
+			return fmt.Errorf("failed to encode left link to base64: %w", err)
+		}
+
+		rightBase64, err := linkToBase64(rightLink)
+		if err != nil {
+			return fmt.Errorf("failed to encode right link to base64: %w", err)
+		}
+
+		// Create the JSON diff URL
+		diffURL := createDiffURL(leftBase64, rightBase64)
+
+		// Check if Node.Name == "yield" for this object
+		yieldDiffURL := ""
+		if rightLink.Node.Name == "yield" && lastYieldObj != nil {
+			// Create a yield diff link between this and the last "yield" object
+			lastYieldBase64, err := linkToBase64(lastYieldObj)
+			if err != nil {
+				return fmt.Errorf("failed to encode last yield link to base64: %w", err)
+			}
+			yieldDiffURL = createDiffURL(lastYieldBase64, rightBase64)
+		}
+
+		isEnd := false
+
+		// Update last yield object and index if current Node.Name is "yield"
+		if rightLink.Node.Name == "yield" {
+			lastYieldObj = rightLink
+		}
+		if rightLink.Node.IsYieldNode() {
+			if rightLink.Node.GetThreadsCount() < leftLink.Node.GetThreadsCount() {
+				isEnd = true
+			}
+		}
+
+		// Write the row to the HTML file
+		if err := writeRow(tmpl, file, i+1, lineNum, rightLink.Name, lane, maxLanes, rightLink.Node.Name, diffURL, yieldDiffURL, isEnd); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
