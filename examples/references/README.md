@@ -40,6 +40,7 @@ Examples use **hierarchical numbering** (e.g., `01-01`, `13-02-01`, `99-01`):
 - **14**: Fault Injection (4) - Crash and message loss
 - **15**: Configuration (2) - Action-level config, coordination
 - **16**: Symmetry Reduction (16) - State space optimization (old API + symmetry module)
+- **19**: Labels (2) - Block labels and the `threads` module
 - **99**: Miscellaneous (1) - Checkpoints and other utilities
 
 **Total: 123 examples across 17 sections**
@@ -439,6 +440,12 @@ Examples use **hierarchical numbering** (e.g., `01-01`, `13-02-01`, `99-01`):
 - **State space**: 80 nodes, 25 unique states
 - **Purpose**: One assertion header checks one property per value
 - **Key concepts**: `for` clauses on prefixed and formula assertions, `if` filters, nested clauses, tuple targets, instance names like `Copied[a, 1]`
+- **Status**: ✅ PASSED
+
+### 09-23-role-assertions: Assertions Inside a Role
+- **State space**: 13 nodes, 13 unique states
+- **Purpose**: A temporal assertion declared in a role is checked for every instance, from its creation; a deleted instance keeps its last values and reads `self.__deleted__` as True
+- **Key concepts**: per-instance `leadsto`, deletion, `self.__deleted__`
 - **Status**: ✅ PASSED
 
 ### 10-01-unfair-action: Unfair Action (Default)
@@ -907,6 +914,36 @@ Examples 10-04 to 10-11 and 10-13 to 10-17 and 10-19 to 10-20 run with `FIZZ_LIV
 - **State space**: 6 nodes, 4 unique states
 - **Purpose**: A reader-writer lock with any number of readers, checked without a bound
 - **Key concepts**: `cardinality.counter`, `inc()`, `oneof c.dec()`, `is_zero()`
+- **Status**: ✅ PASSED
+
+### 17-02-capped-threads: Capped Threads (any number of concurrent actions)
+- **State space**: 96 nodes
+- **Purpose**: A check-then-act race on an account that keeps a reserve of 5, found with any number of concurrent Withdraw requests and no thread count chosen; with a fixed `max_concurrent_actions` of up to 5 it passes
+- **Key concepts**: `max_concurrent_actions: -1`, threads merged into ONE or MANY copies, `copies left=` in traces
+- **Status**: ❌ FAILED (intentional: NeverOverdrawn fails once six requests race)
+
+### 17-03-many-roles: MANY Roles (any number of identical role instances)
+- **State space**: 64 nodes, 30 unique states
+- **Purpose**: Any number of clients syncing to a config server's latest version
+- **Key concepts**: `cardinality.many(Role)`, `representatives()`, split on act, merge of interchangeable members
+- **Status**: ✅ PASSED
+
+### 17-04-bounded-buffer: Cargill's Bounded Buffer (any number of threads)
+- **State space**: 462 nodes
+- **Purpose**: The notify() deadlock in a Java bounded buffer, found without choosing how many producers and consumers there are; with `NOTIFY_ALL = True` it passes for every count (39 nodes)
+- **Key concepts**: `cardinality.many` for a pool of identical threads, `oneof` on a population, `representatives()`, deadlock detection
+- **Status**: ❌ DEADLOCK (intentional with `NOTIFY_ALL = False`)
+
+### 19-01-labels: Block Labels and the threads Module
+- **State space**: 19 nodes, 19 unique states
+- **Purpose**: A lock checked by asking where threads are, with no in_cs or waiting variables
+- **Key concepts**: block labels, `threads.inside`, `threads.at`, `.count()`, `.cardinality()`, `bool(group)`
+- **Status**: ✅ PASSED
+
+### 19-02-labels-unbounded-threads: Labels with Any Number of Threads
+- **State space**: 25 nodes, 18 unique states
+- **Purpose**: The 19-01 lock with no limit on concurrent threads, checked with `.cardinality()` because the exact count is not tracked
+- **Key concepts**: `max_concurrent_actions: -1`, `.cardinality()`, `is_zero()`/`is_one()`/`is_many()`, why `.count()` errors on MANY
 - **Status**: ✅ PASSED
 
 ### 99-01-checkpoints: Visualization Checkpoints

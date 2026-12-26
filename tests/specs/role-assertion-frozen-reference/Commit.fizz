@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+---
+# After a worker is deleted, what it reaches through self stays as it was
+# at the deletion, even another role that keeps running: the coordinator
+# commits later, but the deleted worker still reads committed = False.
+role Coordinator:
+    action Init:
+        self.committed = False
+
+    atomic fair action Commit:
+        require not self.committed
+        self.committed = True
+
+role Worker:
+    action Init:
+        self.status = "running"
+
+    assertion EventuallyCommitted:
+        return self.status == "running" leadsto self.coord.committed
+
+action Init:
+    coord = Coordinator()
+    worker = Worker()
+    worker.coord = coord
+
+atomic action Delete:
+    require worker != None
+    worker = None

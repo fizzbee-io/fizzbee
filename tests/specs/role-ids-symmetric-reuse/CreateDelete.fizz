@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+---
+
+# Symmetric roles take the lowest unused number too: their numbers are
+# renamed in the state hash anyway. 2 states, also with
+# --no-symmetry-reduction.
+
+symmetric role Node:
+    action Init:
+        self.value = 0
+
+action Init:
+    node = None
+
+atomic action Create:
+    require not node
+    node = Node()
+
+atomic action Delete:
+    require node
+    node = None

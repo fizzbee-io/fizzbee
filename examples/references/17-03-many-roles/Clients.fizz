@@ -1,0 +1,42 @@
+---
+deadlock_detection: false
+---
+# Example 17-03: MANY roles (any number of identical role instances)
+# A config server publishes new versions. Any number of clients sync to
+# the latest one.
+# Demonstrates: cardinality.many(Role), representatives(), split on act,
+# merge of interchangeable members.
+#
+# cardinality.many(Client) is one instance that stands for MANY identical
+# clients. When a member acts, it splits off as its own instance and the
+# rest stay a group of ONE or MANY. Members that end up identical merge
+# back. So the few states checked here stand for any number of clients.
+#
+# A population can't be counted, indexed or iterated, because a group
+# stands for an unknown number of members. representatives() gives one
+# instance per group, for quantifiers such as all() and any().
+
+symmetric role Client:
+    action Init:
+        self.version = 0
+
+    atomic action Sync:
+        require self.version < latest
+        self.version = latest
+
+action Init:
+    latest = 0
+    clients = cardinality.many(Client)
+
+atomic action Publish:
+    require latest < 2
+    latest += 1
+
+always assertion NoClientAhead:
+    return all([c.version <= latest for c in clients.representatives()])
+
+# At some point clients are on all three versions at once. With a fixed
+# count this needs at least three clients; here it needs no count at all.
+exists assertion ThreeVersionsAtOnce:
+    versions = set([c.version for c in clients.representatives()])
+    return len(versions) == 3

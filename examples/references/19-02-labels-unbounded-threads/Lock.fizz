@@ -1,0 +1,72 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+action_options:
+  UseResource:
+    max_concurrent_actions: -1
+---
+# Example 19-02: Labels with any number of threads
+# The lock from 19-01, but with no limit on how many UseResource threads
+# run at once. Demonstrates: max_concurrent_actions: -1, .cardinality(),
+# why .count() can't be used here.
+#
+# With max_concurrent_actions: -1, threads that are at the same point with
+# the same locals are merged into one group that stands for ONE or MANY
+# copies. ONE + ONE is MANY. The exact number of threads is not tracked,
+# which keeps the state space finite.
+#
+# So a thread group from threads.inside or threads.at can't say how many
+# threads it holds. .count() raises an error when a MANY group matches.
+# Use .cardinality(), which is 0, 1 or MANY:
+#   g.cardinality().is_zero()   no thread
+#   g.cardinality().is_one()    exactly one thread
+#   g.cardinality().is_many()   two or more threads
+# bool(g) still works: it is True when the group is not empty.
+
+import threads
+
+action Init:
+    locked = False
+
+serial action UseResource:
+    # pass alone is not a yield point, so each placeholder step is wrapped in
+    # atomic: to make it one.
+    atomic:
+        pass  # remainder: work outside the critical section
+    acquire:
+        require not locked  # a guard, not a yield point: the next line runs in the same step
+        locked = True
+    # Two steps, so other threads can run while one is inside cs.
+    cs:
+        atomic:
+            pass  # critical section, first step
+        atomic:
+            pass  # critical section, second step
+    release:
+        locked = False
+
+# At most one thread inside cs: never MANY. Don't write count() <= 1: it
+# passes while the lock works, but if two threads get into cs, their group
+# is MANY and count() stops the checker with an error instead of failing
+# this assertion with a trace.
+# Delete the require in acquire to see this assertion fail.
+always assertion MutualExclusion:
+    return not threads.inside("UseResource.cs").cardinality().is_many()
+
+# A thread inside the critical section has taken the lock.
+always assertion InsideCsImpliesLocked:
+    return locked or not threads.inside("UseResource.cs")
+
+# locked is True exactly when some thread holds the lock: at cs, inside
+# it, or at release.
+always assertion LockedIffSomeThreadHoldsLock:
+    some_thread_holds_lock = (bool(threads.at("UseResource.cs")) or
+                              bool(threads.inside("UseResource.cs")) or
+                              bool(threads.at("UseResource.release")))
+    return locked == some_thread_holds_lock
+
+# Reached: many threads wait while exactly one is in the critical section.
+exists assertion ManyWaitingOneInside:
+    return (threads.at("UseResource.acquire").cardinality().is_many() and
+            threads.inside("UseResource.cs").cardinality().is_one())

@@ -95,17 +95,42 @@ func (s *sccGraph) withAssumptions(invariant *ast.Invariant, f func(*sccGraph)) 
 	f(t)
 }
 
-// HasAssumptions reports whether an assertion of file has @assume.
-func HasAssumptions(file *ast.File) bool {
+// namedAssertion is an assertion of a file with the name messages use:
+// Name for a top-level one, Role.Name for one declared in a role.
+type namedAssertion struct {
+	name      string
+	invariant *ast.Invariant
+}
+
+// allAssertions returns the top-level assertions of file, then those
+// declared in its roles. Anything about @assume must look at both: a role
+// assertion is checked under its assumptions too (CheckRoleAssertions).
+func allAssertions(file *ast.File) []namedAssertion {
+	var out []namedAssertion
 	for _, invariant := range file.Invariants {
-		if hasAssumptions(invariant) {
+		out = append(out, namedAssertion{invariant.Name, invariant})
+	}
+	for _, role := range file.Roles {
+		for _, invariant := range role.Invariants {
+			out = append(out, namedAssertion{role.Name + "." + invariant.Name, invariant})
+		}
+	}
+	return out
+}
+
+// HasAssumptions reports whether an assertion of file, top-level or in a
+// role, has @assume.
+func HasAssumptions(file *ast.File) bool {
+	for _, a := range allAssertions(file) {
+		if hasAssumptions(a.invariant) {
 			return true
 		}
 	}
 	return false
 }
 
-// ValidateAssumptions checks that every @assume names an action of file,
+// ValidateAssumptions checks that every @assume, on a top-level or a role
+// assertion, names an action of file,
 // as "Action" or "Role.Action", that Init isn't named, that each action is
 // named at most once per assertion, and that only liveness assertions
 // assume anything.
@@ -123,14 +148,15 @@ func ValidateAssumptions(file *ast.File) error {
 			}
 		}
 	}
-	for _, invariant := range file.Invariants {
+	for _, named := range allAssertions(file) {
+		invariant := named.invariant
 		a := invariant.GetAssumption()
 		if a == nil {
 			continue
 		}
 		alwaysEventually, eventuallyAlways := livenessOperators(invariant)
 		if invariant.Formula == nil && !alwaysEventually && !eventuallyAlways {
-			return fmt.Errorf("assertion %s: @assume applies only to liveness assertions", invariant.Name)
+			return fmt.Errorf("assertion %s: @assume applies only to liveness assertions", named.name)
 		}
 		seen := map[string]string{}
 		for _, list := range []struct {
@@ -139,12 +165,12 @@ func ValidateAssumptions(file *ast.File) error {
 		}{{"finite", a.GetFinite()}, {"weak_fair", a.GetWeakFair()}, {"strong_fair", a.GetStrongFair()}, {"unfair", a.GetUnfair()}} {
 			for _, name := range list.names {
 				if !actions[name] {
-					return fmt.Errorf("assertion %s: @assume(%s=...) names %q, which is not an action; use \"Action\" or \"Role.Action\"", invariant.Name, list.key, name)
+					return fmt.Errorf("assertion %s: @assume(%s=...) names %q, which is not an action; use \"Action\" or \"Role.Action\"", named.name, list.key, name)
 				}
 				if prev, ok := seen[name]; ok && prev == list.key {
-					return fmt.Errorf("assertion %s: @assume(%s=...) names %q more than once", invariant.Name, list.key, name)
+					return fmt.Errorf("assertion %s: @assume(%s=...) names %q more than once", named.name, list.key, name)
 				} else if ok {
-					return fmt.Errorf("assertion %s: @assume names %q in both %s and %s", invariant.Name, name, prev, list.key)
+					return fmt.Errorf("assertion %s: @assume names %q in both %s and %s", named.name, name, prev, list.key)
 				}
 				seen[name] = list.key
 			}
@@ -163,8 +189,8 @@ func assumedFairSymmetricActions(file *ast.File) []string {
 		}
 	}
 	var actions []string
-	for _, invariant := range file.Invariants {
-		a := invariant.GetAssumption()
+	for _, named := range allAssertions(file) {
+		a := named.invariant.GetAssumption()
 		for _, name := range append(slices.Clone(a.GetWeakFair()), a.GetStrongFair()...) {
 			if roleName, _, ok := strings.Cut(name, "."); ok && symmetric[roleName] && !slices.Contains(actions, name) {
 				actions = append(actions, name)

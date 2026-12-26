@@ -73,6 +73,16 @@ func (c *checker) stitch(comp *component, entry int) ([]int, bool) {
 		if !enabledAtReader || taken[a] {
 			continue
 		}
+		if !comp.lives[a] {
+			// Its owner dies somewhere in comp: visiting such a node ends
+			// every incarnation, so the action owes nothing.
+			o := g.owner(a)
+			dead := func(n int) bool { return !containsInt(g.Alive[n], o) }
+			if !visitedAny(dead) && !follow(c.pathToNode(cur, dead)) {
+				return nil, false
+			}
+			continue
+		}
 		if comp.taken[a] {
 			if !follow(c.pathToEdge(cur, func(e int) bool { return g.Edges[e].Action == a })) {
 				return nil, false
@@ -232,14 +242,15 @@ func walk(g *Graph, path []int, from int) (int, error) {
 // taking edges forever. An action's enabledness is only observed at the
 // nodes that read it. Weak: an action enabled at every node of the loop that
 // observes it must be taken. Strong: an action enabled at any node of the
-// loop that observes it must be taken.
+// loop that observes it must be taken. An action whose owner is not alive
+// at some node of the loop owes nothing.
 func fairLoop(g *Graph, nodes, edges []int) error {
 	taken := map[int]bool{}
 	for _, e := range edges {
 		taken[g.Edges[e].Action] = true
 	}
 	for a, f := range g.Actions {
-		if taken[a] {
+		if taken[a] || !g.ownerLives(a, nodes) {
 			continue
 		}
 		observed, enabled := 0, 0

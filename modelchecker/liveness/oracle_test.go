@@ -52,6 +52,20 @@ func oracle(g *liveness.Graph) bool {
 	fair := func(a int) bool {
 		return g.Actions[a] == liveness.Weak || g.Actions[a] == liveness.Strong
 	}
+	// An action owned by a role instance owes nothing in a run that visits,
+	// forever, a node where the instance isn't alive: every incarnation of
+	// it dies.
+	ownerDiesAt := func(n, a int) bool {
+		if g.Owner == nil || g.Owner[a] < 0 {
+			return false
+		}
+		for _, o := range g.Alive[n] {
+			if o == g.Owner[a] {
+				return false
+			}
+		}
+		return true
+	}
 
 	// Staying forever at n: weak and strong actions enabled at n are
 	// continuously enabled and never taken, which only counts where n
@@ -62,7 +76,7 @@ func oracle(g *liveness.Graph) bool {
 		}
 		stuckFair := true
 		for a := range g.Actions {
-			if fair(a) && enables(n, a) && reads(n, a) {
+			if fair(a) && enables(n, a) && reads(n, a) && !ownerDiesAt(n, a) {
 				stuckFair = false
 			}
 		}
@@ -126,6 +140,15 @@ func oracle(g *liveness.Graph) bool {
 		isFair := true
 		for a := range g.Actions {
 			if taken[a] || !fair(a) {
+				continue
+			}
+			dies := false
+			for _, n := range nodes {
+				if ownerDiesAt(n, a) {
+					dies = true
+				}
+			}
+			if dies {
 				continue
 			}
 			enabledSomewhere, disabledSomewhere := false, false

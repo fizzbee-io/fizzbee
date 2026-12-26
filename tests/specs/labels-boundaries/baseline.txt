@@ -1,0 +1,15 @@
+Model checking tests/specs/labels-boundaries/Boundaries.json
+configFileName: tests/specs/labels-boundaries/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:1 crash_on_yield:false} deadlock_detection:false
+Nodes: 240, queued: 0, elapsed: 25.56552ms
+Peak (new): queue=28 pendingActionStarts=5
+Time taken for model checking: 25.859985ms
+Writen graph dotfile: tests/specs/labels-boundaries/out/run_2026-12-01_20-27-39/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/labels-boundaries/out/run_2026-12-01_20-27-39/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 240 Unique states: 240
+IsLive: true
+Time taken to check liveness: 13.949218ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/labels-boundaries/out/run_2026-12-01_20-27-39

@@ -1,0 +1,19 @@
+Model checking tests/specs/role-assertion-dropped-while-running-crash-deleted/Work.json
+configFileName: tests/specs/role-assertion-dropped-while-running-crash-deleted/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  action_options:{key:"Drop"  value:{max_actions:1}}  action_options:{key:"Task#0.Work"  value:{max_actions:1}}  deadlock_detection:false
+Nodes: 6, queued: 0, elapsed: 571.803µs
+Peak (new): queue=3 pendingActionStarts=2
+Time taken for model checking: 635.809µs
+Writen graph dotfile: tests/specs/role-assertion-dropped-while-running-crash-deleted/out/run_2026-12-09_19-28-48/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-dropped-while-running-crash-deleted/out/run_2026-12-09_19-28-48/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-dropped-while-running-crash-deleted/out/run_2026-12-09_19-28-48/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-dropped-while-running-crash-deleted/out/run_2026-12-09_19-28-48/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 6 Unique states: 5
+Checking role assertion Task.FinishesOrDeleted
+IsLive: true
+Time taken to check liveness: 607.043µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-assertion-dropped-while-running-crash-deleted/out/run_2026-12-09_19-28-48

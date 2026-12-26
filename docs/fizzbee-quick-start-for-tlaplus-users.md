@@ -192,12 +192,12 @@ for i in range(5):
 ```
 If a is 10 at the beginning, a will be 15 at the end.
 
-### Any statement
-`any` is a non-deterministic statement. It is similar to `oneof` but for loop.
+### Choosing a value
+`x = oneof collection` nondeterministically picks one element.
 Similar to `\E` in TLA+
 ```
-any i in range(5):
-  a += i
+i = oneof range(5)
+a += i
 ```
 If a is 10 at the beginning, there are 5 possible next states.
 with a being 10, 11, 12, 13, 14 at the end.
@@ -268,14 +268,14 @@ This approach works even in the case of nesting, method calls, etc.
 ```
 # This action is always enabled
 atomic action StartAlwaysEnabled:
-  any node in nodes:
-      running[node] = True
+  node = oneof nodes
+  running[node] = True
 
 # This action is enabled only if running is False  
 atomic action StartIfNotRunning:
-  any node in nodes:
-    if not running[node]:
-        running[node] = True
+  node = oneof nodes
+  if not running[node]:
+      running[node] = True
 ```
 In some extremely rare case, you might explicitly want to enable an action even if the predicate failed.
 In that case, use pass statement, like in python.
@@ -309,8 +309,8 @@ atomic action Init:
     counters = { key: 0 for key in C }
 
 atomic action Next:
-    any key in C:
-        counters[key] = counters[key] + 1
+    key = oneof C
+    counters[key] = counters[key] + 1
 
 ```
 2. Run the model checker.
@@ -448,8 +448,7 @@ At present, it is not triggered automatically.
 ```
 atomic action Init:
   n = 0
-  any i in range(-2, 2)
-    n = i
+  n = oneof range(-2, 2)
 
 always eventually assertion StayPositive:
   return n == 0
@@ -509,10 +508,10 @@ You can see it follows a nice triangular distribution, with highest likelihood a
 Change the next state to either increment by 1 or 2.
 ```
 atomic action Next:
-    any key in C:
-        oneof:
-            counters[key] = counters[key] + 1
-            counters[key] = counters[key] + 2
+    key = oneof C
+    oneof:
+        counters[key] = counters[key] + 1
+        counters[key] = counters[key] + 2
 ```
 - Update the assertion to 8.
 - Run the model checker again.
@@ -549,10 +548,10 @@ We can assign custom probabilities to each oneof statement by adding labels.
 Labels for each statement is specified by prefixing with a label within backquote (`` ` ``) characters.
 ```
 atomic action Next:
-    any key in C:
-        oneof:
-            `add1` counters[key] = counters[key] + 1
-            `add2` counters[key] = counters[key] + 2
+    key = oneof C
+    oneof:
+        `add1` counters[key] = counters[key] + 1
+        `add2` counters[key] = counters[key] + 2
 ```
 
 This will not change the model checker. But, in the graph, the labels will be added for the arrows.
@@ -677,8 +676,8 @@ TLA+ can do that to. At present, Fizzbee does not implement TLA+ style liveness 
 #### Revert back to the basic TwoCounters.fizz file
 ```
 atomic action Next:
-    any key in C:
-        counters[key] = counters[key] + 1
+    key = oneof C
+    counters[key] = counters[key] + 1
 ```
 #### Add a liveness property
 This will fail and show up in the probabilistic evaluation phase, as your see in the graph

@@ -1,0 +1,35 @@
+# A supervisor restarts a runner that may crash forever. Each runner's
+# Finish is strongly fair, Crash is unfair, and every runner reuses #0.
+# Fairness belongs to the instance, so the crash loop is a fair run and
+# KeepsFinishing fails. (Per-id fairness would force Finish: a false PASS.)
+
+role Runner:
+    action Init:
+        self.status = "running"
+
+    atomic fair<strong> action Finish:
+        require self.status == "running"
+        self.status = "done"
+        last = "finished"
+
+always eventually assertion KeepsFinishing:
+    return last == "finished"
+
+action Init:
+    runner = None
+    last = ""
+
+atomic fair action Start:
+    require runner == None
+    runner = Runner()
+    last = "started"
+
+atomic action Crash:
+    require runner != None and runner.status == "running"
+    runner = None
+    last = "crashed"
+
+atomic fair action Collect:
+    require runner != None and runner.status == "done"
+    runner = None
+    last = "collected"

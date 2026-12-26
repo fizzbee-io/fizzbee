@@ -1,0 +1,38 @@
+Model checking tests/specs/labels-group-many-count/ManyCount.json
+configFileName: tests/specs/labels-group-many-count/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}  action_options:{key:"Worker"  value:{max_concurrent_actions:-1}}  deadlock_detection:false
+E1128 23:42:15.803144     785 starlark.go:45] Error evaluating expr: threads.inside("Worker.region").count(): 1 matching thread group(s) stand for MANY capped copies, so the exact count is unknown; use .cardinality() instead
+panic: Line 26: Error evaluating expr: threads.inside("Worker.region").count() <= 2: threads.inside("Worker.region").count(): 1 matching thread group(s) stand for MANY capped copies, so the exact count is unknown; use .cardinality() instead
+
+goroutine 1 [running]:
+github.com/fizzbee-io/fizzbee/modelchecker.(*Process).PanicOnError(0xf4e15008000, 0xf4e14f16b90, {0xf4e14d705a0, 0x43}, {0x979e40, 0xf4e1500a100})
+	/home/user/fizzbee/modelchecker/processor.go:950 +0xd4
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).executeStatement(0xf4e1500a000)
+	/home/user/fizzbee/modelchecker/thread.go:816 +0x4c5
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Execute(0xf4e1500a000)
+	/home/user/fizzbee/modelchecker/thread.go:475 +0x433
+github.com/fizzbee-io/fizzbee/modelchecker.execFunctionBlock(0xf4e15008000, {0xf4e14e1c9b0, 0x9}, {0xf4e14d486b0, 0xd}, 0x0)
+	/home/user/fizzbee/modelchecker/invariants.go:267 +0x1a5
+github.com/fizzbee-io/fizzbee/modelchecker.execAssertionFunction(0xf4e15008000, 0xf4e150067b0?, 0xf4e14f0c4e0)
+	/home/user/fizzbee/modelchecker/invariants.go:244 +0xbc
+github.com/fizzbee-io/fizzbee/modelchecker.CheckAssertion(0x8d1d40?, 0xf4e14f0c4e0, 0x0, 0xf4e14d33800?)
+	/home/user/fizzbee/modelchecker/invariants.go:190 +0x9a
+github.com/fizzbee-io/fizzbee/modelchecker.CheckInvariantsWithProber(0xf4e14d33800, 0xf4e150067b0)
+	/home/user/fizzbee/modelchecker/invariants.go:147 +0x586
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).processNode(0xf4e14dea008, 0xf4e14df66e0)
+	/home/user/fizzbee/modelchecker/processor.go:2930 +0xf1e
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).expandToYield(0xf4e14dea008, 0x0?, {0x83c080?, 0xf4e14d46018?, 0xd5a820?}, 0xf4e14ec3090)
+	/home/user/fizzbee/modelchecker/processor.go:1993 +0x288
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).drainAndFlush(0xf4e14dea008, {0xf4e14df6320?, 0xf4e14d8a060?, 0xd5a820?}, 0xf4e14ec3090, 0x0)
+	/home/user/fizzbee/modelchecker/processor.go:2195 +0x133
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).startProcessedQueue(0xf4e14dea008)
+	/home/user/fizzbee/modelchecker/processor.go:2124 +0x3a5
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0xf4e14dea008)
+	/home/user/fizzbee/modelchecker/processor.go:1889 +0x11b
+main.startModelChecker(0xf4e14dea008)
+	/home/user/fizzbee/main.go:1348 +0xc5
+main.modelCheckSingleSpec(0xf4e14e96d80, 0xf4e14f1e7e0, {0x7ffe5ef19ebd, 0x23}, {0xf4e14ea4280, 0x3f}, {0xf4e14ea41c0, 0x32}, {0x7ffe5ef19ebd, 0x32}, ...)
+	/home/user/fizzbee/main.go:786 +0xb2f
+main.main()
+	/home/user/fizzbee/main.go:201 +0xc37

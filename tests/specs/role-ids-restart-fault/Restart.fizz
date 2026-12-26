@@ -1,0 +1,34 @@
+# The restart loop with a top-level Crash marked fair<fault>: crashes are
+# finitely many in a run, so after the last one the runner finishes.
+# KeepsFinishing passes.
+
+role Runner:
+    action Init:
+        self.status = "running"
+
+    atomic fair<strong> action Finish:
+        require self.status == "running"
+        self.status = "done"
+        last = "finished"
+
+always eventually assertion KeepsFinishing:
+    return last == "finished"
+
+action Init:
+    runner = None
+    last = ""
+
+atomic fair action Start:
+    require runner == None
+    runner = Runner()
+    last = "started"
+
+atomic fair<fault> action Crash:
+    require runner != None and runner.status == "running"
+    runner = None
+    last = "crashed"
+
+atomic fair action Collect:
+    require runner != None and runner.status == "done"
+    runner = None
+    last = "collected"

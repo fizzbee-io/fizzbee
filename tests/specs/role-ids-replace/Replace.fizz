@@ -1,0 +1,17 @@
+---
+deadlock_detection: false
+---
+
+# Regression: replacing a node in one step. The new node can't take the id of
+# the node it replaces (both are in the state during the action), but once
+# the old one is gone its id is free again: 2 states, with no action bound.
+
+role Node:
+    action Init:
+        self.value = 0
+
+action Init:
+    node = Node()
+
+atomic action Replace:
+    node = Node()

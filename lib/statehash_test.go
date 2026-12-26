@@ -80,6 +80,8 @@ func family(v starlark.Value) string {
 	return "other"
 }
 
+var segDomain = &SymmetryDomain{Name: "ts", Kind: SymmetryKindOrdinal}
+
 // TestStateEncoderMatchesJSONPartition checks that two values get the same
 // binary encoding exactly when they had the same JSON text, except for the
 // documented cases where the encoding is finer.
@@ -99,6 +101,13 @@ func TestStateEncoderMatchesJSONPartition(t *testing.T) {
 		mkrecord(), mkrecord("a", i(1)), mkrecord("aa", i(1), "b", i(2)), mkrecord("a", str("1")),
 		NewModelValue("Customer#", 1), NewModelValue("Customer#", 2), str("Customer#1"),
 		NewSymmetricValue("sv", 3), str("sv3"),
+		// A segment's memo and point flag were in the JSON text, and
+		// value() reads them.
+		&Segment{Domain: segDomain, Left: 1, Right: 9},
+		&Segment{Domain: segDomain, Left: 1, Right: 9, Resolved: true, ResolvedID: 5},
+		&Segment{Domain: segDomain, Left: 1, Right: 9, Resolved: true, ResolvedID: 6},
+		&Segment{Domain: segDomain, Left: 1, Right: 1, IsPoint: true},
+		&Segment{Domain: segDomain, Left: 1, Right: 1},
 	}
 	for a := 0; a < len(values); a++ {
 		for b := 0; b < len(values); b++ {
@@ -192,5 +201,21 @@ func TestStateEncoderRole(t *testing.T) {
 	}
 	if bytes.Equal(enc(mk(1)), enc(mk(2))) {
 		t.Errorf("roles with different fields encode alike")
+	}
+}
+
+// A population hashes apart from a bag or set holding the same elements:
+// it behaves differently (no len or iteration, oneof splits a group).
+func TestPopulationHashesApartFromBag(t *testing.T) {
+	elems := []starlark.Value{starlark.String("a"), starlark.String("b")}
+	pop := encode(NewPopulation(elems))
+	if bytes.Equal(pop, encode(NewBag(elems))) {
+		t.Error("population and bag with the same elements encode the same")
+	}
+	if bytes.Equal(pop, encode(mkset(elems...))) {
+		t.Error("population and set with the same elements encode the same")
+	}
+	if !bytes.Equal(pop, encode(NewPopulation([]starlark.Value{starlark.String("b"), starlark.String("a")}))) {
+		t.Error("population encoding depends on element order")
 	}
 }

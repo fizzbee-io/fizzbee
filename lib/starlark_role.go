@@ -15,35 +15,21 @@ var (
 	}
 )
 
-var (
-	roleRefs = map[string]int64{}
-)
-
-func ClearRoleRefs() {
-	roleRefs = map[string]int64{}
-}
-
 // GlobalRefsSnapshot captures the package-level allocation counters that
-// action execution mutates as a side effect (role refs, channel ids).
+// action execution mutates as a side effect (channel ids).
 // Speculative execution that will be discarded (e.g. the next_states()
 // assertion probe) must snapshot before executing and restore after, so the
 // discarded runs don't shift the ref numbering of subsequent real
 // exploration.
 type GlobalRefsSnapshot struct {
-	roleRefs      map[string]int64
 	nextChannelId int
 }
 
 func SnapshotGlobalRefs() GlobalRefsSnapshot {
-	copied := make(map[string]int64, len(roleRefs))
-	for k, v := range roleRefs {
-		copied[k] = v
-	}
-	return GlobalRefsSnapshot{roleRefs: copied, nextChannelId: nextChannelId}
+	return GlobalRefsSnapshot{nextChannelId: nextChannelId}
 }
 
 func RestoreGlobalRefs(s GlobalRefsSnapshot) {
-	roleRefs = s.roleRefs
 	nextChannelId = s.nextChannelId
 }
 
@@ -56,6 +42,17 @@ type Role struct {
 	Methods     map[string]*starlark.Function
 	RoleMethods map[string]*starlark.Builtin
 	InitValues  *Struct
+
+	// Deleted is what self.__deleted__ reads. Only the private copy of a
+	// deleted instance's snapshot, made to evaluate a role assertion after
+	// the deletion, sets it. A role in the state never has it set.
+	Deleted bool
+
+	// Copies is set on an instance of a role created with
+	// cardinality.many: it stands for ONE or MANY identical members. Nil
+	// for an ordinary instance. Like Thread.Copies, the counter is
+	// immutable and shared between clones.
+	Copies *CardinalityCounter
 
 	// Ref field is removed. Use GetRef() to retrieve the integer ID from the ID field.
 }
@@ -80,6 +77,9 @@ func AddSelfParamBuiltin(role *Role, val *starlark.Function) func(thread *starla
 func (r *Role) SetField(name string, val starlark.Value) error {
 	// If name is found in Params or BuiltinAttrNames, then fail
 	// Otherwise call Fields.SetField
+	if name == "__deleted__" {
+		return fmt.Errorf("cannot set reserved field __deleted__ on role %s", r.Name)
+	}
 	if _, err := r.Params.Attr(name); err == nil {
 		return fmt.Errorf("cannot set immutable field %s on role %s", name, r.Name)
 	} else if _, ok := err.(starlark.NoSuchAttrError); !ok {
@@ -93,6 +93,9 @@ func (r *Role) SetField(name string, val starlark.Value) error {
 func (r *Role) Attr(name string) (starlark.Value, error) {
 	if name == "__id__" {
 		return r.GetId(), nil
+	}
+	if name == "__deleted__" {
+		return starlark.Bool(r.Deleted), nil
 	}
 	if v, err := r.Fields.Attr(name); err == nil {
 		return v, nil
@@ -127,16 +130,19 @@ func (r *Role) AttrNames() []string {
 	return BuiltinAttrNames(r.RoleMethods)
 }
 
+// String is the role's reference, "role A#0". A role inside another value
+// (a field, a list, a message) prints as its reference only, as in the JSON
+// export, and never expands its fields: roles can refer to each other
+// (a.peer = b; b.peer = a), and expanding them recursed forever. The trace
+// and the dot file print each role's fields once, on its own line
+// (role.Fields.String()), so they are one level deep.
 func (r *Role) String() string {
-	b := strings.Builder{}
-	b.WriteString(fmt.Sprintf("role %s#%d (", r.Name, r.GetRef()))
-	if len(r.Params.AttrNames()) > 0 {
-		b.WriteString(r.Params.String())
-		b.WriteString(",")
+	if r.Copies != nil {
+		// A MANY role (cardinality.many) shows its copies count, as on its
+		// own line in the trace.
+		return r.RefString() + " ×" + r.Copies.String()
 	}
-	b.WriteString(r.Fields.String())
-	b.WriteString(")")
-	return b.String()
+	return r.RefString()
 }
 
 func (r *Role) MarshalJSON() ([]byte, error) {
@@ -147,6 +153,10 @@ func (r *Role) MarshalJSON() ([]byte, error) {
 	b.WriteString(strconv.FormatInt(r.GetRef(), 10))
 	b.WriteString(",\"ref_string\": ")
 	WriteJSONString(&b, r.RefStringShort())
+	if r.Copies != nil {
+		b.WriteString(",\"copies\": ")
+		WriteJSONString(&b, r.Copies.String())
+	}
 	b.WriteString(",\"params\": ")
 	params, err := r.Params.MarshalJSON()
 	if err != nil {
@@ -206,7 +216,7 @@ func CreateRoleBuiltin(astRole *ast.Role, symmetric bool, roles *[]*Role) *starl
 	name := astRole.Name
 	return starlark.NewBuiltin(name, func(t *starlark.Thread, b *starlark.Builtin,
 		args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-		return newRole(astRole, symmetric, roles, kwargs)
+		return newRole(t, astRole, symmetric, roles, kwargs)
 	})
 }
 
@@ -221,7 +231,7 @@ func CreateRoleBuiltinFromThread(astRole *ast.Role, symmetric bool) *starlark.Bu
 		if !ok || roles == nil {
 			return nil, fmt.Errorf("%s: role constructor called outside a process", name)
 		}
-		return newRole(astRole, symmetric, roles, kwargs)
+		return newRole(t, astRole, symmetric, roles, kwargs)
 	})
 }
 
@@ -231,16 +241,48 @@ func FizzFuncBuiltin(name string) *starlark.Builtin {
 	return starlark.NewBuiltin(name, fizz_func_always_error)
 }
 
-func newRole(astRole *ast.Role, symmetric bool, roles *[]*Role, kwargs []starlark.Tuple) (starlark.Value, error) {
+// RoleIdsInUseFunc returns the ids of role name that the running process's
+// state refers to (reachable roles, ids stored as values, channel message
+// receivers). It returns a new map the caller may change.
+type RoleIdsInUseFunc func(name string) map[int64]bool
+
+// lowestUnusedRoleRef returns the lowest non-negative id that role name
+// doesn't use in the running process: not in its role list and, when the
+// thread's symmetry context can say, not referred to anywhere in its state.
+// The id depends only on the state, not on what else the run has explored.
+func lowestUnusedRoleRef(t *starlark.Thread, name string, roles []*Role) int64 {
+	var used map[int64]bool
+	if t != nil {
+		if ctx, ok := t.Local(SymmetryContextKey).(*SymmetryContext); ok && ctx != nil && ctx.RoleIdsInUse != nil {
+			used = ctx.RoleIdsInUse(name)
+		}
+	}
+	return lowestRoleRefNotIn(name, roles, used)
+}
+
+// lowestRoleRefNotIn returns the lowest non-negative id of role name that
+// is neither in used (which it may change) nor in roles.
+func lowestRoleRefNotIn(name string, roles []*Role, used map[int64]bool) int64 {
+	if used == nil {
+		used = make(map[int64]bool, len(roles))
+	}
+	for _, r := range roles {
+		if r != nil && r.Name == name {
+			used[r.GetRef()] = true
+		}
+	}
+	var id int64
+	for used[id] {
+		id++
+	}
+	return id
+}
+
+func newRole(t *starlark.Thread, astRole *ast.Role, symmetric bool, roles *[]*Role, kwargs []starlark.Tuple) (starlark.Value, error) {
 	name := astRole.Name
 	{
 		params := FromKeywords(starlark.String("params"), kwargs)
-		nextRef := roleRefs[name]
-		if roleRefs[name] > 0 {
-			roleRefs[name]++
-		} else {
-			roleRefs[name] = 1
-		}
+		nextRef := lowestUnusedRoleRef(t, name, *roles)
 		fields := FromStringDict(starlark.String("fields"), starlark.StringDict{})
 		initValues := FromStringDict(starlark.String("init_values"), starlark.StringDict{})
 		roleMethods := NewRoleMethodBuiltins(astRole)
@@ -330,4 +372,35 @@ func resolveRole(roles *[]*Role, args starlark.Tuple) (starlark.Value, error) {
 		}
 		return nil, fmt.Errorf("role with id %d not found", idValue)
 	}
+}
+
+// SplitOff returns a new member split off a group: a ONE instance with a
+// fresh ID and a copy of r's params and fields, made by clone, which must
+// clone a struct the way the process clone does. The new role is added to
+// roles. r keeps its own ID; the caller sets the count it keeps.
+//
+// The new ID is the lowest one the state doesn't use, as for any new role:
+// used holds the IDs of r's role that the state refers to apart from its
+// role list (nil for none), and SplitOff may change it. The ID depends only
+// on the state, so replaying a trace gives the IDs the trace names.
+func (r *Role) SplitOff(roles *[]*Role, used map[int64]bool, clone func(starlark.Value) (starlark.Value, error)) (*Role, error) {
+	params, err := clone(r.Params)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := clone(r.Fields)
+	if err != nil {
+		return nil, err
+	}
+	nextRef := lowestRoleRefNotIn(r.Name, *roles, used)
+	var id starlark.Value
+	if r.Symmetric {
+		id = NewSymmetricValue(r.Name, nextRef)
+	} else {
+		id = NewModelValue(r.Name, nextRef)
+	}
+	n := &Role{ID: id, Name: r.Name, Symmetric: r.Symmetric, Params: params.(*Struct), Fields: fields.(*Struct),
+		Methods: r.Methods, RoleMethods: r.RoleMethods, InitValues: r.InitValues, Copies: NewCardinalityCounter(1)}
+	*roles = append(*roles, n)
+	return n, nil
 }

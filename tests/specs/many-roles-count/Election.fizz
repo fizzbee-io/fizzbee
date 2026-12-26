@@ -1,0 +1,72 @@
+---
+deadlock_detection: false
+---
+# Any number of voters and any number of candidates. Each voter votes once
+# for some candidate, and a tally counts 0, 1 or MANY votes per candidate.
+#
+# cardinality.count() tells how many candidates fall in each vote class.
+# len() counts merged groups instead: MANY candidates with MANY votes are
+# one dict key, so len() of that list is 1. Every exists assertion below
+# must be reached.
+
+symmetric role Candidate:
+    action Init:
+        pass
+
+symmetric role Voter:
+    action Init:
+        self.voted = False
+
+    atomic action Vote:
+        require not self.voted
+        self.voted = True
+        c = oneof candidates                    # one candidate splits off
+        tally[c] = tally.get(c, cardinality.counter(0)).inc()
+
+action Init:
+    tally = {}                                  # candidate -> votes (0, 1, MANY)
+    candidates = cardinality.many(Candidate)
+    voters = cardinality.many(Voter)
+
+# A candidate is in the tally only once someone voted for them.
+always assertion TallyHasVotes:
+    return all([not tally[c].is_zero() for c in tally])
+
+# A clear leader and a runner-up: one candidate has MANY votes while
+# another has exactly one.
+exists assertion LeaderAndRunnerUp:
+    leaders = [c for c in tally if tally[c].is_many()]
+    singles = [c for c in tally if tally[c].is_one()]
+    return len(leaders) > 0 and len(singles) > 0
+
+def many_votes(tally):
+    return cardinality.count([c for c in tally if tally[c].is_many()])
+
+def one_vote(tally):
+    return cardinality.count([c for c in tally if tally[c].is_one()])
+
+def no_votes(tally, candidates):
+    return cardinality.count([c for c in candidates.representatives() if c not in tally])
+
+# MANY candidates have MANY votes (len() would say 1 here)
+exists assertion TwoFrontRunners:
+    return many_votes(tally).is_many()
+
+exists assertion ManyManyAndManyOne:
+    return many_votes(tally).is_many() and one_vote(tally).is_many()
+
+exists assertion ManyManyAndOneOne:
+    return many_votes(tally).is_many() and one_vote(tally).is_one()
+
+exists assertion OneManyAndManyOne:
+    return many_votes(tally).is_one() and one_vote(tally).is_many()
+
+exists assertion OneManyAndOneOne:
+    return many_votes(tally).is_one() and one_vote(tally).is_one()
+
+# Every candidate has votes and MANY of them have MANY.
+exists assertion NobodyLeftOut:
+    return no_votes(tally, candidates).is_zero() and many_votes(tally).is_many()
+
+always assertion CandidatesAreMany:
+    return cardinality.count(candidates).is_many()

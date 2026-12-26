@@ -92,19 +92,19 @@ for both patterns (no items means no violations).
 Every statement in a non-atomic action is a potential yield point and creates
 nodes in the state graph. Fewer statements = fewer nodes.
 
-### `any` Already Blocks on Empty Collections
+### `oneof` Already Blocks on Empty Collections
 
-`any iterable` disables the action if the iterable is empty.
+`oneof iterable` disables the action if the iterable is empty.
 No need for a separate `require len(...) > 0`:
 
 ```python
 # Unnecessary: 3 statements
 future = [a for a in self.my_appts if is_future(a)]
 require len(future) > 0
-appt = any future
+appt = oneof future
 
 # Better: 1 statement
-appt = any [a for a in self.my_appts if is_future(a)]
+appt = oneof [a for a in self.my_appts if is_future(a)]
 ```
 
 ### Collapse Intermediate Variables
@@ -113,12 +113,12 @@ If a variable is used only once, inline it:
 
 ```python
 # 3 statements
-dow_idx = any range(DAYS_IN_WEEK)
-slot = any range(SLOTS_PER_DAY)
+dow_idx = oneof range(DAYS_IN_WEEK)
+slot = oneof range(SLOTS_PER_DAY)
 schedule_code = dow_idx * SLOTS_PER_DAY + slot
 
 # 1 statement (equivalent: nondeterministically pick one encoded code)
-schedule_code = any range(DAYS_IN_WEEK * SLOTS_PER_DAY)
+schedule_code = oneof range(DAYS_IN_WEEK * SLOTS_PER_DAY)
 ```
 
 ### Pass Pre-Computed Values
@@ -128,7 +128,7 @@ and pass it rather than recomputing:
 
 ```python
 # Caller already computed dow_idx for the schedule check
-chosen = any self.view_slots  # view_slots has record(cal_day, slot, dow_idx)
+chosen = oneof self.view_slots  # view_slots has record(cal_day, slot, dow_idx)
 db.BookAppointment(appt_id, chosen.cal_day, chosen.slot, chosen.dow_idx, self.__id__)
 
 # Server uses it directly instead of recomputing

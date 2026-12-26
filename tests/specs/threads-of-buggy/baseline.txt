@@ -1,0 +1,47 @@
+Model checking tests/specs/threads-of-buggy/Lock.json
+configFileName: tests/specs/threads-of-buggy/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:3 crash_on_yield:false} deadlock_detection:false
+Nodes: 25, queued: 7, elapsed: 4.782061ms
+Peak (new): queue=9 pendingActionStarts=3
+Time taken for model checking: 4.904349ms
+Writen graph dotfile: tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Transition Invariant: EnterCsOnlyWhenFree
+------
+Init
+--
+state: {"locked":false}
+------
+UseResource
+--
+state: {"locked":false}
+------
+thread-0
+--
+state: {"locked":true}
+------
+thread-0
+--
+state: {"locked":true}
+------
+UseResource
+--
+state: {"locked":true}
+------
+thread-1
+--
+state: {"locked":true}
+------
+thread-1
+--
+state: {"locked":true}
+------
+Writen graph json: tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/error-graph.json
+Writen graph dotfile: tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/error-states.html
+To open: 
+open tests/specs/threads-of-buggy/out/run_2026-12-02_05-16-56/error-states.html

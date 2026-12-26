@@ -1,0 +1,5 @@
+Model checking tests/specs/role-assertion-assume-conflict/Assume.json
+configFileName: tests/specs/role-assertion-assume-conflict/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+Error: assertion TaskRunner.Finishes: @assume names "TaskRunner.Finish" in both weak_fair and unfair

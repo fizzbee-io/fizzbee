@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	ast "fizz/proto"
@@ -151,6 +152,66 @@ func TestOrdinalRespaceStructAndReturns(t *testing.T) {
 				if spec == "ReturnValue" {
 					assert.Positive(t, returns)
 				}
+			})
+		}
+	}
+}
+
+// TestOrdinalRespaceReturnOnly respaces a state whose returned value is held
+// nowhere else. The returned value was t before the step, so after respacing
+// it must still sort after the new t. This holds with returns in the state
+// and with them left out (--experimental_no_state_returns), since respacing
+// rewrites Returns either way.
+func TestOrdinalRespaceReturnOnly(t *testing.T) {
+	base := "."
+	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
+		base = filepath.Join(dir, "_main", "modelchecker")
+	}
+	defaultGap := lib.OrdinalRespaceMinGap
+	defer func() { lib.OrdinalRespaceMinGap = defaultGap }()
+	defaultExclude := excludeReturnsFromState
+	defer func() { excludeReturnsFromState = defaultExclude }()
+
+	for _, exclude := range []bool{false, true} {
+		for _, gap := range []int64{defaultGap, 1 << 61} {
+			t.Run(fmt.Sprintf("exclude=%v/gap=%d", exclude, gap), func(t *testing.T) {
+				lib.OrdinalRespaceMinGap = gap
+				excludeReturnsFromState = exclude
+				file, err := readAstFromFile(filepath.Join(base, "testdata", "ordinal_respace", "ReturnOnly.json"))
+				require.Nil(t, err)
+				noDeadlock := false
+				stateConfig := &ast.StateSpaceOptions{
+					Options:           &ast.Options{MaxActions: 100, MaxConcurrentActions: 1},
+					DeadlockDetection: &noDeadlock,
+				}
+				p := NewProcessor([]*ast.File{file}, stateConfig, false, 0, "", "", false, nil, nil, "")
+				root, failed, err := p.Start()
+				require.Nil(t, err)
+				require.NotNil(t, root)
+				assert.Nil(t, failed)
+
+				returns, traces := 0, 0
+				for _, node := range p.visited {
+					for _, link := range node.Inbound {
+						ret, ok := link.Returns["InsertBefore"].(*lib.SymmetricValue)
+						if !ok {
+							continue
+						}
+						returns++
+						cur := node.Process.Heap.state["t"].(*lib.SymmetricValue)
+						assert.Less(t, cur.GetId(), ret.GetId(), "returned %v, state has %v", ret, cur)
+					}
+					// The failure trace prints Returns with ordinal values
+					// ranked, so it must rank the returned value too.
+					if len(node.Process.Returns) > 0 {
+						traces++
+						var out strings.Builder
+						require.NotPanics(t, func() { WriteFailurePathStates(&out, []*Link{{Node: node, Name: "InsertBefore"}}) })
+						assert.Contains(t, out.String(), "returns: {InsertBefore: ts1}")
+					}
+				}
+				assert.Positive(t, returns)
+				assert.Positive(t, traces)
 			})
 		}
 	}

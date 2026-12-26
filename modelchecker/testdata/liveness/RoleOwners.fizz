@@ -1,0 +1,17 @@
+# Fairness identities of every kind owned by a role instance: a fair role
+# action, a fair choice inside it, and a thread switch of its parallel block.
+role Worker:
+    action Init:
+        self.count = 0
+
+    fair action Step:
+        any_x = fair oneof [1, 2]
+        parallel:
+            self.count = (self.count + any_x) % 2
+            self.count = (self.count + 1) % 2
+
+action Init:
+    workers = [Worker(), Worker()]
+
+always eventually assertion Zero:
+    return workers[0].count == 0

@@ -101,6 +101,25 @@ func TestRejectRoleInvariants(t *testing.T) {
 		assert.Contains(t, err.Error(), "assertion 'B' in role 'Server' (line 8)")
 		assert.Contains(t, err.Error(), "assertion 'C' in role 'Client' (line 12)")
 	})
+	t.Run("temporalAssertionsAccepted", func(t *testing.T) {
+		// Checked per instance (role_assertions.go), so not rejected.
+		file := &ast.File{
+			Roles: []*ast.Role{{Name: "Server", Invariants: []*ast.Invariant{
+				{Name: "Formula", Formula: &ast.Formula{}, Block: &ast.Block{}},
+				{Name: "Prefixed", TemporalOperators: []string{"always", "eventually"}, Block: &ast.Block{}},
+			}}},
+		}
+		assert.Nil(t, RejectRoleInvariants(file))
+	})
+	t.Run("deprecatedTemporalInvariantsBlock", func(t *testing.T) {
+		// No body to run on an instance, so still rejected.
+		file := &ast.File{
+			Roles: []*ast.Role{{Name: "Server", Invariants: []*ast.Invariant{
+				{Always: true, Eventually: true, PyExpr: "self.value >= 0", SourceInfo: &ast.SourceInfo{Start: &ast.Position{Line: 7}}},
+			}}},
+		}
+		assert.NotNil(t, RejectRoleInvariants(file))
+	})
 	t.Run("deprecatedInvariantsBlock", func(t *testing.T) {
 		file := &ast.File{
 			Roles: []*ast.Role{{Name: "Server", Invariants: []*ast.Invariant{

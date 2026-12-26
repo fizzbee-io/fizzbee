@@ -1,0 +1,34 @@
+Model checking tests/specs/segment-memo-hash/SegMemo.json
+configFileName: tests/specs/segment-memo-hash/fizz.yaml
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 5, queued: 0, elapsed: 1.204049ms
+Peak (new): queue=2 pendingActionStarts=4
+Time taken for model checking: 1.334434ms
+Writen graph dotfile: tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  NeverUsed
+------
+Init
+--
+state: {"a":"ts0","phase":0,"seg":null,"seg2":null,"v":null,"x":null}
+------
+Pick
+--
+state: {"a":"ts0","phase":1,"seg":{"domain":"ts","left":0,"right":0,"is_head":false,"is_tail":true},"seg2":{"domain":"ts","left":0,"right":0,"is_head":false,"is_tail":true},"v":null,"x":null}
+------
+ResolveSeg
+--
+state: {"a":"ts0","phase":2,"seg":{"domain":"ts","left":0,"right":0,"is_head":false,"is_tail":true,"resolved":1},"seg2":{"domain":"ts","left":0,"right":0,"is_head":false,"is_tail":true},"v":null,"x":"ts1"}
+------
+Use
+--
+state: {"a":"ts0","phase":3,"seg":{"domain":"ts","left":0,"right":0,"is_head":false,"is_tail":true,"resolved":1},"seg2":{"domain":"ts","left":0,"right":0,"is_head":false,"is_tail":true},"v":"ts1","x":"ts1"}
+------
+Writen graph json: tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/error-graph.json
+Writen graph dotfile: tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/error-states.html
+To open: 
+open tests/specs/segment-memo-hash/out/run_2026-12-08_08-49-04/error-states.html

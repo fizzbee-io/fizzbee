@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 3
+---
+# A role an action returns is part of the state even when nothing else
+# refers to it: the two returned workers differ in v, so Make reaches two
+# distinct states (3 in all), and the returned role keeps its id.
+
+role W:
+    action Init:
+        self.v = 0
+
+action Init:
+    count = 0
+
+atomic action Make:
+    require count < 1
+    count = count + 1
+    w = W()
+    w.v = oneof [1, 2]
+    return w

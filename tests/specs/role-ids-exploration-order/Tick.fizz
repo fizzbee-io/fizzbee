@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+---
+
+# Regression: a role's id depends only on its state, not on the order the
+# checker explored other branches in. CreateA then Tick and Tick then
+# CreateA reach the same state (a is Node#0): 4 states, not 5.
+
+role Node:
+    action Init:
+        self.value = 0
+
+action Init:
+    a = None
+    t = False
+
+atomic action CreateA:
+    require not a
+    a = Node()
+
+atomic action Tick:
+    require not t
+    t = True

@@ -1,0 +1,25 @@
+---
+deadlock_detection: false
+---
+# Regression: a oneof block's branch keeps what ran before the oneof in the
+# same step. The receiver is down, so the first branch does nothing, and
+# Send should end in {sent: True, delivered: False}. The branch used to
+# start not enabled, so it was dropped as if Send were disabled.
+
+action Init:
+    sent = False
+    delivered = False
+    receiver_up = False
+
+atomic action Send:
+    require not sent
+    sent = True
+    oneof:
+        # Delivered only if the receiver is up.
+        if receiver_up:
+            delivered = True
+        # Or the network delivers it anyway.
+        delivered = True
+
+exists assertion SentButNotDelivered:
+    return sent and not delivered

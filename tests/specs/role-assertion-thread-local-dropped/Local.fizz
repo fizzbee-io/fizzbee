@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+action_options:
+    "Run":
+        max_actions: 1
+---
+# The task lives only in a local of the running action and is dropped,
+# still running, when the action ends: it dies there and never finishes.
+role Task:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    count = 0
+
+fair action Run:
+    t = Task()
+    count += 1
+    count += 1

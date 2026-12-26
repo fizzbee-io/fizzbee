@@ -1,0 +1,22 @@
+---
+deadlock_detection: false
+---
+# role-assertion-assume in simulation, which checks neither role
+# assertions nor @assume: it warns about both.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    @assume(weak_fair=["TaskRunner.Finish"])
+    assertion FinishesIfFair:
+        return self.status == "running" leadsto self.status == "done"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = TaskRunner()

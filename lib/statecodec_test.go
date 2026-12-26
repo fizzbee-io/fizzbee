@@ -212,6 +212,47 @@ func TestStateCodecCycles(t *testing.T) {
 	assert.Same(t, s2, l2.(*starlark.List).Index(0))
 }
 
+// A channel stub decodes to one stub however it is reached: from two
+// places, and through its own role's field (a cycle through the stub),
+// whichever of the role and the stub is written first.
+func TestStateCodecRoleStub(t *testing.T) {
+	mk := func() (*Role, *RoleStub) {
+		r := &Role{ID: NewModelValue("Node", 0), Name: "Node",
+			Params: FromStringDict(starlark.String("params"), starlark.StringDict{}),
+			Fields: FromStringDict(starlark.String("fields"), starlark.StringDict{})}
+		s := NewRoleStub(r, &Channel{Id: 0})
+		require.NoError(t, r.Fields.SetField("link", s))
+		return r, s
+	}
+	for _, stubFirst := range []bool{false, true} {
+		r, s := mk()
+		other := NewRoleStub(r, s.Channel)
+		vals := []starlark.Value{r, s, s, other}
+		if stubFirst {
+			vals = []starlark.Value{s, r, s, other}
+		}
+		out, _ := roundTripValues(t, NewCodecContext(), vals...)
+		var rr *Role
+		var stubs []*RoleStub
+		for _, v := range out {
+			switch x := v.(type) {
+			case *Role:
+				rr = x
+			case *RoleStub:
+				stubs = append(stubs, x)
+			}
+		}
+		require.NotNil(t, rr)
+		require.Len(t, stubs, 3)
+		link, _ := rr.Attr("link")
+		assert.Same(t, stubs[0], stubs[1], "stub first=%v: two references, one stub", stubFirst)
+		assert.Same(t, stubs[0], link, "stub first=%v: the role's field reaches the same stub", stubFirst)
+		assert.Same(t, rr, stubs[0].Role)
+		assert.NotSame(t, stubs[0], stubs[2], "a separately made stub stays separate")
+		assert.Same(t, rr, stubs[2].Role)
+	}
+}
+
 // Cyclic values decode to the same cycles, and they behave the same as the
 // originals in the operations the checker applies to states: they hash
 // alike, and comparing them fails alike (starlark's recursion limit), so
