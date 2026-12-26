@@ -22,6 +22,7 @@ go_library(
         "markovchain.go",
         "options.go",
         "ordinal_respace.go",
+        "parallel.go",
         "perf_checker.go",
         "predicate_calls.go",
         "processor.go",
