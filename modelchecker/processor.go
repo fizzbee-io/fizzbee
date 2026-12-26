@@ -49,15 +49,6 @@ const (
 // When false: permute all symmetric values from the definition
 const canonicalizeSymmetricValues = true
 
-// excludeReturnsFromState, when true, omits Process.Returns from HashCode,
-// JSON state serialization, and the dot-file state label. Returns remain
-// populated during execution (functions/invariants still read them) and are
-// always available on Link.Returns. Use this to verify downstream consumers
-// have migrated to reading return values from links rather than from state.
-// Toggled via Processor.SetExperimentalNoStateReturns; planned to become the
-// default once consumers have migrated.
-var excludeReturnsFromState bool
-
 const enableCaptureStackTrace = false
 
 type Definition struct {
@@ -321,9 +312,6 @@ func (p *Process) MarshalJSON() ([]byte, error) {
 		"channels":         p.Channels,
 		"channel_messages": p.ChannelMessages,
 	}
-	if !excludeReturnsFromState {
-		fields["returns"] = StringDictToJsonString(p.Returns)
-	}
 	return lib.MarshalJSON(fields)
 }
 
@@ -496,13 +484,10 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 			p2.ChannelMessages[i][j] = msg.Clone(refs, permutations, alt)
 		}
 	}
-	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
-	// hashing) sees the same action-return data as the original. A fresh
-	// empty map here would silently strip per-action returns from the
-	// dedup key and collapse states that differ only in what an action
-	// returned. A returned role is part of the state, so it is cloned with
-	// the rest, after the state variables and threads so that a role they
-	// share keeps its clone.
+	// Copy p.Returns: they aren't part of the state, but the step that
+	// produced them still reads them (Link.Returns, the failure trace,
+	// ordinal respacing). Cloned after the state variables and threads so
+	// that a role they share keeps its clone.
 	p2.Returns = CopyDict(p.Returns, make(starlark.StringDict, len(p.Returns)), refs, nil, 0)
 	// The role list last: every root above has cloned the roles it refers to.
 	p2.Roles = rolesForFork(refs, p.Roles)
@@ -631,13 +616,6 @@ func (n *Node) appendState(p *Process, buf *strings.Builder) {
 		// Escape double quotes
 		escapedString := strings.ReplaceAll(jsonString, "\"", "\\\"")
 		buf.WriteString("State: ")
-		buf.WriteString(escapedString)
-	}
-	if !excludeReturnsFromState && len(p.Returns) > 0 {
-		jsonString := StringDictToJsonString(p.Returns)
-		// Escape double quotes
-		escapedString := strings.ReplaceAll(jsonString, "\"", "\\\"")
-		buf.WriteString("Returns: ")
 		buf.WriteString(escapedString)
 	}
 	if len(p.Roles) > 0 {
@@ -1110,8 +1088,9 @@ type Link struct {
 	ThreadsMap       map[int]int
 	FailedInvariants map[int][]int
 	// Returns holds the action's return value (if any) for this transition.
-	// Forward-compatible field for consumers (graph, MBT, explorer) to migrate
-	// to reading return values from the link instead of from Process.Returns.
+	// Return values aren't part of the state (Process.Returns is left out of
+	// the hash, the JSON state and the dot state label), so this is where
+	// consumers (graph, MBT, explorer) read them.
 	Returns starlark.StringDict
 
 	// Weight is this link's share of its source node's fan-out at the time
@@ -1645,21 +1624,12 @@ func (p *Processor) SetDisableSymmetryReduction(v bool) {
 	p.disableSymmetryReduction = v
 }
 
-// SetExperimentalNoStateReturns toggles whether Process.Returns is included
-// in HashCode, JSON state, and dot labels. When true, returns are visible
-// only via Link.Returns — use this to verify downstream consumers have
-// migrated. Sets a package-level variable (the flag is process-wide, not
-// per-Processor).
 // SetExperimentalLazyFork enables lazy action forks: the clone of a yield
 // state for an action is made when the action start is dequeued, and a
 // clone left clean by a disabled action is reused for the next action.
 func (p *Processor) SetExperimentalLazyFork(v bool) {
 	p.lazyForks = v
 	lazyForksEnabled = v
-}
-
-func (p *Processor) SetExperimentalNoStateReturns(v bool) {
-	excludeReturnsFromState = v
 }
 
 // breakParentRef releases a freshly-forked child's back-reference to its

@@ -41,7 +41,6 @@ var traceExtend int
 var isTest bool
 var experimentalProcessedQueue bool
 var experimentalNoGraph bool
-var experimentalNoStateReturns bool
 var experimentalCollapseSteps bool
 var experimentalLazyFork bool
 var experimentalCappedThreads bool
@@ -780,7 +779,6 @@ func modelCheckSingleSpec(f *ast.File, stateConfig *ast.StateSpaceOptions, dirPa
 		p1 = modelchecker.NewProcessor([]*ast.File{f}, stateConfig, simulation, seed, dirPath, explorationStrategy, isTest, hashes, guidedTrace, preinitHookContentResolved)
 		p1.SetExperimentalProcessedQueue(experimentalProcessedQueue)
 		p1.SetExperimentalNoGraph(experimentalNoGraph)
-		p1.SetExperimentalNoStateReturns(experimentalNoStateReturns)
 		p1.SetExperimentalCollapseSteps(experimentalCollapseSteps)
 		p1.SetExperimentalLazyFork(experimentalLazyFork && !simulation && guidedTrace == nil)
 		p1.SetDisableSymmetryReduction(noSymmetryReduction)
@@ -1278,6 +1276,10 @@ func loadInputJSON(jsonFilename string) *ast.File {
 		fmt.Printf("FAILED: %s: %v\n", f.GetSourceInfo().GetFileName(), err)
 		os.Exit(1)
 	}
+	if err := modelchecker.RejectReturnsInAssertions(f); err != nil {
+		fmt.Printf("FAILED: %s: %v\n", f.GetSourceInfo().GetFileName(), err)
+		os.Exit(1)
+	}
 	return f
 }
 
@@ -1300,7 +1302,6 @@ func parseFlags() []string {
 	flag.BoolVar(&isTest, "test", false, "Testing mode (prevents printing timestamps and other non-deterministic behavior. Default=false")
 	flag.BoolVar(&experimentalProcessedQueue, "experimental_processed_queue", false, "EXPERIMENTAL: queue holds processed (yield-point) nodes instead of unprocessed action-starts. Dedupes successors before they enter the queue, reducing peak queue memory (~10x on BFS, ~3x on DFS). State space and assertion outcomes are identical under BFS. Under DFS/Random combined with max_actions, the changed exploration order may prune a different subset of states than the default path within the bound — raise max_actions above the spec's natural diameter to avoid the divergence. Default=true with bfs, unless --experimental_incremental_liveness or --experimental_collapse_steps (without --experimental_no_graph) is set; false otherwise.")
 	flag.BoolVar(&experimentalNoGraph, "experimental_no_graph", false, "EXPERIMENTAL: drops the in-memory state graph after processing each yield-point. Keeps symmetry reduction, dedup, unique-state count, and safety/transition assertions. Does NOT support liveness assertions — refuses to run if any are present. Auto-enables --experimental_processed_queue; an explicit --experimental_processed_queue=false is an error. Massive RSS reduction at the cost of trace replayability (only a lightweight action-name chain is kept for failure reporting). Default=false.")
-	flag.BoolVar(&experimentalNoStateReturns, "experimental_no_state_returns", false, "EXPERIMENTAL: omit Process.Returns from HashCode, JSON state, and dot-file state labels. Returns remain available on Link.Returns (the per-transition field). Use this to verify downstream consumers (graph, MBT, explorer) have migrated to reading return values from links. Planned to become the default. Default=false.")
 	flag.BoolVar(&experimentalIncrementalLiveness, "experimental_incremental_liveness", false, "EXPERIMENTAL: check liveness assertions on the part of the state graph explored so far, each time the explored node count doubles, and stop at the first violation instead of waiting for the full exploration. A passing run still ends with the usual full liveness check, so verdicts are unchanged; only a failure can come early. Formulas with possibly are checked at the end only. Needs the default bfs strategy and strict liveness. Default=false.")
 	// Known gaps before collapse can become the default (validated against
 	// uncollapsed runs on all references, 27 Oct 2026):

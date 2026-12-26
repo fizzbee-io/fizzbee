@@ -1,6 +1,9 @@
 invariants:
-  always 'Roll' not in __returns__ or __returns__['Roll'] in [1, 2, 3, 4, 5, 6]
-  always eventually 'Roll' in __returns__ and __returns__['Roll'] in [1, 2, 3, 4, 5, 6]
+  always result == None or result in [1, 2, 3, 4, 5, 6]
+  always eventually result in [1, 2, 3, 4, 5, 6]
+
+action Init:
+  result = None
 
 atomic func Toss():
     oneof:
@@ -14,5 +17,6 @@ atomic action Roll:
     toss2 = Toss()
 
     if (toss0 != toss1 or toss0 != toss2):
-      return 4 * toss0 + 2 * toss1 + toss2
+      result = 4 * toss0 + 2 * toss1 + toss2
+      return result
 

@@ -3,9 +3,9 @@ deadlock_detection: false
 options:
   max_actions: 3
 ---
-# A role an action returns is part of the state even when nothing else
-# refers to it: the two returned workers differ in v, so Make reaches two
-# distinct states (3 in all), and the returned role keeps its id.
+# A value an action returns isn't part of the state: a role held only by a
+# return is deleted at that step, so the two returned workers (v = 1 and
+# v = 2) reach the same state (2 in all). The return is still on the link.
 
 role W:
     action Init:

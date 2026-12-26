@@ -222,13 +222,6 @@ func (p *Process) HashCode() string {
 		}
 	}
 
-	if !excludeReturnsFromState {
-		// A role an action returned is part of the state (visitStateRoots).
-		e.CollectRoles(referenced)
-		e.WriteStringDict(p.Returns)
-		e.CollectRoles(nil)
-	}
-
 	// Include each role's state to distinguish processes with different
 	// role states. In value position a role is only its reference, so this
 	// is the one place the role's params and fields are hashed.

@@ -277,16 +277,13 @@ func (p *Process) acceptVisitorFrom(visitor StateVisitor, visited map[starlark.V
 	}
 }
 
-// acceptVisitorWithReturns is AcceptVisitor that also visits Returns when
-// they are left out of the state (--experimental_no_state_returns). Ordinal
-// respacing and the failure trace rewrite Returns either way, so they need
-// every value held there.
+// acceptVisitorWithReturns is AcceptVisitor that also visits Returns, which
+// aren't part of the state. Ordinal respacing and the failure trace rewrite
+// Returns too, so they need every value held there.
 func (p *Process) acceptVisitorWithReturns(visitor StateVisitor) {
 	visited := make(map[starlark.Value]bool)
 	p.acceptVisitorFrom(visitor, visited)
-	if excludeReturnsFromState {
-		visitStringDict(p.Returns, visitor, visited)
-	}
+	visitStringDict(p.Returns, visitor, visited)
 }
 
 func visitScope(scope *Scope, visitor StateVisitor, visited map[starlark.Value]bool) {

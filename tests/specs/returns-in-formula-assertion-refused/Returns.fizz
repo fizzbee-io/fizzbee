@@ -1,0 +1,14 @@
+# __returns__ in a temporal formula assertion's body is refused too: the
+# check reads the assertion's whole body, not only the formula.
+
+assertion ReturnAware:
+    value = __returns__.get("A", 0)
+    return (value != 2) leadsto (x == 0)
+
+action Init:
+    x = 0
+
+atomic action A:
+    oneof:
+        return 1
+        return 2

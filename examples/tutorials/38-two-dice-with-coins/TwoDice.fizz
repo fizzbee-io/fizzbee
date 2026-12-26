@@ -1,7 +1,10 @@
 
 invariants:
-  always 'TwoDice' not in __returns__ or __returns__['TwoDice'] in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-  always eventually 'TwoDice' in __returns__ and __returns__['TwoDice'] in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  always result == None or result in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  always eventually result in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+
+action Init:
+  result = None
 
 atomic func Toss():
     oneof:
@@ -20,4 +23,5 @@ atomic func RollDie():
 atomic action TwoDice:
   die1 = RollDie()
   die2 = RollDie()
-  return die1 + die2
+  result = die1 + die2
+  return result
