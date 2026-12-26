@@ -39,19 +39,15 @@ atomic action Step:
 
 always assertion AtomicIsOneStep:
     # An atomic action never pauses part way.
-    return flow == "serial" or status != "running"
+    return flow == "atomic" implies status != "running"
 
 always assertion PausesOnlyAfterWrite:
     # A step that paused part way ended on a write, with statements left.
-    if status != "running":
-        return True
-    return program[pc - 1] == "write" and pc < len(program)
+    return status == "running" implies (program[pc - 1] == "write" and pc < len(program))
 
 always assertion WriteEndsTheStep:
     # In a serial action, no write runs before the last statement of a step.
-    return flow == "atomic" or "write" not in program[start:pc][:-1]
+    return flow == "serial" implies ("write" not in program[start:pc][:-1])
 
 always assertion OnlyRequireDisables:
-    if status in ["not_started", "running"]:
-        return True
-    return (status == "disabled") == ("require_fail" in program)
+    return status in ["done", "disabled"] implies ((status == "disabled") == ("require_fail" in program))

@@ -25,6 +25,4 @@ atomic action Run:
             break
 
 always assertion OnlyRequireDisables:
-    if status == "not_started":
-        return True
-    return (status == "disabled") == ("require_fail" in program)
+    return status != "not_started" implies ((status == "disabled") == ("require_fail" in program))
