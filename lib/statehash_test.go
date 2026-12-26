@@ -161,7 +161,7 @@ func TestStateEncoderDeepAndCyclic(t *testing.T) {
 	shared := mklist(i(0))
 	if !bytes.Equal(encode(mklist(shared, shared)), encode(mklist(mklist(i(0)), mklist(i(0))))) {
 		t.Errorf("a list referenced twice encodes differently from two equal lists")
-  }
+	}
 }
 
 func TestStateEncoderModelValue(t *testing.T) {
