@@ -1039,6 +1039,11 @@ type Node struct {
 	// the permutation that gave its canonical hash (prefix -> id -> id).
 	// Set by findVisitedSymmetricState when symmetry reduction is on.
 	symCanon SymRenaming
+	// symThreadHashes are the node's thread hashes, by thread index, with
+	// that permutation applied: two states with one canonical hash have the
+	// same multiset of them, so Duplicate matches threads by these. Set
+	// with symCanon.
+	symThreadHashes []string
 }
 
 // pathNode is a single entry in the no-graph mode's action-name chain. It
@@ -1243,6 +1248,16 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 		// stored --other.symCanon--> canonical --inverse(n.symCanon)--> concrete
 		newOutLink.SymRename = other.symCanon.then(n.symCanon.inverse()).completed()
 	}
+	// The state hash sorts threads, so the stored state may list the
+	// produced state's threads in another order. Thread switches are fair
+	// by index (thread-i), so the liveness check follows this renaming too:
+	// stored thread i is the produced state's ThreadsMap[i].
+	if m := threadRenaming(newOutLink.ThreadsMap); m != nil {
+		if newOutLink.SymRename == nil {
+			newOutLink.SymRename = SymRenaming{}
+		}
+		newOutLink.SymRename[threadPrefix] = m
+	}
 
 	if duplicateHook != nil {
 		duplicateHook(n, other, newOutLink)
@@ -1258,23 +1273,44 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 // global: a test that sets it must not run in parallel with other tests.
 var duplicateHook func(n, other *Node, link *Link)
 
+// threadPrefix names thread indices in a SymRenaming, as in the thread
+// switch link names (thread-0).
+const threadPrefix = "thread-"
+
+// threadRenaming is the stored-to-produced thread renaming of a threads map,
+// completed to a permutation, or nil when it is the identity.
+func threadRenaming(threadsMap map[int]int) map[int64]int64 {
+	r := SymRenaming{threadPrefix: {}}
+	for k, v := range threadsMap {
+		r[threadPrefix][int64(k)] = int64(v)
+	}
+	r = r.completed().trim()
+	return r[threadPrefix]
+}
+
 func (n *Node) CreateNewToOldThreadIndexMap(other *Node) map[int]int {
 	// Create a threads map to map the thread index of the original node to the thread index of the new node
 	// based on the node.Process.CachedThreadHashCode order
 	// Ensure CachedThreadHashes are populated before building the index map
 	n.HashCode()
 	other.HashCode()
+	newHashes, oldHashes := other.Process.CachedThreadHashes, n.Process.CachedThreadHashes
+	// Under symmetry reduction the two states hold different values; match
+	// their threads with the canonical renaming applied.
+	if n.symThreadHashes != nil && other.symThreadHashes != nil {
+		newHashes, oldHashes = other.symThreadHashes, n.symThreadHashes
+	}
 	threadsMap := make(map[int]int)
 	oldThreadHashToIndex := make(map[string][]int)
-	for i, hash := range n.Process.CachedThreadHashes {
+	for i, hash := range oldHashes {
 		oldThreadHashToIndex[hash] = append(oldThreadHashToIndex[hash], i)
 	}
-	for i, hash := range other.Process.CachedThreadHashes {
+	for i, hash := range newHashes {
 		if hash == "" {
 			continue
 		}
 
-		if _, ok := oldThreadHashToIndex[hash]; !ok {
+		if len(oldThreadHashToIndex[hash]) == 0 {
 			continue
 		}
 		threadsMap[i] = oldThreadHashToIndex[hash][0]
@@ -3272,15 +3308,18 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 // getSymmetryTranslationsWithPerm returns p's hash under each symmetry
 // permutation, and the renaming of the permutation with the smallest hash,
 // the one minHashCode picks (the first of equal hashes).
-func (p *Process) getSymmetryTranslationsWithPerm() ([]string, SymRenaming) {
+func (p *Process) getSymmetryTranslationsWithPerm() ([]string, SymRenaming, []string) {
 	p2, refs, permMap, count := getSymmetryPermutations(p)
 	p2.RotationalLastAllocated = p.RotationalLastAllocated
 	hashes := make([]string, count)
 	best := 0
+	var bestThreads []string
 	for i := 0; i < count; i++ {
 		hashes[i] = p2.symmetricHashWithoutClone(refs, permMap, i)
-		if hashes[i] < hashes[best] {
+		if i == 0 || hashes[i] < hashes[best] {
 			best = i
+			// Each call rebuilds the cache, so this slice stays as it is.
+			bestThreads = p2.CachedThreadHashes
 		}
 	}
 	perm := SymRenaming{}
@@ -3293,7 +3332,7 @@ func (p *Process) getSymmetryTranslationsWithPerm() ([]string, SymRenaming) {
 			perm[prefix][symVal.GetId()] = images[best].GetId()
 		}
 	}
-	return hashes, perm
+	return hashes, perm, bestThreads
 }
 
 func (p *Process) minHashCode(hashes []string) string {
@@ -3353,8 +3392,8 @@ func (p *Processor) findVisitedSymmetricState(node *Node, visited map[string]*No
 		other, ok := visited[hash]
 		return other, ok, hash
 	}
-	hashes, perm := node.getSymmetryTranslationsWithPerm()
-	node.symCanon = perm
+	hashes, perm, threads := node.getSymmetryTranslationsWithPerm()
+	node.symCanon, node.symThreadHashes = perm, threads
 	minHash := node.minHashCode(hashes)
 	other, ok := visited[minHash]
 	return other, ok, minHash

@@ -46,8 +46,9 @@ import (
 // still rejected (RejectRoleInvariants); it comes with per-instance safety
 // assertions.
 //
-// Not supported yet: symmetric roles (a symmetric link renames ids, which
-// isn't followed yet, issue #427) and `possibly` inside role assertions.
+// Not supported yet: symmetric roles (a symmetric link renames ids, and the
+// tracked instance doesn't follow the renaming yet, issue #427) and
+// `possibly` inside role assertions.
 
 type roleAssertion struct {
 	roleIndex, invIndex int
@@ -387,15 +388,25 @@ func (s *sccGraph) checkRoleAssertion(ra roleAssertion) ([]*Link, string, roleTr
 	if err != nil {
 		return nil, "", stats, err
 	}
-	l, err := liveness.Check(p.Graph)
+	// The product's edges and nodes on the engine graph's, for the check
+	// that follows the links' renamings.
+	baseEdge := make([]int, len(p.Graph.Edges))
+	for e := range baseEdge {
+		baseEdge[e] = edgeBase[p.Edge[e]]
+	}
+	baseNode := make([]int, p.Graph.NumNodes)
+	for i := range baseNode {
+		baseNode[i] = keys[p.Node[i]].n
+	}
+	l, err := s.runCheck(p.Graph, baseEdge, baseNode)
 	stats.check = time.Since(start)
 	if err != nil || l == nil {
 		return nil, "", stats, err
 	}
 	path := []*Link{InitNodeToLink(s.nodes[s.root])}
 	var steps []trackKey
-	for _, e := range append(slices.Clone(l.Prefix), l.Loop...) {
-		path = append(path, s.links[edgeBase[p.Edge[e]]])
+	for i, e := range append(slices.Clone(l.Prefix), l.Loop...) {
+		path = append(path, s.pathLink(s.links[edgeBase[p.Edge[e]]], i))
 		steps = append(steps, keys[p.Node[p.Graph.Edges[e].To]])
 	}
 	end := keys[p.Node[l.Start]]

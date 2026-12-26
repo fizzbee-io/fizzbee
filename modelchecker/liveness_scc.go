@@ -21,8 +21,12 @@ type sccGraph struct {
 	root       int
 	index      map[*Node]int
 	actionKeys []string // action identities, for diagnostics
-	reverse    [][]int  // predecessors over non-crash edges, built on first use
-	quiet      bool     // don't announce each property checked
+	// The last symmetric check's universe and the renaming of each of its
+	// lasso's edges, for pathLink.
+	lastUniverse *symUniverse
+	lastPerms    []perm
+	reverse      [][]int // predecessors over non-crash edges, built on first use
+	quiet        bool    // don't announce each property checked
 
 	// What the graph was built from, to rebuild it for an assertion that
 	// assumes different fairness (withAssumptions).
@@ -245,21 +249,30 @@ func (s *sccGraph) configure(q []bool, eventuallyAlways bool) {
 // the cycle finder's failure path format, or nil.
 func (s *sccGraph) check(q []bool, eventuallyAlways bool) ([]*Link, error) {
 	s.configure(q, eventuallyAlways)
-	l, err := liveness.Check(s.g)
+	l, err := s.runCheck(s.g, nil, nil)
 	if err != nil || l == nil {
 		return nil, err
 	}
 	path := []*Link{InitNodeToLink(s.nodes[s.root])}
-	for _, e := range l.Prefix {
-		path = append(path, s.links[e])
-	}
-	for _, e := range l.Loop {
-		path = append(path, s.links[e])
+	for i, e := range append(slices.Clone(l.Prefix), l.Loop...) {
+		path = append(path, s.pathLink(s.links[e], i))
 	}
 	if l.Stutter {
 		path = append(path, &Link{Node: s.nodes[l.Start], Name: "stutter"})
 	}
 	return path, nil
+}
+
+// runCheck runs the engine on g, the engine graph or its product with a
+// property automaton (base and baseNode map g's edges and nodes to the
+// engine graph's, nil when g is the engine graph). When a link renames,
+// the check follows the renamings (symmetricCheck).
+func (s *sccGraph) runCheck(g *liveness.Graph, base, baseNode []int) (*liveness.Lasso, error) {
+	s.lastPerms = nil
+	if symmetricLivenessOff() || !s.hasSymRenames() {
+		return liveness.Check(g)
+	}
+	return s.symmetricCheck(g, base, baseNode)
 }
 
 // livenessOperators returns which supported liveness form an invariant has.
@@ -403,16 +416,13 @@ func (s *sccGraph) checkFormula(f *liveness.Formula, isLabeled []bool, letters [
 	if err != nil {
 		return nil, err
 	}
-	l, err := liveness.Check(p.Graph)
+	l, err := s.runCheck(p.Graph, p.Edge, p.Node)
 	if err != nil || l == nil {
 		return nil, err
 	}
 	path := []*Link{InitNodeToLink(s.nodes[s.root])}
-	for _, e := range l.Prefix {
-		path = append(path, s.links[p.Edge[e]])
-	}
-	for _, e := range l.Loop {
-		path = append(path, s.links[p.Edge[e]])
+	for i, e := range append(slices.Clone(l.Prefix), l.Loop...) {
+		path = append(path, s.pathLink(s.links[p.Edge[e]], i))
 	}
 	if l.Stutter {
 		path = append(path, &Link{Node: s.nodes[p.Node[l.Start]], Name: "stutter"})

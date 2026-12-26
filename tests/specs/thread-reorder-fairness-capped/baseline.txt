@@ -1,0 +1,17 @@
+Model checking tests/specs/thread-reorder-fairness-capped/ThreadReorder.json
+configFileName: tests/specs/thread-reorder-fairness-capped/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:-1  crash_on_yield:false}  deadlock_detection:false
+Nodes: 56, queued: 0, elapsed: 3.202502ms
+Peak (new): queue=13 pendingActionStarts=3
+Time taken for model checking: 3.279476ms
+Writen graph dotfile: tests/specs/thread-reorder-fairness-capped/out/run_2026-12-26_19-16-07/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/thread-reorder-fairness-capped/out/run_2026-12-26_19-16-07/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 56 Unique states: 47
+Checking always eventually SeesTwo
+Checking always eventually SeesOne
+IsLive: true
+Time taken to check liveness: 1.726661ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/thread-reorder-fairness-capped/out/run_2026-12-26_19-16-07
