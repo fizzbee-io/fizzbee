@@ -73,7 +73,7 @@ const (
 	// tagPopulation marks cardinality.many's population, which behaves
 	// differently from a set or bag holding the same elements.
 	tagPopulation byte = 'P'
-	tagCycle   byte = 'R'
+	tagCycle      byte = 'R'
 )
 
 var encoderPool = sync.Pool{New: func() any { return &StateEncoder{buf: make([]byte, 0, 4096)} }}
