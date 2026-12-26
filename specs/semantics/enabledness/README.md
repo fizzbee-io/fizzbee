@@ -18,16 +18,14 @@ The 2.0 rules this pins down:
   the next step instead of being checked.
 
 `Enabledness.fizz` generates every program of 3 instructions, in a serial and
-an atomic action, with two threads running it. Step runs one step the way
-`modelchecker/thread.go` does it; three assertions compare the result with
-plain reference functions over the whole path.
+an atomic action, with two threads running it. It has three parts: the rules
+(three plain functions over a whole run), the design (`run_step`, one step
+the way `modelchecker/thread.go` does it), and three assertions that compare
+them on every finished thread.
 
 ```
-./fizz specs/semantics/enabledness/Enabledness.fizz     # 22,248 states, PASSED
-for b in warn_at_choice shared_carry no_choice_yield control_yields \
-         legacy_tp if_disables no_old_control_yield pass_no_yield; do
-  ./fizz --preinit-hook "BUG = \"$b\"" specs/semantics/enabledness/Enabledness.fizz
-done                                                     # each FAILED
+./fizz specs/semantics/enabledness/Enabledness.fizz          # 22,248 states, PASSED
+python3 specs/semantics/enabledness/mutants.py ./fizz        # 8 of 8 mutants caught
 ```
 
 `differential.py` checks the reference functions against the real checker:

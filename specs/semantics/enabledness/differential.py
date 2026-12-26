@@ -7,14 +7,14 @@ compares which end states (thread finished) are reachable with what the
 spec's reference functions predict:
 
   --rule 0x   reachable iff the path completes and 0.x would not drop it
-              (ref_old_dropped); this checks the warning's reference
+              (rule_0x_drops); this checks the warning's reference
               against v0.6.0 behaviour.
-  --rule 2.0  reachable iff the path completes (ref_outcome == done), and
+  --rule 2.0  reachable iff the path completes (rule_outcome == done), and
               the checker prints a migration warning iff some path would
               have been dropped by 0.x.
 
 With --rule 2.0 it also checks the states where the thread is paused at a
-yield point against ref_yields.
+yield point against rule_yields.
 
 Usage: differential.py FIZZ --rule {0x,2.0} [--len N] [--jobs N] [--only OP,OP]
 """
@@ -51,7 +51,7 @@ def walk(prog, opts):
     return ran, True
 
 
-def ref_old_dropped(prog, opts, flow):
+def rule_0x_drops(prog, opts, flow):
     alt, k, first, enabled, tp = 0, 0, True, False, False
     for pc, ins in enumerate(prog):
         if aborts(ins, alt):
@@ -102,7 +102,7 @@ def spec_text(prog, flow):
             f"{flow} action A:\n{body}\n")
 
 
-def ref_yields(prog, opts, flow):
+def rule_yields(prog, opts, flow):
     """2.0: the pcs after each yield, as in Enabledness.fizz."""
     out, alt, k = [], 0, 0
     for pc, ins in enumerate(prog):
@@ -183,13 +183,13 @@ def check(args, prog, flow, tmp):
     want_paused = set()
     should_warn = False
     for opts in itertools.product([0, 1], repeat=nchoose):
-        for pc in ref_yields(prog, opts, flow):
+        for pc in rule_yields(prog, opts, flow):
             want_paused.add(prefix_state(prog, opts, pc))
         ok, s = end_state(prog, opts)
         if not ok:
             continue
-        should_warn = should_warn or ref_old_dropped(prog, opts, flow)
-        if args.rule == "2.0" or not ref_old_dropped(prog, opts, flow):
+        should_warn = should_warn or rule_0x_drops(prog, opts, flow)
+        if args.rule == "2.0" or not rule_0x_drops(prog, opts, flow):
             want.add(s)
         else:
             may.add(s)
