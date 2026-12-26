@@ -11,7 +11,7 @@ IDS = symmetry.nominal(name="id", limit=2)
 
 action Init:
     ids = set([IDS.fresh(), IDS.fresh()])
-    holder = any ids
+    holder = oneof ids
     done = False
     flips = 0
 
@@ -21,7 +21,7 @@ atomic action Pass:
 
 atomic fair<strong> action Step:
     require not done
-    v = fair any ids
+    v = fair oneof ids
     if v == holder:
         done = True
     else:

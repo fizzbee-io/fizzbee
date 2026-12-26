@@ -17,17 +17,17 @@ action Init:
     for i in range(3):
         workers.add(Worker())
     done = False
-    any w in workers:
-        w.has_token = True
+    w = oneof workers
+    w.has_token = True
+    # Init's variables become state; drop the choice so it isn't kept.
+    w = None
 
 atomic action Pass:
     require not done
-    any w in workers:
-        require w.has_token
-        any x in workers:
-            require not x.has_token
-            w.has_token = False
-            x.has_token = True
+    w = oneof workers if w.has_token
+    x = oneof workers if not x.has_token
+    w.has_token = False
+    x.has_token = True
 
 eventually always assertion Done:
     return done

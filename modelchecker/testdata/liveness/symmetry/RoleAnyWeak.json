@@ -87,7 +87,7 @@
           "column": 1
         },
         "end": {
-          "line": 23
+          "line": 25
         }
       },
       "name": "Init",
@@ -102,7 +102,7 @@
             "column": 5
           },
           "end": {
-            "line": 23
+            "line": 25
           }
         },
         "flow": "FLOW_ATOMIC",
@@ -276,7 +276,8 @@
                 "column": 5
               },
               "end": {
-                "line": 23
+                "line": 21,
+                "column": 4
               }
             },
             "anyStmt": {
@@ -286,65 +287,78 @@
                   "column": 5
                 },
                 "end": {
-                  "line": 23
+                  "line": 20,
+                  "column": 21
                 }
               },
               "loopVars": [
                 "w"
               ],
               "pyExpr": "workers",
-              "block": {
-                "sourceInfo": {
-                  "start": {
-                    "line": 21,
-                    "column": 9
-                  },
-                  "end": {
-                    "line": 23
-                  }
-                },
-                "stmts": [
-                  {
-                    "sourceInfo": {
-                      "start": {
-                        "line": 21,
-                        "column": 9
-                      },
-                      "end": {
-                        "line": 23
-                      }
-                    },
-                    "pyStmt": {
-                      "sourceInfo": {
-                        "start": {
-                          "line": 21,
-                          "column": 9
-                        },
-                        "end": {
-                          "line": 21,
-                          "column": 26
-                        }
-                      },
-                      "code": "w.has_token = True"
-                    }
-                  }
-                ]
-              },
               "iterExpr": {
                 "sourceInfo": {
                   "start": {
                     "line": 20,
-                    "column": 14
+                    "column": 15
                   },
                   "end": {
                     "line": 20,
-                    "column": 20
+                    "column": 21
                   }
                 },
                 "pyExpr": "workers"
               },
               "targetKind": "ANY_TARGET_KIND_NAME",
               "choiceVar": "w"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 21,
+                "column": 5
+              },
+              "end": {
+                "line": 23,
+                "column": 4
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 21,
+                  "column": 5
+                },
+                "end": {
+                  "line": 21,
+                  "column": 22
+                }
+              },
+              "code": "w.has_token = True"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 23,
+                "column": 5
+              },
+              "end": {
+                "line": 25
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 23,
+                  "column": 5
+                },
+                "end": {
+                  "line": 23,
+                  "column": 12
+                }
+              },
+              "code": "w = None"
             }
           }
         ]
@@ -353,7 +367,7 @@
     {
       "sourceInfo": {
         "start": {
-          "line": 23,
+          "line": 25,
           "column": 1
         },
         "end": {
@@ -368,7 +382,7 @@
       "block": {
         "sourceInfo": {
           "start": {
-            "line": 24,
+            "line": 26,
             "column": 5
           },
           "end": {
@@ -380,22 +394,22 @@
           {
             "sourceInfo": {
               "start": {
-                "line": 24,
+                "line": 26,
                 "column": 5
               },
               "end": {
-                "line": 25,
+                "line": 27,
                 "column": 4
               }
             },
             "requireStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 24,
+                  "line": 26,
                   "column": 5
                 },
                 "end": {
-                  "line": 24,
+                  "line": 26,
                   "column": 20
                 }
               },
@@ -403,11 +417,11 @@
               "conditionExpr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 24,
+                    "line": 26,
                     "column": 13
                   },
                   "end": {
-                    "line": 24,
+                    "line": 26,
                     "column": 20
                   }
                 },
@@ -418,234 +432,164 @@
           {
             "sourceInfo": {
               "start": {
-                "line": 25,
+                "line": 27,
                 "column": 5
               },
               "end": {
-                "line": 32
+                "line": 28,
+                "column": 4
               }
             },
             "anyStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 25,
+                  "line": 27,
                   "column": 5
                 },
                 "end": {
-                  "line": 32
+                  "line": 27,
+                  "column": 36
                 }
               },
               "loopVars": [
                 "w"
               ],
               "pyExpr": "workers",
-              "block": {
-                "sourceInfo": {
-                  "start": {
-                    "line": 26,
-                    "column": 9
-                  },
-                  "end": {
-                    "line": 32
-                  }
-                },
-                "stmts": [
-                  {
-                    "sourceInfo": {
-                      "start": {
-                        "line": 26,
-                        "column": 9
-                      },
-                      "end": {
-                        "line": 27,
-                        "column": 8
-                      }
-                    },
-                    "requireStmt": {
-                      "sourceInfo": {
-                        "start": {
-                          "line": 26,
-                          "column": 9
-                        },
-                        "end": {
-                          "line": 26,
-                          "column": 27
-                        }
-                      },
-                      "condition": "w.has_token",
-                      "conditionExpr": {
-                        "sourceInfo": {
-                          "start": {
-                            "line": 26,
-                            "column": 17
-                          },
-                          "end": {
-                            "line": 26,
-                            "column": 27
-                          }
-                        },
-                        "pyExpr": "w.has_token"
-                      }
-                    }
-                  },
-                  {
-                    "sourceInfo": {
-                      "start": {
-                        "line": 27,
-                        "column": 9
-                      },
-                      "end": {
-                        "line": 32
-                      }
-                    },
-                    "anyStmt": {
-                      "sourceInfo": {
-                        "start": {
-                          "line": 27,
-                          "column": 9
-                        },
-                        "end": {
-                          "line": 32
-                        }
-                      },
-                      "loopVars": [
-                        "x"
-                      ],
-                      "pyExpr": "workers",
-                      "block": {
-                        "sourceInfo": {
-                          "start": {
-                            "line": 28,
-                            "column": 13
-                          },
-                          "end": {
-                            "line": 32
-                          }
-                        },
-                        "stmts": [
-                          {
-                            "sourceInfo": {
-                              "start": {
-                                "line": 28,
-                                "column": 13
-                              },
-                              "end": {
-                                "line": 29,
-                                "column": 12
-                              }
-                            },
-                            "requireStmt": {
-                              "sourceInfo": {
-                                "start": {
-                                  "line": 28,
-                                  "column": 13
-                                },
-                                "end": {
-                                  "line": 28,
-                                  "column": 35
-                                }
-                              },
-                              "condition": "not x.has_token",
-                              "conditionExpr": {
-                                "sourceInfo": {
-                                  "start": {
-                                    "line": 28,
-                                    "column": 21
-                                  },
-                                  "end": {
-                                    "line": 28,
-                                    "column": 35
-                                  }
-                                },
-                                "pyExpr": "not x.has_token"
-                              }
-                            }
-                          },
-                          {
-                            "sourceInfo": {
-                              "start": {
-                                "line": 29,
-                                "column": 13
-                              },
-                              "end": {
-                                "line": 30,
-                                "column": 12
-                              }
-                            },
-                            "pyStmt": {
-                              "sourceInfo": {
-                                "start": {
-                                  "line": 29,
-                                  "column": 13
-                                },
-                                "end": {
-                                  "line": 29,
-                                  "column": 31
-                                }
-                              },
-                              "code": "w.has_token = False"
-                            }
-                          },
-                          {
-                            "sourceInfo": {
-                              "start": {
-                                "line": 30,
-                                "column": 13
-                              },
-                              "end": {
-                                "line": 32
-                              }
-                            },
-                            "pyStmt": {
-                              "sourceInfo": {
-                                "start": {
-                                  "line": 30,
-                                  "column": 13
-                                },
-                                "end": {
-                                  "line": 30,
-                                  "column": 30
-                                }
-                              },
-                              "code": "x.has_token = True"
-                            }
-                          }
-                        ]
-                      },
-                      "iterExpr": {
-                        "sourceInfo": {
-                          "start": {
-                            "line": 27,
-                            "column": 18
-                          },
-                          "end": {
-                            "line": 27,
-                            "column": 24
-                          }
-                        },
-                        "pyExpr": "workers"
-                      },
-                      "targetKind": "ANY_TARGET_KIND_NAME",
-                      "choiceVar": "x"
-                    }
-                  }
-                ]
-              },
+              "condition": "w.has_token",
               "iterExpr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 25,
-                    "column": 14
+                    "line": 27,
+                    "column": 15
                   },
                   "end": {
-                    "line": 25,
-                    "column": 20
+                    "line": 27,
+                    "column": 21
                   }
                 },
                 "pyExpr": "workers"
               },
+              "conditionExpr": {
+                "sourceInfo": {
+                  "start": {
+                    "line": 27,
+                    "column": 26
+                  },
+                  "end": {
+                    "line": 27,
+                    "column": 36
+                  }
+                },
+                "pyExpr": "w.has_token"
+              },
               "targetKind": "ANY_TARGET_KIND_NAME",
               "choiceVar": "w"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 28,
+                "column": 5
+              },
+              "end": {
+                "line": 29,
+                "column": 4
+              }
+            },
+            "anyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 28,
+                  "column": 5
+                },
+                "end": {
+                  "line": 28,
+                  "column": 40
+                }
+              },
+              "loopVars": [
+                "x"
+              ],
+              "pyExpr": "workers",
+              "condition": "not x.has_token",
+              "iterExpr": {
+                "sourceInfo": {
+                  "start": {
+                    "line": 28,
+                    "column": 15
+                  },
+                  "end": {
+                    "line": 28,
+                    "column": 21
+                  }
+                },
+                "pyExpr": "workers"
+              },
+              "conditionExpr": {
+                "sourceInfo": {
+                  "start": {
+                    "line": 28,
+                    "column": 26
+                  },
+                  "end": {
+                    "line": 28,
+                    "column": 40
+                  }
+                },
+                "pyExpr": "not x.has_token"
+              },
+              "targetKind": "ANY_TARGET_KIND_NAME",
+              "choiceVar": "x"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 29,
+                "column": 5
+              },
+              "end": {
+                "line": 30,
+                "column": 4
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 29,
+                  "column": 5
+                },
+                "end": {
+                  "line": 29,
+                  "column": 23
+                }
+              },
+              "code": "w.has_token = False"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 30,
+                "column": 5
+              },
+              "end": {
+                "line": 32
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 30,
+                  "column": 5
+                },
+                "end": {
+                  "line": 30,
+                  "column": 22
+                }
+              },
+              "code": "x.has_token = True"
             }
           }
         ]

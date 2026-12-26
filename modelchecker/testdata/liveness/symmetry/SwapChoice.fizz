@@ -1,0 +1,21 @@
+---
+deadlock_detection: false
+---
+# Two nominal ids and a holder. Pass picks the other id with a choice and
+# hands it the token. Done never holds, so liveness fails with a loop of
+# Pass. Under symmetry reduction, every state after Init is one stored
+# state, and each Pass is a self loop whose choice link swaps the ids. The
+# printed trace must still alternate the holder and name the id chosen.
+IDS = symmetry.nominal(name="id", limit=2)
+
+action Init:
+    ids = set([IDS.fresh(), IDS.fresh()])
+    holder = oneof ids
+    done = False
+
+atomic fair action Pass:
+    v = oneof [x for x in ids if x != holder]
+    holder = v
+
+always eventually assertion Done:
+    return done

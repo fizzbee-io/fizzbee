@@ -24,8 +24,10 @@ action Init:
     for i in range(2):
         workers.add(Worker())
     done = False
-    any w in workers:
-        w.has_token = True
+    w = oneof workers
+    w.has_token = True
+    # Init's variables become state; drop the choice so it isn't kept.
+    w = None
 
 atomic action Pass:
     require not done

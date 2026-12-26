@@ -1120,9 +1120,15 @@ type Link struct {
 
 	// SymRename maps the symmetric values of Node, the stored representative
 	// this link was deduplicated to, to the values of the concrete successor
-	// the action actually produced: a permutation of the values it names.
-	// Nil when they are the same.
-	SymRename SymRenaming
+	// the action actually produced. On the values the stored state holds it
+	// is exact for every symmetry kind (nominal, ordinal, interval,
+	// rotational) and for symmetric role refs; elsewhere it is completed
+	// arbitrarily to a permutation, so that renamings compose along a path.
+	// It says nothing about values neither state holds: an ordinal or
+	// interval shift is not a permutation of the domain. Nil when the two
+	// states are the same. Every operation that joins links must compose it
+	// (foldLink, mergeCollapsedLink). Not serialized yet.
+	SymRename SymRenaming `json:"-"`
 }
 
 // linkWeight is a link's weight for probability purposes: an unrecorded
@@ -1248,7 +1254,8 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 }
 
 // duplicateHook, set by tests, sees each deduplicated successor n before
-// its process is dropped, with the stored node and the new link.
+// its process is dropped, with the stored node and the new link. It is
+// global: a test that sets it must not run in parallel with other tests.
 var duplicateHook func(n, other *Node, link *Link)
 
 func (n *Node) CreateNewToOldThreadIndexMap(other *Node) map[int]int {
@@ -1385,6 +1392,10 @@ func mergeCollapsedLink(top *Link, cur *Link) *Link {
 		Owner:          top.Owner,
 		ReqId:          top.ReqId,
 		Weight:         linkWeight(top) * linkWeight(cur),
+		// A collapsed step is never stored, so neither link has been
+		// deduplicated yet and both renamings are nil; compose them anyway
+		// so the merged link keeps the invariant if that changes.
+		SymRename: cur.SymRename.then(top.SymRename),
 	}
 	merged.Choices = make([]string, 0, len(top.Choices)+1)
 	merged.Choices = append(merged.Choices, top.Choices...)

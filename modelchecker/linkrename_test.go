@@ -1,6 +1,7 @@
 package modelchecker
 
 import (
+	"bytes"
 	"fmt"
 	"math/rand"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/lib"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.starlark.net/starlark"
 	"google.golang.org/protobuf/proto"
@@ -265,4 +267,58 @@ func TestDuplicateRenamingFromCanonicalMaps(t *testing.T) {
 			img[get(x)] = true
 		}
 	}
+}
+
+// TestFailureTraceThroughCheckerAndFold runs the checker on a spec whose
+// liveness loop is a self loop that swaps two ids through a choice link,
+// then prints the counterexample as the console does: canonicalization,
+// deduplication, the choice link, folding and printing together. The
+// printed Pass must hand the token to the id it chose, folded or not.
+func TestFailureTraceThroughCheckerAndFold(t *testing.T) {
+	base := "."
+	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
+		base = filepath.Join(dir, "_main", "modelchecker")
+	}
+	defer lib.RestoreGlobalRefs(lib.SnapshotGlobalRefs())
+	file, err := readAstFromFile(filepath.Join(base, "testdata", "liveness", "symmetry", "SwapChoice.json"))
+	require.NoError(t, err)
+	noDeadlock := false
+	cfg := &ast.StateSpaceOptions{Options: &ast.Options{MaxActions: 10}, DeadlockDetection: &noDeadlock}
+	p := NewProcessor([]*ast.File{file}, cfg, false, 0, "", "", false, nil, nil, "")
+	root, _, err := p.Start()
+	require.NoError(t, err)
+	nodes, _, _, _ := GetAllNodes(root, 10)
+	path, inv, err := CheckStrictLivenessScc(root, nodes)
+	require.NoError(t, err)
+	require.NotNil(t, inv)
+	renamed := false
+	for _, l := range path {
+		renamed = renamed || l.SymRename != nil
+	}
+	require.True(t, renamed, "the loop should go through a renamed link")
+
+	var folded bytes.Buffer
+	WriteFailurePathStates(&folded, FoldChoiceStepsLines(path))
+	assert.Equal(t, `------
+Init
+    holder=id0
+--
+state: {"done":false,"holder":"id0","ids":["id0","id1"]}
+------
+Pass
+    v=id1
+--
+state: {"done":false,"holder":"id1","ids":["id0","id1"]}
+------
+`, folded.String())
+
+	// Unfolded, the same states print, with the choice as its own link.
+	var unfolded bytes.Buffer
+	WriteFailurePathStates(&unfolded, path)
+	lastState := func(s string) string {
+		i := strings.LastIndex(s, "state: ")
+		return s[i : i+strings.Index(s[i:], "\n")]
+	}
+	assert.Equal(t, lastState(folded.String()), lastState(unfolded.String()))
+	assert.Contains(t, unfolded.String(), "Any:v=id1")
 }

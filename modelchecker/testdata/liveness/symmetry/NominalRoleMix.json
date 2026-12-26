@@ -263,7 +263,7 @@
                 },
                 "end": {
                   "line": 22,
-                  "column": 42
+                  "column": 44
                 }
               },
               "loopVars": [
@@ -274,11 +274,11 @@
                 "sourceInfo": {
                   "start": {
                     "line": 22,
-                    "column": 18
+                    "column": 20
                   },
                   "end": {
                     "line": 22,
-                    "column": 42
+                    "column": 44
                   }
                 },
                 "pyExpr": "[c.sess for c in clients]"
@@ -397,7 +397,7 @@
                 },
                 "end": {
                   "line": 27,
-                  "column": 62
+                  "column": 64
                 }
               },
               "loopVars": [
@@ -408,11 +408,11 @@
                 "sourceInfo": {
                   "start": {
                     "line": 27,
-                    "column": 18
+                    "column": 20
                   },
                   "end": {
                     "line": 27,
-                    "column": 62
+                    "column": 64
                   }
                 },
                 "pyExpr": "[c.sess for c in clients if c.sess != active]"

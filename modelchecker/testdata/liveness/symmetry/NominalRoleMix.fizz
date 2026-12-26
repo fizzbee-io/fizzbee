@@ -19,12 +19,12 @@ action Init:
     clients = bag()
     for i in range(2):
         clients.add(Client())
-    active = any [c.sess for c in clients]
+    active = oneof [c.sess for c in clients]
     done = False
 
 atomic action Rotate:
     require not done
-    active = any [c.sess for c in clients if c.sess != active]
+    active = oneof [c.sess for c in clients if c.sess != active]
 
 eventually always assertion Done:
     return done

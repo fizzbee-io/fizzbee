@@ -200,3 +200,20 @@ func TestRenameLabel(t *testing.T) {
 	}
 	assert.Equal(t, "Worker#0.Work", renameLabel("Worker#0.Work", nil))
 }
+
+// Folding a step into its choice composes their renamings, and the
+// choice's label moves into the frame of the state the step left.
+func TestFoldComposesRenamings(t *testing.T) {
+	stored := starlark.StringDict{"holder": nominal("id", 0)}
+	step := traceStep(t, "Pass", stored)
+	step.SymRename = SymRenaming{"id": {0: 1, 1: 0}}
+	choice := traceStep(t, "Any:v=id1", stored)
+	folded := FoldChoiceStepsLines([]*Link{traceStep(t, "Init", stored), step, choice})
+	require.Len(t, folded, 2)
+	assert.Contains(t, folded[1].Name, "v=id0")
+	assert.Equal(t, SymRenaming{"id": {0: 1, 1: 0}}, folded[1].SymRename)
+
+	choice.SymRename = SymRenaming{"id": {0: 1, 1: 0}}
+	folded = FoldChoiceStepsLines([]*Link{traceStep(t, "Init", stored), step, choice})
+	assert.Nil(t, folded[1].SymRename, "two swaps compose to the identity")
+}

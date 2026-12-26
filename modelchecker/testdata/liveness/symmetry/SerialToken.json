@@ -6,18 +6,18 @@
       "column": 1
     },
     "end": {
-      "line": 35
+      "line": 37
     }
   },
   "invariants": [
     {
       "sourceInfo": {
         "start": {
-          "line": 33,
+          "line": 35,
           "column": 1
         },
         "end": {
-          "line": 35
+          "line": 37
         }
       },
       "name": "Done",
@@ -28,11 +28,11 @@
       "block": {
         "sourceInfo": {
           "start": {
-            "line": 34,
+            "line": 36,
             "column": 5
           },
           "end": {
-            "line": 35
+            "line": 37
           }
         },
         "flow": "FLOW_ATOMIC",
@@ -40,21 +40,21 @@
           {
             "sourceInfo": {
               "start": {
-                "line": 34,
+                "line": 36,
                 "column": 5
               },
               "end": {
-                "line": 35
+                "line": 37
               }
             },
             "returnStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 34,
+                  "line": 36,
                   "column": 5
                 },
                 "end": {
-                  "line": 34,
+                  "line": 36,
                   "column": 15
                 }
               },
@@ -62,11 +62,11 @@
               "expr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 34,
+                    "line": 36,
                     "column": 12
                   },
                   "end": {
-                    "line": 34,
+                    "line": 36,
                     "column": 15
                   }
                 },
@@ -87,7 +87,7 @@
           "column": 1
         },
         "end": {
-          "line": 28
+          "line": 30
         }
       },
       "name": "Init",
@@ -102,7 +102,7 @@
             "column": 5
           },
           "end": {
-            "line": 28
+            "line": 30
           }
         },
         "flow": "FLOW_ATOMIC",
@@ -276,7 +276,8 @@
                 "column": 5
               },
               "end": {
-                "line": 28
+                "line": 26,
+                "column": 4
               }
             },
             "anyStmt": {
@@ -286,65 +287,78 @@
                   "column": 5
                 },
                 "end": {
-                  "line": 28
+                  "line": 25,
+                  "column": 21
                 }
               },
               "loopVars": [
                 "w"
               ],
               "pyExpr": "workers",
-              "block": {
-                "sourceInfo": {
-                  "start": {
-                    "line": 26,
-                    "column": 9
-                  },
-                  "end": {
-                    "line": 28
-                  }
-                },
-                "stmts": [
-                  {
-                    "sourceInfo": {
-                      "start": {
-                        "line": 26,
-                        "column": 9
-                      },
-                      "end": {
-                        "line": 28
-                      }
-                    },
-                    "pyStmt": {
-                      "sourceInfo": {
-                        "start": {
-                          "line": 26,
-                          "column": 9
-                        },
-                        "end": {
-                          "line": 26,
-                          "column": 26
-                        }
-                      },
-                      "code": "w.has_token = True"
-                    }
-                  }
-                ]
-              },
               "iterExpr": {
                 "sourceInfo": {
                   "start": {
                     "line": 25,
-                    "column": 14
+                    "column": 15
                   },
                   "end": {
                     "line": 25,
-                    "column": 20
+                    "column": 21
                   }
                 },
                 "pyExpr": "workers"
               },
               "targetKind": "ANY_TARGET_KIND_NAME",
               "choiceVar": "w"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 26,
+                "column": 5
+              },
+              "end": {
+                "line": 28,
+                "column": 4
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 26,
+                  "column": 5
+                },
+                "end": {
+                  "line": 26,
+                  "column": 22
+                }
+              },
+              "code": "w.has_token = True"
+            }
+          },
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 28,
+                "column": 5
+              },
+              "end": {
+                "line": 30
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 28,
+                  "column": 5
+                },
+                "end": {
+                  "line": 28,
+                  "column": 12
+                }
+              },
+              "code": "w = None"
             }
           }
         ]
@@ -353,11 +367,11 @@
     {
       "sourceInfo": {
         "start": {
-          "line": 28,
+          "line": 30,
           "column": 1
         },
         "end": {
-          "line": 33
+          "line": 35
         }
       },
       "name": "Pass",
@@ -368,11 +382,11 @@
       "block": {
         "sourceInfo": {
           "start": {
-            "line": 29,
+            "line": 31,
             "column": 5
           },
           "end": {
-            "line": 33
+            "line": 35
           }
         },
         "flow": "FLOW_ATOMIC",
@@ -380,22 +394,22 @@
           {
             "sourceInfo": {
               "start": {
-                "line": 29,
+                "line": 31,
                 "column": 5
               },
               "end": {
-                "line": 30,
+                "line": 32,
                 "column": 4
               }
             },
             "requireStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 29,
+                  "line": 31,
                   "column": 5
                 },
                 "end": {
-                  "line": 29,
+                  "line": 31,
                   "column": 20
                 }
               },
@@ -403,11 +417,11 @@
               "conditionExpr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 29,
+                    "line": 31,
                     "column": 13
                   },
                   "end": {
-                    "line": 29,
+                    "line": 31,
                     "column": 20
                   }
                 },
@@ -418,21 +432,21 @@
           {
             "sourceInfo": {
               "start": {
-                "line": 30,
+                "line": 32,
                 "column": 5
               },
               "end": {
-                "line": 33
+                "line": 35
               }
             },
             "forStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 30,
+                  "line": 32,
                   "column": 5
                 },
                 "end": {
-                  "line": 33
+                  "line": 35
                 }
               },
               "loopVars": [
@@ -442,32 +456,32 @@
               "block": {
                 "sourceInfo": {
                   "start": {
-                    "line": 31,
+                    "line": 33,
                     "column": 9
                   },
                   "end": {
-                    "line": 33
+                    "line": 35
                   }
                 },
                 "stmts": [
                   {
                     "sourceInfo": {
                       "start": {
-                        "line": 31,
+                        "line": 33,
                         "column": 9
                       },
                       "end": {
-                        "line": 33
+                        "line": 35
                       }
                     },
                     "pyStmt": {
                       "sourceInfo": {
                         "start": {
-                          "line": 31,
+                          "line": 33,
                           "column": 9
                         },
                         "end": {
-                          "line": 31,
+                          "line": 33,
                           "column": 37
                         }
                       },
@@ -479,11 +493,11 @@
               "iterExpr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 30,
+                    "line": 32,
                     "column": 14
                   },
                   "end": {
-                    "line": 30,
+                    "line": 32,
                     "column": 20
                   }
                 },
