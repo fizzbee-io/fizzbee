@@ -8,6 +8,8 @@ from parser.FizzParser import FizzParser
 from parser.FizzParserVisitor import FizzParserVisitor
 import proto.fizz_ast_pb2 as ast
 from parser import oneof_target
+from parser import removed_syntax
+from parser.errors import FizzSyntaxError
 
 
 class BuildAstVisitor(FizzParserVisitor):
@@ -886,6 +888,17 @@ class BuildAstVisitor(FizzParserVisitor):
         print("visitFlow_stmt block", block)
         return block
 
+    # Visit a parse tree produced by FizzParser#labeled_block_stmt.
+    # `txn:`. The flow is left unknown, so the block inherits
+    # the flow of its enclosing scope.
+    def visitLabeled_block_stmt(self, ctx:FizzParser.Labeled_block_stmtContext):
+        # Keep a lone nested block nested: its own flow (say atomic), or its
+        # own label, must not be replaced by this label's block.
+        block = self.visitSuite(ctx.indented_block(), unwrap=False)
+        block.flow = ast.Flow.FLOW_UNKNOWN  # a label always inherits the flow
+        block.labels.append(ctx.NAME().getText())
+        return block
+
     # Visit a parse tree produced by FizzParser#labeled_stmt.
     def visitLabeled_stmt(self, ctx:FizzParser.Labeled_stmtContext):
         print("\n\nvisitLabeled_stmt",ctx.__class__.__name__)
@@ -917,7 +930,14 @@ class BuildAstVisitor(FizzParserVisitor):
         raise Exception("visitLabeled_stmt childProto (unknown) type", childProto.__class__.__name__, dir(childProto), childProto)
 
     # Visit a parse tree produced by FizzParser#suite.
-    def visitSuite(self, ctx:FizzParser.SuiteContext):
+    def visitSuite(self, ctx, unwrap=True):
+        # A suite is a simple_stmt or an indented_block; read the block's
+        # statements directly. A labeled block passes its indented_block here.
+        # unwrap: a suite whose only statement is a block (say `atomic:`)
+        # returns that block itself, so `action A:` + `atomic:` is one block.
+        # A labeled block passes unwrap=False so its inner block stays nested.
+        if isinstance(ctx, FizzParser.SuiteContext) and ctx.indented_block() is not None:
+            ctx = ctx.indented_block()
         print("\n\nvisitSuite",ctx.__class__.__name__)
         print("visitSuite\n",ctx.getText())
         block = ast.Block(source_info=get_source_info(ctx))
@@ -952,7 +972,7 @@ class BuildAstVisitor(FizzParserVisitor):
                 print("visitSuite child (unknown) type",child.__class__.__name__, dir(child))
                 raise Exception("visitSuite child (unknown) type")
         print("visitSuite block", block)
-        if len(block.stmts) == 1 and block.stmts[0].block is not None and block.stmts[0].block.ByteSize() > 0:
+        if unwrap and len(block.stmts) == 1 and block.stmts[0].block is not None and block.stmts[0].block.ByteSize() > 0:
             print("visitSuite block.stmts[0].block", block.stmts[0].block, block.stmts[0].block.__class__.__name__)
             return block.stmts[0].block
         return block
@@ -1156,57 +1176,31 @@ class BuildAstVisitor(FizzParserVisitor):
         return branch
 
     # Visit a parse tree produced by FizzParser#any_stmt.
+    # The loop-like `oneof x in xs:` / `any x in xs:` was removed in 2.0. The
+    # grammar still matches it, so it fails here with a migration hint
+    # instead of parsing as some other construct.
     def visitAny_stmt(self, ctx:FizzParser.Any_stmtContext):
-        print("\n\nvisitAny_stmt",ctx.__class__.__name__)
-        print("visitAny_stmt\n",ctx.getText())
-        any_stmt = ast.AnyStmt(source_info=get_source_info(ctx))
-        for i, child in enumerate(ctx.getChildren()):
-            print()
-            print("visitAny_stmt child index",i,child.getText())
-            if hasattr(child, 'toStringTree'):
-                if isinstance(child, FizzParser.ExprlistContext):
-                    any_stmt.loop_vars.extend(self.visitExprlist(child))
-                    continue
-                if isinstance(child, FizzParser.TestlistContext):
-                    any_stmt.py_expr = self.get_py_str(child)
-                    any_stmt.iter_expr.py_expr = any_stmt.py_expr
-                    any_stmt.iter_expr.source_info.CopyFrom(get_source_info(child))
-                    continue
-
-                self.log_childtree(child)
-                childProto = self.visit(child)
-                print("visitAny_stmt childProto",childProto)
-                if isinstance(childProto, ast.Block):
-                    any_stmt.block.CopyFrom(childProto)
-                else:
-                    print("visitAny_stmt childProto",childProto)
-                    raise Exception("visitAny_stmt childProto (unknown) type", childProto.__class__.__name__, dir(childProto), childProto)
-            elif hasattr(child, 'getSymbol'):
-                if (child.getSymbol().type == FizzParser.LINE_BREAK
-                        or child.getSymbol().type == FizzParser.COLON
-                        or child.getSymbol().type == FizzParser.INDENT
-                        or child.getSymbol().type == FizzParser.ONEOF
-                        or child.getSymbol().type == FizzParser.IN
-                ):
-                    continue
-                if child.getSymbol().type == FizzParser.ANY:
-                    import sys
-                    print("DeprecationWarning: 'any VAR in COLLECTION:' is deprecated, use 'oneof VAR in COLLECTION:' instead", file=sys.stderr)
-                    continue
-                self.log_symbol(child)
-            else:
-                print("visitAny_stmt child (unknown) type",child.__class__.__name__, dir(child))
-                raise Exception("visitAny_stmt child (unknown) type")
-
-        oneof_target.fill_target_info(any_stmt, is_block=True)
-        print("visitAny_stmt any_stmt", any_stmt)
-        return any_stmt
-
+        raise FizzSyntaxError(removed_syntax.block_choice_error(
+            ctx.start.line,
+            keyword="any" if ctx.ANY() is not None else "oneof",
+            fairness=self.get_py_str(ctx.fairness()) if ctx.fairness() is not None else "",
+            targets=self.get_py_str(ctx.exprlist()),
+            collection=self.get_py_str(ctx.testlist())))
 
     # Visit a parse tree produced by FizzParser#any_assign_stmt.
     def visitAny_assign_stmt(self, ctx:FizzParser.Any_assign_stmtContext):
         print("\n\nvisitAny_assign_stmt",ctx.__class__.__name__)
         print("visitAny_assign_stmt\n",ctx.getText())
+        if ctx.ANY() is not None:
+            # `x = any xs` was the deprecated alias of `x = oneof xs`. It stays
+            # an error (not the builtin) in 2.0, so that `x = any(...)` can't
+            # silently start assigning True or False.
+            rest = self.input_stream.getText(ctx.ANY().getSymbol().stop + 1, ctx.stop.stop).strip()
+            raise FizzSyntaxError(removed_syntax.any_assign_error(
+                ctx.start.line,
+                targets=self.get_py_str(ctx.exprlist()),
+                fairness=self.get_py_str(ctx.fairness()) if ctx.fairness() is not None else "",
+                rest=rest))
         any_stmt = ast.AnyStmt(source_info=get_source_info(ctx))
         has_condition = False
         for i, child in enumerate(ctx.getChildren()):
@@ -1250,16 +1244,12 @@ class BuildAstVisitor(FizzParserVisitor):
                         or child.getSymbol().type == FizzParser.ONEOF
                 ):
                     continue
-                if child.getSymbol().type == FizzParser.ANY:
-                    import sys
-                    print("DeprecationWarning: 'VAR = any COLLECTION' is deprecated, use 'VAR = oneof COLLECTION' instead", file=sys.stderr)
-                    continue
                 self.log_symbol(child)
             else:
                 print("visitAny_assign_stmt child (unknown) type",child.__class__.__name__, dir(child))
                 raise Exception("visitAny_assign_stmt child (unknown) type")
 
-        oneof_target.fill_target_info(any_stmt, is_block=False)
+        oneof_target.fill_target_info(any_stmt)
         print("visitAny_assign_stmt any_stmt", any_stmt)
         return any_stmt
 

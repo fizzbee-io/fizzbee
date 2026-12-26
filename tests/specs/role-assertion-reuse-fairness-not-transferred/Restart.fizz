@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+---
+# The other direction: fairness doesn't pass from a deleted instance to a
+# new one with the same id. Restart replaces the runner, forever if it
+# likes, and ids are reused (the loop alternates 0 and 1). No single
+# incarnation stays alive through the loop, so none of them owes Finish,
+# even strongly fair, and a run that keeps restarting before any finish
+# is fair: every instance's SomeoneFinishes fails. If fairness passed to
+# the next incarnation with the id, TaskRunner#0.Finish would be enabled
+# infinitely often, the loop would be excluded, and it would PASS.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair<strong> action Finish:
+        require self.status == "running"
+        self.status = "done"
+        finished = True
+
+    assertion SomeoneFinishes:
+        return eventually finished
+
+action Init:
+    finished = False
+    runner = TaskRunner()
+
+atomic fair action Restart:
+    require not finished
+    runner = TaskRunner()

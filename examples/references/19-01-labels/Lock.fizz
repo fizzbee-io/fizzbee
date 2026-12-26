@@ -1,0 +1,80 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 3
+---
+# Example 19-01: Block labels and the threads module
+# A lock taken by up to three concurrent threads, with no in_cs or waiting
+# variables: the properties ask where the threads are instead.
+# Demonstrates: block labels, import threads, threads.inside, threads.at,
+# .count(), .cardinality(), bool(group)
+#
+# A label names a block (`cs:` below); it inherits the enclosing flow and
+# adds no state. A query path is "Action.label", "Role.Action.label" for
+# a role, or just "Action" for the whole action.
+#
+# threads.inside(path) is the group of threads inside the block: entered,
+# not yet finished. threads.at(path) is the group of threads about to enter
+# it: their next step starts the block. A thread waiting for the lock is at
+# acquire: its next step is the require that is blocked. A thread that has
+# just taken the lock is at cs until its next step enters it.
+#
+# A group is not a bool or an int. Ask it:
+#   bool(g)          is any thread there
+#   g.count()        how many (an error if capped threads stand for MANY)
+#   g.cardinality()  0, 1 or MANY
+# Compare its answers, not the group: threads.inside(p) == True is always
+# False, because Starlark compares values of different types as unequal.
+# Write bool(threads.inside(p)) == x. Groups can't be kept in a variable
+# across a yield.
+
+import threads
+
+action Init:
+    locked = False
+
+serial action UseResource:
+    # pass alone is not a yield point, so each placeholder step is wrapped in
+    # atomic: to make it one.
+    atomic:
+        pass  # remainder: work outside the critical section
+    acquire:
+        require not locked  # a guard, not a yield point: the next line runs in the same step
+        locked = True
+    # Two steps, so other threads can run while one is inside cs. A one-step
+    # block is never seen from inside: it is entered and finished at once.
+    cs:
+        atomic:
+            pass  # critical section, first step
+        atomic:
+            pass  # critical section, second step
+    release:
+        locked = False
+
+# Safety without an in_cs counter.
+always assertion MutualExclusion:
+    return threads.inside("UseResource.cs").count() <= 1
+
+# A thread inside the critical section has taken the lock.
+always assertion InsideCsImpliesLocked:
+    return locked or not threads.inside("UseResource.cs")
+
+# The converse too: locked is True exactly when some thread holds the lock.
+# The lock is held for longer than the critical section: a thread that has
+# just taken it is at cs, and a thread that has left cs is at release until
+# it runs it.
+always assertion LockedIffSomeThreadHoldsLock:
+    some_thread_holds_lock = (bool(threads.at("UseResource.cs")) or
+                              bool(threads.inside("UseResource.cs")) or
+                              bool(threads.at("UseResource.release")))
+    return locked == some_thread_holds_lock
+
+# Reached: two threads wait while one holds the lock.
+exists assertion TwoWaitingWhileLocked:
+    return threads.at("UseResource.acquire").count() == 2 and locked
+
+# cardinality() works with any number of threads; with capped threads
+# (max_concurrent_actions: -1) it is the only safe way to count.
+exists assertion ManyWaiting:
+    return threads.at("UseResource.acquire").cardinality().is_many()

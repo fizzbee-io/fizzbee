@@ -1,0 +1,15 @@
+Model checking tests/specs/labels-inside-extracted-calls/Rule.json
+configFileName: tests/specs/labels-inside-extracted-calls/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:1 crash_on_yield:false} deadlock_detection:false
+Nodes: 56, queued: 0, elapsed: 2.300022ms
+Peak (new): queue=6 pendingActionStarts=3
+Time taken for model checking: 2.45676ms
+Writen graph dotfile: tests/specs/labels-inside-extracted-calls/out/run_2026-12-02_03-27-54/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/labels-inside-extracted-calls/out/run_2026-12-02_03-27-54/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 56 Unique states: 56
+IsLive: true
+Time taken to check liveness: 1.353106ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/labels-inside-extracted-calls/out/run_2026-12-02_03-27-54

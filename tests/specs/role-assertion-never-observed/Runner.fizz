@@ -1,0 +1,21 @@
+---
+deadlock_detection: false
+action_options:
+    "Blip":
+        max_actions: 1
+---
+# Blip creates a runner and deletes it inside one atomic action, so the
+# runner is never in a state between actions. Its assertion is skipped.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = None
+
+atomic action Blip:
+    runner = TaskRunner()
+    runner = None

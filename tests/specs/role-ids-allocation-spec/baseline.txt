@@ -1,0 +1,13 @@
+Model checking tests/specs/role-ids-allocation-spec/Allocation.json
+configFileName: tests/specs/role-ids-allocation-spec/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:4  max_concurrent_actions:1}  deadlock_detection:false
+Nodes: 2016, queued: 0, elapsed: 188.353288ms
+Peak (new): queue=175 pendingActionStarts=1
+Time taken for model checking: 188.595175ms
+Skipping dotfile generation. Too many Nodes: 2016
+Valid Nodes: 2016 Unique states: 254
+IsLive: true
+Time taken to check liveness: 6.516502ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-ids-allocation-spec/out/run_2026-12-08_03-27-18

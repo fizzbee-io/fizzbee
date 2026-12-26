@@ -27,14 +27,16 @@ import (
 //   - a RoleStub no longer shares an encoding with anything else.
 //   - a non-string dict key no longer shares an encoding with the string of
 //     its text (JSON spelled an int key 1 and a string key "1" alike).
+//   - a model/symmetric value no longer shares an encoding with the string
+//     of its text, nor with another value whose name and number spell the
+//     same text (N1 number 0 and N number 10 are both "N10").
 //
 // Deliberately kept identical to the JSON partition:
 //   - list, tuple and range encode alike; set, genericset and bag encode
 //     alike; dict, genericmap, struct and record encode alike (string-keyed
 //     maps); string and bytes encode alike.
-//   - a role in value position encodes as its reference string, a
-//     model/symmetric value as its full string, so each still collides with
-//     the string of the same text.
+//   - a role in value position encodes as its reference string, so it
+//     still collides with the string of the same text.
 type StateEncoder struct {
 	buf     []byte
 	scratch []byte
@@ -44,6 +46,10 @@ type StateEncoder struct {
 	// path holds the containers being written, outermost first, so that a
 	// value that contains itself is written as a reference back up the path.
 	path []starlark.Value
+	// roles, when set, collects every role written in value position (and
+	// through a RoleStub): the roles the encoded part of the state refers
+	// to. See CollectRoles.
+	roles map[*Role]bool
 }
 
 type segment struct{ start, end int }
@@ -63,6 +69,10 @@ const (
 	tagSegment byte = 'G'
 	tagOther   byte = 'X'
 	tagCard    byte = 'K'
+	tagModel   byte = 'V'
+	// tagPopulation marks cardinality.many's population, which behaves
+	// differently from a set or bag holding the same elements.
+	tagPopulation byte = 'P'
 	tagCycle   byte = 'R'
 )
 
@@ -74,11 +84,25 @@ func NewStateEncoder() *StateEncoder {
 	e := encoderPool.Get().(*StateEncoder)
 	e.buf = e.buf[:0]
 	e.segs = e.segs[:0]
+	e.roles = nil
 	e.path = e.path[:0]
 	return e
 }
 
+// CollectRoles makes the encoder add to roles every role it writes from
+// now on, in value position or through a RoleStub, so the process hash can
+// tell which roles the state still refers to without a second walk.
+func (e *StateEncoder) CollectRoles(roles map[*Role]bool) { e.roles = roles }
+
+// NoteRole records r as referred to, when the encoder collects roles.
+func (e *StateEncoder) NoteRole(r *Role) {
+	if e.roles != nil && r != nil {
+		e.roles[r] = true
+	}
+}
+
 func (e *StateEncoder) Release() {
+	e.roles = nil
 	if cap(e.buf) > 1<<20 {
 		// Don't keep huge buffers alive in the pool.
 		e.buf = make([]byte, 0, 4096)
@@ -246,11 +270,12 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 	case *Role:
 		// Same as the JSON text: a role in value position is just its
 		// reference; the role's own state is hashed with the process roles.
+		e.NoteRole(x)
 		e.WriteTaggedString(x.RefString())
 	case *SymmetricValue:
-		e.WriteTaggedString(x.FullString())
+		e.writeModelValue(&x.ModelValue)
 	case *ModelValue:
-		e.WriteTaggedString(x.FullString())
+		e.writeModelValue(x)
 	case *CardinalityCounter:
 		e.buf = append(e.buf, tagCard, x.ValueCode())
 	case *Struct:
@@ -268,6 +293,7 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 		})
 		e.leave()
 	case *RoleStub:
+		e.NoteRole(x.Role)
 		e.buf = append(e.buf, tagStub)
 		e.WriteString(x.Role.RefStringShort())
 		e.WriteString(x.Channel.RefStringShort())
@@ -280,7 +306,10 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 		e.WriteString(x.Domain.Name)
 		e.WriteInt64(int64(x.Left))
 		e.WriteInt64(int64(x.Right))
-		e.buf = append(e.buf, boolByte(x.IsHead), boolByte(x.IsTail))
+		e.buf = append(e.buf, boolByte(x.IsHead), boolByte(x.IsTail), boolByte(x.IsPoint), boolByte(x.Resolved))
+		if x.Resolved {
+			e.WriteInt64(x.ResolvedID)
+		}
 	case *starlark.Function:
 		// Rare in state, so it shares the JSON encoding rather than having
 		// its own: source position, defaults and captured values.
@@ -310,6 +339,12 @@ func (e *StateEncoder) WriteValue(v starlark.Value, depth int) {
 	}
 }
 
+func (e *StateEncoder) writeModelValue(m *ModelValue) {
+	e.buf = append(e.buf, tagModel)
+	e.WriteString(m.prefix)
+	e.WriteInt64(m.id)
+}
+
 func boolByte(b bool) byte {
 	if b {
 		return 1
@@ -328,12 +363,16 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 		for _, el := range elems {
 			e.WriteValue(el, depth+1)
 		}
-	case "set", "genericset", "bag":
+	case "set", "genericset", "bag", "population":
 		if !e.enter(v) {
 			return
 		}
 		elems := collect(v)
-		e.buf = append(e.buf, tagSet)
+		if v.Type() == "population" {
+			e.buf = append(e.buf, tagPopulation)
+		} else {
+			e.buf = append(e.buf, tagSet)
+		}
 		e.buf = binary.AppendUvarint(e.buf, uint64(len(elems)))
 		e.sortedEntries(len(elems), func(emit func()) {
 			for _, el := range elems {
@@ -380,6 +419,9 @@ func (e *StateEncoder) writeByType(v starlark.Value, depth int) {
 }
 
 func collect(v starlark.Value) []starlark.Value {
+	if p, ok := v.(*Population); ok {
+		return p.Elems()
+	}
 	iter := v.(starlark.Iterable).Iterate()
 	defer iter.Done()
 	var x starlark.Value
@@ -435,4 +477,8 @@ func (e *StateEncoder) WriteRole(r *Role) {
 	e.WriteInt64(r.GetRef())
 	e.WriteValue(r.Params, 0)
 	e.WriteValue(r.Fields, 0)
+	if r.Copies != nil {
+		// Ordinary roles hash exactly as before; a group adds its count.
+		e.WriteUvarint(uint64(r.Copies.ValueCode()) + 1)
+	}
 }

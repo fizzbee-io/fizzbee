@@ -1,0 +1,63 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 3
+---
+# threads.of(before) and threads.of(after) in transition assertions, on the
+# textbook lock. BUGGY drops the lock check, and EnterCsOnlyWhenFree must
+# then fail: it can only fail if threads.of(before) really reads the before
+# state.
+
+import threads
+
+BUGGY = True
+
+action Init:
+    locked = False
+
+serial action UseResource:
+    atomic:
+        pass  # remainder
+    acquire:
+        require BUGGY or not locked
+        locked = True
+    cs:
+        atomic:
+            pass
+        atomic:
+            pass
+    release:
+        locked = False
+
+# A step that moves a thread into cs starts with no thread inside it.
+transition assertion EnterCsOnlyWhenFree(before, after):
+    was = threads.of(before).inside("UseResource.cs").count()
+    now = threads.of(after).inside("UseResource.cs").count()
+    entered = now > was
+    return not entered or was == 0
+
+# The thread that enters cs comes from at cs: entering moves one thread from
+# at cs to inside it.
+transition assertion EnterCsFromAtCs(before, after):
+    b = threads.of(before)
+    a = threads.of(after)
+    if a.inside("UseResource.cs").count() > b.inside("UseResource.cs").count():
+        return a.at("UseResource.cs").count() == b.at("UseResource.cs").count() - 1
+    return True
+
+# Releasing the lock is done by a thread that was at release.
+transition assertion ReleaseFromAtRelease(before, after):
+    if before.locked and not after.locked:
+        return bool(threads.of(before).at("UseResource.release"))
+    return True
+
+# Bare queries read the after state.
+transition assertion BareIsAfter(before, after):
+    a = threads.of(after)
+    return (bool(threads.inside("UseResource.cs")) == bool(a.inside("UseResource.cs"))
+            and threads.at("UseResource.acquire").cardinality() == a.at("UseResource.acquire").cardinality()
+            and len(threads.all()) == len(a.all()))
+
+exists assertion SomeoneInside:
+    return bool(threads.inside("UseResource.cs"))

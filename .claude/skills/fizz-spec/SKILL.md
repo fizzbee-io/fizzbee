@@ -124,7 +124,8 @@ role Server:
 
 **Key rules:**
 - `self.*` = role state; local vars are not part of state
-- `self.__id__` = auto-generated unique ID (read-only)
+- `self.__id__` = auto-generated ID (read-only); unique among live instances, reused after deletion
+- `self.__deleted__` is reserved (read-only, see "Assertions inside a role")
 - Functions can only be called from atomic context or inside roles
 - `result = role.fn()` works; `self.x = role.fn()` crashes — use a local var first
 
@@ -157,11 +158,11 @@ x = oneof range(10)            # pick one integer 0..9
 x = oneof items                # pick one element from collection
 # Note: oneof on empty collection disables the action
 
-oneof x in items:              # for-each style: pick one x, execute body
-    process(x)
+x = oneof items if x > 0       # pick only among elements that qualify
 
-# `any` is a deprecated alias for `oneof` (emits DeprecationWarning)
-x = any items                  # old form — still works but deprecated
+# Removed in FizzBee 2.0 (parse errors): `x = any items`, and the loop-like
+# `oneof x in items:` / `any x in items:` (a choice, never a loop).
+# `any(...)` is only Python's builtin; assign it with `x = bool(any(...))`.
 ```
 
 ### Assertions
@@ -184,6 +185,30 @@ eventually always assertion Stabilizes:  # eventually stable (needs fairness)
 always eventually assertion Progresses: # always makes progress (needs strong fairness)
     return processed > 0
 ```
+
+**Assertions inside a role** are checked per instance, with `self` the
+instance. Only temporal ones are accepted there: formulas (`leadsto`,
+`until`, `unless`, ...) and prefixed `always eventually` /
+`eventually always`. Prefixed `always`, `exists` and `transition` inside a
+role are rejected; write those at the top level and loop over instances.
+
+```python
+role TaskRunner:
+    assertion FinishesUnlessDeleted:   # checked from each instance's creation
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+```
+
+- The check starts at the step that creates the instance; earlier states
+  don't count (also for safety formulas such as `unless`).
+- An instance is deleted when nothing reaches it anymore (globals, other
+  roles, messages, action return values, a running thread's locals).
+  After that, `self` keeps the values it had at deletion and
+  `self.__deleted__` is `True`; globals keep changing. Add `or self.__deleted__` if deletion is allowed.
+- A new instance that reuses an old `__id__` is checked separately.
+- Not checked in simulation, and refused with `liveness: eventual`,
+  `liveness: nondeterministic` and `--experimental_no_graph`; not supported
+  on `symmetric` roles or with `possibly`.
+  Example: `examples/references/09-23-role-assertions`.
 
 ### Symmetry Reduction
 
@@ -254,10 +279,12 @@ Cross-role function calls can also be lost (message loss simulation) — model c
 3. **Role Init ordering**: create globals before creating roles that depend on them
 4. **`require` ≠ assertion**: `require x >= 0` disables action; use `always assertion` for invariants
 5. **Lists break symmetry**: use `bag()` not `[]` to hold symmetric role instances
-6. **`oneof`/`any` on empty**: disables the action (no `require len > 0` needed)
-7. **`any` keyword vs Python `any()` function**: `x = any([cond for ...])` is a parse error — `any` is the deprecated nondeterministic choice keyword. Prefer `oneof` (no collision: `oneof` can't be an identifier). For boolean checks use `all([...])` or `len([x for x in xs if cond]) > 0`.
+6. **`oneof` on empty**: disables the action (no `require len > 0` needed)
+7. **`x = any(...)` is a parse error**: before 2.0 it meant `x = oneof ...`. Use `x = oneof xs` to choose, or `x = bool(any(...))` for the builtin. `any(...)` works as usual in `if`, `require` and `return`.
+7b. **Multi-statement blocks under `parallel` or `oneof` need a modifier**: a `parallel for` body, a `parallel:`/`oneof:` branch, or an `if`/`for`/`while` body inside one, with two or more statements must be wrapped in `serial:`, `atomic:`, `parallel:` or `oneof:`.
 8. **Function calls**: can only call fizz functions from atomic context or inside roles; extract to variable before using in expressions
 9. **`None` works**: use `== None`, not `is None` (no `is` operator)
+10. **A `oneof` choice does not enable an action by itself**: if nothing before the `oneof` in the same step enabled the action, and nothing after it does either (for example a false `if`), that path is treated as disabled, even when the choice assigned a state variable. In `require x == 0; x = oneof [1, 2]; if x == 99: y = 1`, `x = 1` and `x = 2` are never reached. Add `else: pass` to the `if` (or another statement that runs on every path) when such a path should still complete the action.
 
 ---
 

@@ -1,0 +1,19 @@
+Model checking tests/specs/role-assertion-message-param/Handoff.json
+configFileName: tests/specs/role-assertion-message-param/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}  action_options:{key:"Client#0.Send"  value:{max_actions:1}}  deadlock_detection:false
+Nodes: 5, queued: 0, elapsed: 682.107µs
+Peak (new): queue=1 pendingActionStarts=1
+Time taken for model checking: 802.244µs
+Writen graph dotfile: tests/specs/role-assertion-message-param/out/run_2026-12-08_21-52-11/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-message-param/out/run_2026-12-08_21-52-11/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-message-param/out/run_2026-12-08_21-52-11/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-message-param/out/run_2026-12-08_21-52-11/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 5 Unique states: 5
+Checking role assertion Task.Finishes
+IsLive: true
+Time taken to check liveness: 404.826µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-assertion-message-param/out/run_2026-12-08_21-52-11

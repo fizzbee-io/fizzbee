@@ -1,0 +1,15 @@
+Model checking tests/specs/threads-of/Lock.json
+configFileName: tests/specs/threads-of/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:3 crash_on_yield:false} deadlock_detection:false
+Nodes: 19, queued: 0, elapsed: 6.612774ms
+Peak (new): queue=6 pendingActionStarts=3
+Time taken for model checking: 6.99398ms
+Writen graph dotfile: tests/specs/threads-of/out/run_2026-12-02_05-16-55/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/threads-of/out/run_2026-12-02_05-16-55/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 19 Unique states: 19
+IsLive: true
+Time taken to check liveness: 374.826µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/threads-of/out/run_2026-12-02_05-16-55

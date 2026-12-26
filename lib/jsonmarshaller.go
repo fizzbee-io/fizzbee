@@ -135,6 +135,8 @@ func MarshalJSONStarlarkValue(m starlark.Value, depth int) ([]byte, error) {
 		}
 		buf.WriteString("]")
 		return []byte(buf.String()), nil
+	case "population":
+		return MarshalJSONStarlarkValue(starlark.NewList(m.(*Population).Elems()), depth)
 	case "set", "genericset", "bag":
 		iter := m.(starlark.Iterable).Iterate()
 		defer iter.Done()

@@ -1,0 +1,100 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 1
+---
+# Labels whose last statement is a nested block. A thread that has run the
+# label's last step is past the label, not paused on an end-of-block marker
+# inside it (yields drain those markers). Each label has a shadow counter, set
+# by its first step and cleared by its last. Agrees checks them against
+# threads.inside(...).count() in every reachable state.
+
+import threads
+
+action Init:
+    # Each *_count is the shadow counter for the label of the same name.
+    if_last_count = 0
+    loop_last_count = 0
+    in_loop_count = 0
+    oneof_inside_count = 0
+    in_oneof_count = 0
+    oneof_in_last_count = 0
+
+serial action IfLast:
+    # The label ends with an if whose branch is an atomic block.
+    if_last:
+        atomic:
+            if_last_count += 1
+        if if_last_count > 0:
+            atomic:
+                if_last_count -= 1
+        else:
+            atomic:
+                if_last_count -= 1
+    pass
+
+serial action LoopLast:
+    # The label ends with a loop. Each iteration ends on the loop body's end.
+    loop_last:
+        atomic:
+            loop_last_count += 1
+        for i in range(2):
+            atomic:
+                loop_last_count += 0
+        atomic:
+            loop_last_count -= 1
+
+serial action LabelInLoop:
+    # The label is the loop body; it is outside between iterations.
+    for i in range(2):
+        in_loop:
+            atomic:
+                in_loop_count += 1
+            atomic:
+                in_loop_count -= 1
+
+serial action OneofInside:
+    oneof_inside:
+        atomic:
+            oneof_inside_count += 1
+        oneof:
+            atomic:
+                oneof_inside_count -= 1
+            serial:
+                atomic:
+                    oneof_inside_count += 0
+                atomic:
+                    oneof_inside_count -= 1
+
+serial action LabelInOneof:
+    # A label inherits the enclosing flow, and a multi-statement block under
+    # oneof must state its modifier, so the label holds an explicit oneof
+    # that runs exactly one of its two statements.
+    oneof:
+        in_oneof:
+            oneof:
+                atomic:
+                    in_oneof_count += 1
+                    in_oneof_count -= 1
+                atomic:
+                    in_oneof_count += 1
+                    in_oneof_count -= 1
+        atomic:
+            in_oneof_count += 0
+
+serial action OneofInLast:
+    oneof_in_last:
+        atomic:
+            oneof_in_last_count += 1
+        x = oneof [1, 2]
+        atomic:
+            oneof_in_last_count -= 1
+
+always assertion Agrees:
+    return (threads.inside("IfLast.if_last").count() == if_last_count
+        and threads.inside("LoopLast.loop_last").count() == loop_last_count
+        and threads.inside("LabelInLoop.in_loop").count() == in_loop_count
+        and threads.inside("OneofInside.oneof_inside").count() == oneof_inside_count
+        and threads.inside("LabelInOneof.in_oneof").count() == in_oneof_count
+        and threads.inside("OneofInLast.oneof_in_last").count() == oneof_in_last_count)

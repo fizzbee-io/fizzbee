@@ -1,0 +1,48 @@
+Model checking tests/specs/role-assertion-unless/Unless.json
+configFileName: tests/specs/role-assertion-unless/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 4, queued: 0, elapsed: 622.221µs
+Peak (new): queue=1 pendingActionStarts=2
+Time taken for model checking: 743.827µs
+Writen graph dotfile: tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 4 Unique states: 4
+Checking role assertion Task.InPhase
+Checking role assertion Task.Pending
+IsLive: false
+Time taken to check liveness: 630.282µs
+FAILED: Liveness check failed
+Invariant: Task.Pending
+Note: the instance is Task#0, created at step 1 (Init is step 0)
+------
+Init
+--
+state: {"phase":0,"tasks":[]}
+------
+Add
+--
+state: {"phase":1,"tasks":["role Task#0"]}
+Task#0: fields(v = 0)
+------
+Task#0.Bump
+--
+state: {"phase":1,"tasks":["role Task#0"]}
+Task#0: fields(v = 1)
+------
+stutter
+--
+state: {"phase":1,"tasks":["role Task#0"]}
+Task#0: fields(v = 1)
+------
+Writen graph json: tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/error-graph.json
+Writen graph dotfile: tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/error-states.html
+To open: 
+open tests/specs/role-assertion-unless/out/run_2026-12-09_01-29-02/error-states.html

@@ -102,3 +102,26 @@ func TestValidateAssumptions(t *testing.T) {
 	safety := &ast.Invariant{Name: "S", TemporalOperators: []string{"always"}, Block: &ast.Block{}, Assumption: &ast.Assumption{Finite: []string{"Delete"}}}
 	assert.ErrorContains(t, ValidateAssumptions(file(safety)), "only to liveness")
 }
+
+// A role assertion is checked under its @assume too, so it is validated
+// and detected like a top-level one.
+func TestRoleAssertionAssumptions(t *testing.T) {
+	file := func(a *ast.Assumption) *ast.File {
+		inv := &ast.Invariant{Name: "Restored", Formula: &ast.Formula{}, Block: &ast.Block{}, Assumption: a}
+		return &ast.File{
+			Actions: []*ast.Action{{Name: "Init"}, {Name: "Delete"}},
+			Roles: []*ast.Role{{Name: "User", Actions: []*ast.Action{{Name: "Init"}, {Name: "Restore"}},
+				Invariants: []*ast.Invariant{inv}}},
+		}
+	}
+	assert.NoError(t, ValidateAssumptions(file(&ast.Assumption{WeakFair: []string{"User.Restore"}})))
+	assert.True(t, HasAssumptions(file(&ast.Assumption{WeakFair: []string{"User.Restore"}})))
+	assert.False(t, HasAssumptions(file(nil)))
+	assert.ErrorContains(t, ValidateAssumptions(file(&ast.Assumption{WeakFair: []string{"User.Stop"}})),
+		`assertion User.Restored: @assume(weak_fair=...) names "User.Stop", which is not an action`)
+	assert.ErrorContains(t, ValidateAssumptions(file(&ast.Assumption{WeakFair: []string{"Delete"}, Unfair: []string{"Delete"}})), "in both")
+
+	sym := file(&ast.Assumption{StrongFair: []string{"Node.Ping"}})
+	sym.Roles = append(sym.Roles, &ast.Role{Name: "Node", Modifiers: []string{"symmetric"}, Actions: []*ast.Action{{Name: "Ping"}}})
+	assert.Equal(t, []string{"Node.Ping"}, assumedFairSymmetricActions(sym))
+}

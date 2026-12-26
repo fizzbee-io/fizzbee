@@ -1,0 +1,19 @@
+Model checking tests/specs/role-assertion-reuse-fairness-owed/Reuse.json
+configFileName: tests/specs/role-assertion-reuse-fairness-owed/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 5, queued: 0, elapsed: 515.551µs
+Peak (new): queue=2 pendingActionStarts=3
+Time taken for model checking: 595.13µs
+Writen graph dotfile: tests/specs/role-assertion-reuse-fairness-owed/out/run_2026-12-09_01-29-01/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-reuse-fairness-owed/out/run_2026-12-09_01-29-01/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-reuse-fairness-owed/out/run_2026-12-09_01-29-01/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-reuse-fairness-owed/out/run_2026-12-09_01-29-01/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 5 Unique states: 5
+Checking role assertion TaskRunner.SomeoneFinishes
+IsLive: true
+Time taken to check liveness: 421.142µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/role-assertion-reuse-fairness-owed/out/run_2026-12-09_01-29-01

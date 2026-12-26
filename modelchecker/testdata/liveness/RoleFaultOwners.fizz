@@ -1,0 +1,32 @@
+---
+options:
+  crash_on_yield: false
+---
+# A role-owned fair<fault> action whose continuation yields, calls into
+# another role's serial function, and runs a parallel section.
+role Store:
+    action Init:
+        self.n = 0
+
+    serial func Bump():
+        self.n = (self.n + 1) % 2
+        self.n = (self.n + 1) % 2
+
+role Server:
+    action Init:
+        self.up = True
+
+    serial fair<fault> action Glitch:
+        self.up = False
+        store.Bump()
+        parallel:
+            self.up = False
+            self.up = False
+        self.up = True
+
+action Init:
+    store = Store()
+    server = Server()
+
+eventually always assertion StaysUp:
+    return server.up

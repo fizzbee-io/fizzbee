@@ -1,0 +1,16 @@
+# @assume on a role assertion is validated like one on a top-level
+# assertion: naming Finish both weakly fair and unfair is rejected.
+role TaskRunner:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    @assume(weak_fair=["TaskRunner.Finish"], unfair=["TaskRunner.Finish"])
+    assertion Finishes:
+        return self.status == "running" leadsto self.status == "done"
+
+action Init:
+    runner = TaskRunner()

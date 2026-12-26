@@ -1,0 +1,26 @@
+---
+deadlock_detection: false
+---
+# Regression for issue #441: a oneof branch that writes nothing after an
+# earlier write in the same action must still end the action in its own
+# state. The c = False branch used to be dropped as disabled, so NeverBad
+# passed. Expected: FAILED on NeverBad.
+
+action Init:
+    done = False
+    flag = False
+    bad = False
+
+atomic action Go:
+    require not done
+    done = True
+    c = oneof [False, True]
+    if c:
+        flag = True
+
+atomic action Next:
+    if done and not flag:
+        bad = True
+
+always assertion NeverBad:
+    return not bad

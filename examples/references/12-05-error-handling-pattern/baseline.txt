@@ -1,13 +1,15 @@
 Model checking examples/references/12-05-error-handling-pattern/Errors.json
 configFileName: examples/references/12-05-error-handling-pattern/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
-Nodes: 251, queued: 0, elapsed: 11.933226ms
-Peak (new): queue=50 pendingActionStarts=4
-Time taken for model checking: 11.953757ms
-Skipping dotfile generation. Too many Nodes: 251
-Valid Nodes: 251 Unique states: 205
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
+Nodes: 169, queued: 0, elapsed: 6.971674ms
+Peak (new): queue=32 pendingActionStarts=4
+Time taken for model checking: 7.214057ms
+Writen graph dotfile: examples/references/12-05-error-handling-pattern/out/run_2026-12-01_18-26-24/graph.dot
+To generate svg, run: 
+dot -Tsvg examples/references/12-05-error-handling-pattern/out/run_2026-12-01_18-26-24/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 169 Unique states: 133
 IsLive: true
-Time taken to check liveness: 740.073µs
+Time taken to check liveness: 13.625699ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/12-05-error-handling-pattern/out/run_2026-11-20_18-02-45
+Writen 1 node files and 1 link files to dir examples/references/12-05-error-handling-pattern/out/run_2026-12-01_18-26-24

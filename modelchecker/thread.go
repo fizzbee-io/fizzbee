@@ -25,6 +25,9 @@ type Heap struct {
 	state          starlark.StringDict
 	globals        starlark.StringDict
 	CachedHashCode string
+	// CachedRoles are the roles the state variables refer to, collected
+	// with CachedHashCode and valid while it is set.
+	CachedRoles []*lib.Role
 }
 
 func NewComposedHeap(composed map[string]*Heap) *Heap {
@@ -261,6 +264,13 @@ type CallFrame struct {
 
 	callerAssignVarNames []string
 	obj                  *lib.Role
+
+	// joinBlock is the parallel block a frame is parked in while pc is ""
+	// (a parallel join: the remaining statements run on forks). It is
+	// meaningful only while pc is "", and it is part of the state hash
+	// then: without it, joins in two different parallel blocks with the
+	// same scopes would hash alike and be merged.
+	joinBlock string
 }
 
 func (c *CallFrame) MarshalJSON() ([]byte, error) {
@@ -293,6 +303,7 @@ func (c *CallFrame) Clone(refs map[starlark.Value]starlark.Value, permutations m
 		vars:                 newVars,
 		callerAssignVarNames: c.callerAssignVarNames,
 		obj:                  obj,
+		joinBlock:            c.joinBlock,
 	}
 	return newFrame, nil
 }
@@ -426,15 +437,20 @@ func (t *Thread) Execute() ([]*Process, bool) {
 	initialThreads := t.Process.GetThreadsCount()
 	defer t.Process.propagateEnabled()
 	for t.Stack.Len() > 0 {
-		for t.currentFrame().pc == "" || strings.HasSuffix(t.currentFrame().pc, ".Block.$") {
+		for t.atEndOfBlock() {
 			forks, yield = t.executeEndOfBlock()
 			if yield {
+				// A oneof fork made at the end of a block starts parked at
+				// the marker, so its first Execute only finishes blocks.
+				// It continues the step that forked it: keep it enabled
+				// if that step was. Yields drain markers, so a step the
+				// processor starts never begins at one.
 				if !hasNonEndOfBlockStmts && t.Process.GetThreadsCount() < initialThreads && t.Process.Parent != nil && t.Process.Parent.Enabled {
 					t.Process.Fairness = t.Fairness
 					t.Process.Action = t.actionName()
 					t.Process.Enable()
 				}
-				return forks, yield
+				return t.drainEndOfBlocks(forks), yield
 			}
 			if len(forks) > 0 {
 				return forks, yield
@@ -446,6 +462,10 @@ func (t *Thread) Execute() ([]*Process, bool) {
 
 		switch msg := protobuf.(type) {
 		case *ast.Action:
+			if r := frame.obj; r != nil && r.Copies != nil && r.Copies.IsMany() {
+				// A member of a MANY role group acts: split it off first.
+				return t.splitRoleForAction(r), false
+			}
 			t.Fairness = msg.GetFairness().GetLevel()
 			t.Process.Fairness = t.Fairness
 			t.Process.Action = t.actionName()
@@ -483,18 +503,56 @@ func (t *Thread) Execute() ([]*Process, bool) {
 				t.Process.removeCurrentThread()
 				return forks, true
 			}
-			for t.Stack.Len() > 0 && (t.currentFrame().pc == "" || strings.HasSuffix(t.currentFrame().pc, ".Block.$")) {
-				moreForks, _ := t.executeEndOfBlock()
-				if len(moreForks) > 0 {
-					forks = append(forks, moreForks...)
-					break
-				}
-			}
-
-			return forks, true
+			return t.drainEndOfBlocks(forks), true
 		}
 	}
 	return forks, yield
+}
+
+// forkContinuation forks the process for a oneof choice or a oneof
+// block's statement, made in the middle of a step. The fork's path
+// includes what ran before it in this step, so it starts as enabled as the
+// process it forks from; a fresh fork has Enabled false. Without this, a
+// branch that enabled nothing after the fork was dropped as disabled even
+// after earlier writes in the step, and one parked at an end-of-block
+// marker skipped the yield there. Forking adds no enabledness of its own,
+// so a choice that only feeds a false guard leaves an otherwise idle step
+// disabled.
+func (t *Thread) forkContinuation() *Process {
+	fork := t.Process.Fork()
+	fork.Enabled = t.Process.Enabled
+	return fork
+}
+
+// atEndOfBlock reports whether the thread is parked on an end-of-block
+// marker (".Block.$") or at a parallel join (pc ""), rather than at a
+// statement it will run next.
+func (t *Thread) atEndOfBlock() bool {
+	pc := t.currentFrame().pc
+	return pc == "" || strings.HasSuffix(pc, ".Block.$")
+}
+
+// drainEndOfBlocks runs the end-of-block markers and finished frames left
+// after a yield, so a paused thread's pc names the statement it runs next,
+// and a thread that finished its last statement is removed in the same step.
+// Without this, the next step of the thread would only drain the markers and
+// add a state and transition that change nothing. The yields the markers
+// would report are part of the yield that ended this step. Draining stops at
+// a fork (a function return or block end that lands in a parallel scope),
+// and the forks are returned.
+func (t *Thread) drainEndOfBlocks(forks []*Process) []*Process {
+	if len(forks) > 0 {
+		// The step ended at a parallel join; the forks run the remaining
+		// statements and this thread is parked with pc "".
+		return forks
+	}
+	for t.Stack.Len() > 0 && t.atEndOfBlock() {
+		moreForks, _ := t.executeEndOfBlock()
+		if len(moreForks) > 0 {
+			return moreForks
+		}
+	}
+	return forks
 }
 
 func (t *Thread) executeAction() {
@@ -520,7 +578,7 @@ func (t *Thread) executeBlock() []*Process {
 	case ast.Flow_FLOW_ONEOF:
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
-			forks[i] = t.Process.Fork()
+			forks[i] = t.forkContinuation()
 			forks[i].Name = fmt.Sprintf("Stmt:%d", i)
 			forks[i].currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i)
 		}
@@ -632,6 +690,10 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		t.Process.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error evaluating expr: %s", stmt.AnyStmt.PyExpr), err)
 		t.Process.updateAllVariablesInScope(vars)
 		//PanicOnError(err)
+		if pop, ok := val.(*lib.Population); ok {
+			// oneof picks one member; a group splits when picked.
+			val = starlark.NewList(pop.Elems())
+		}
 		rangeVal, ok := val.(starlark.Iterable)
 		t.Process.PanicIfFalse(ok, stmt.AnyStmt.IterExpr.GetSourceInfo(), fmt.Sprintf("Loop expression %s must be iterable, got %s", stmt.AnyStmt.PyExpr, val.Type()))
 
@@ -658,7 +720,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			if filterInParent && !t.Process.evalOneofCondition(t.getFileName(), stmt.AnyStmt, stmt.AnyStmt.ChoiceVar, x) {
 				continue
 			}
-			fork := t.Process.Fork()
+			fork := t.forkContinuation()
 			fork.Name = fmt.Sprintf("Any:%s=%s", stmt.AnyStmt.LoopVars[0], x.String())
 			fork.ChoiceFairness = stmt.AnyStmt.Fairness.GetLevel()
 			if r, ok := x.(*lib.Role); ok {
@@ -669,39 +731,54 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 					}
 				}
 			}
-			if stmt.AnyStmt.Block == nil {
-				if isNameTarget {
-					fork.updateVariable(target, x)
+			candidates := []*Process{fork}
+			picks := []starlark.Value{x}
+			if r, ok := x.(*lib.Role); ok && r.Copies != nil && r.Copies.IsMany() {
+				// oneof picks one member of a MANY group: split it off, and
+				// the choice is that member.
+				splitForks, members := splitPickedRole(fork, r)
+				candidates = splitForks
+				picks = make([]starlark.Value, len(members))
+				for i, m := range members {
+					picks[i] = m
+				}
+			}
+			for ci, fork := range candidates {
+				x := picks[ci]
+				if stmt.AnyStmt.Block == nil {
+					if isNameTarget {
+						fork.updateVariable(target, x)
+					} else {
+						// A target like self.x, r.x or d[k]: run it as an
+						// ordinary assignment so the field or element is set,
+						// instead of binding a local literally named "self.x".
+						err := fork.assignChoiceToTarget(t.getFileName(), stmt.AnyStmt, x)
+						if err != nil && lib.IsDisableTransitionError(err) {
+							continue
+						}
+						fork.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error assigning to %s", target), err)
+					}
 				} else {
-					// A target like self.x, r.x or d[k]: run it as an
-					// ordinary assignment so the field or element is set,
-					// instead of binding a local literally named "self.x".
-					err := fork.assignChoiceToTarget(t.getFileName(), stmt.AnyStmt, x)
-					if err != nil && lib.IsDisableTransitionError(err) {
+					t.Process.PanicIfFalse(isNameTarget, stmt.AnyStmt.GetSourceInfo(),
+						fmt.Sprintf("oneof loop variable must be a plain name, got %s", target))
+					fork.currentThread().currentFrame().scope.vars[target] = x
+				}
+
+				if stmt.AnyStmt.Condition != "" && !filterInParent {
+					// Checked after the assignment, in the candidate's own fork,
+					// so its effects and what it reads stay per candidate.
+					if !fork.evalOneofCondition(t.getFileName(), stmt.AnyStmt, "", x) {
 						continue
 					}
-					fork.PanicOnError(stmt.AnyStmt.GetSourceInfo(), fmt.Sprintf("Error assigning to %s", target), err)
 				}
-			} else {
-				t.Process.PanicIfFalse(isNameTarget, stmt.AnyStmt.GetSourceInfo(),
-					fmt.Sprintf("oneof loop variable must be a plain name, got %s", target))
-				fork.currentThread().currentFrame().scope.vars[target] = x
-			}
 
-			if stmt.AnyStmt.Condition != "" && !filterInParent {
-				// Checked after the assignment, in the candidate's own fork,
-				// so its effects and what it reads stay per candidate.
-				if !fork.evalOneofCondition(t.getFileName(), stmt.AnyStmt, "", x) {
-					continue
+				if stmt.AnyStmt.Block != nil {
+					fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.AnyStmt.Block", currentFrame.pc)
+				} else {
+					fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
 				}
+				forks = append(forks, fork)
 			}
-
-			if stmt.AnyStmt.Block != nil {
-				fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.AnyStmt.Block", currentFrame.pc)
-			} else {
-				fork.currentThread().currentFrame().pc = t.FindNextProgramCounter()
-			}
-			forks = append(forks, fork)
 		}
 		if len(forks) > 0 {
 			if stmt.AnyStmt.Block == nil {
@@ -829,6 +906,11 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 					if function, ok := GetProtoFieldByPath(fileAst, actionPath).(*ast.Function); ok {
 						// A role func run on its own, by a predicate call.
 						t.Process.Returns[convertToFunction(function).Name] = val
+						return nil, true
+					}
+					if inv, ok := GetProtoFieldByPath(fileAst, actionPath).(*ast.Invariant); ok {
+						// A role assertion, evaluated on one instance.
+						t.Process.Returns[inv.Name] = val
 						return nil, true
 					}
 					action1 = GetProtoFieldByPath(fileAst, actionPath).(*ast.Action)
@@ -989,7 +1071,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 			}
 			newFrame.callerAssignVarNames = stmt.CallStmt.Vars
 			t.Process.Labels = append(t.Process.Labels, newFrame.Name+".call")
-			t.Process.RecordCall(frame, newFrame, parentScope.flow)
+			t.Process.RecordCall(frame, newFrame, def.params, parentScope.flow)
 
 			if stub == nil /*|| (stub.Channel.IsSynchronous() && stub.Channel.IsOrdered())*/ {
 				// TODO: Handle args
@@ -1227,6 +1309,7 @@ func (t *Thread) executeEndOfStatement() ([]*Process, bool) {
 			forks = append(forks, fork)
 		}
 		currentFrame.pc = ""
+		currentFrame.joinBlock = blockPath
 		return forks, enabled
 	default:
 		panic(fmt.Sprintf("Unknown flow type at %s", t.currentPc()))
@@ -1254,11 +1337,13 @@ func (t *Thread) executeEndOfBlock() ([]*Process, bool) {
 
 			if action, ok := protobuf.(*ast.Action); ok {
 				if action.Name == "Init" {
-					roleRefs := make(map[starlark.Value]starlark.Value)
-					for _, role := range t.Process.Roles {
-						roleRefs[role] = role
-					}
-					variables := oldScope.GetAllVisibleVariables(roleRefs)
+					// Init's top-level locals become the state variables
+					// as they are, not copies: a value Init also stored
+					// elsewhere (r.items = xs) stays one value, as it does
+					// when a later action shares it. Init's scope is
+					// discarded here, so nothing else holds the originals.
+					variables := starlark.StringDict{}
+					oldScope.getAllVisibleVariablesToDictNoCopy(variables)
 					for s, value := range variables {
 						if t.Process.Evaluator.importNames[s] && slices.Contains(t.Process.topLevelVars, s) {
 							panic(t.Process.NewModelError(action.GetSourceInfo(), fmt.Sprintf("state variable %q has the same name as an import; rename one of them", s), nil))

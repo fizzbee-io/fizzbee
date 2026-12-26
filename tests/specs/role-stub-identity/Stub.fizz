@@ -1,0 +1,45 @@
+---
+deadlock_detection: false
+---
+# Cloning and encoding the state must keep channel stubs as the same
+# objects: two references to one stub (x = s; y = s) reach one copy. Stubs
+# compare by identity, so before the fix the clone made a wrapper per
+# reference and x == y was False in every assertion and after any step.
+# Two stubs made separately stay different. The role also holds its own
+# stub in a field, a cycle through the stub, which the clone and the state
+# encoding have to follow back to the same stub.
+# Checked in assertions (which run on a copy) and in an action after a step
+# has stored and copied the state.
+
+role Node:
+    action Init:
+        self.link = None
+
+action Init:
+    r = Node()
+    ch = Channel(ordering="unordered", delivery="exactly_once", blocking="fire_and_forget")
+    s = ch.stub(r)
+    x = s
+    y = s
+    t = ch.stub(r)
+    r.link = s
+    phase = 0
+    seen = True
+
+atomic action Tick:
+    require phase == 0
+    phase = 1
+
+atomic action Check:
+    require phase == 1
+    seen = x == y and x == s and x != t
+    phase = 2
+
+always assertion StubAlias:
+    return x == y and x == s
+
+always assertion SeparateStubsDiffer:
+    return x != t
+
+always assertion StubAliasInAction:
+    return seen

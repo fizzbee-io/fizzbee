@@ -1,0 +1,27 @@
+---
+deadlock_detection: false
+---
+
+# Regression: an id the state still holds as a value keeps its number
+# reserved after its role is deleted, so a new role never takes it and the
+# stored id can't come to mean a different node.
+
+role Node:
+    action Init:
+        self.value = 0
+
+action Init:
+    node = None
+    last = None
+
+atomic action Create:
+    require not node
+    node = Node()
+
+atomic action Delete:
+    require node
+    last = node.__id__
+    node = None
+
+always assertion FreshId:
+    return node == None or last == None or node.__id__ != last

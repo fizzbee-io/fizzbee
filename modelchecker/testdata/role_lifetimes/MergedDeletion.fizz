@@ -1,0 +1,23 @@
+# FinishAndRemove and Kill both delete the runner and reach the same
+# stored state, runner = None. Each link must keep its own snapshot of the
+# deleted runner: "done" after FinishAndRemove, "running" after Kill.
+# Restart then makes a new runner, which reuses id 0.
+role Runner:
+    action Init:
+        self.status = "running"
+
+action Init:
+    runner = Runner()
+
+atomic action FinishAndRemove:
+    require runner != None
+    runner.status = "done"
+    runner = None
+
+atomic action Kill:
+    require runner != None
+    runner = None
+
+atomic action Restart:
+    require runner == None
+    runner = Runner()

@@ -1,0 +1,51 @@
+Model checking tests/specs/role-assertion-dropped-while-running-crash/Work.json
+configFileName: tests/specs/role-assertion-dropped-while-running-crash/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  action_options:{key:"Drop"  value:{max_actions:1}}  action_options:{key:"Task#0.Work"  value:{max_actions:1}}  deadlock_detection:false
+Nodes: 6, queued: 0, elapsed: 390.278µs
+Peak (new): queue=3 pendingActionStarts=2
+Time taken for model checking: 442.923µs
+Writen graph dotfile: tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 6 Unique states: 5
+Checking role assertion Task.Finishes
+IsLive: false
+Time taken to check liveness: 424.014µs
+FAILED: Liveness check failed
+Invariant: Task.Finishes
+Note: the instance is Task#0, present from Init (step 0), deleted at step 3 with fields(status = "working")
+------
+Init
+--
+state: {"task":"role Task#0"}
+Task#0: fields(status = "idle")
+------
+Task#0.Work
+--
+state: {"task":"role Task#0"}
+Task#0: fields(status = "working")
+------
+crash
+--
+state: {"task":"role Task#0"}
+Task#0: fields(status = "working")
+------
+Drop
+--
+state: {"task":null}
+------
+stutter
+--
+state: {"task":null}
+------
+Writen graph json: tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/error-graph.json
+Writen graph dotfile: tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/error-states.html
+To open: 
+open tests/specs/role-assertion-dropped-while-running-crash/out/run_2026-12-09_19-28-48/error-states.html

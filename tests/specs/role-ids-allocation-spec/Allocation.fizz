@@ -1,0 +1,72 @@
+---
+# Role ID allocation: lowest unused ID, with deleted IDs held until the
+# step ends. One atomic action is one edge of the state graph; the choice
+# points inside it are the mid-step states where IDs could be reused.
+options:
+  max_actions: 4
+  max_concurrent_actions: 1
+deadlock_detection: false
+---
+
+# Whether a deleted ID stays reserved until the end of the step. With
+# False, a step can delete an instance and hand its ID to a new one.
+HOLD = True
+MAX_LIVE = 2
+
+action Init:
+    # Live instances: id -> incarnation. The incarnation is ghost state,
+    # a number no instance ever shares, so reuse can be told apart.
+    live = {}
+    # IDs of instances deleted earlier in the current step.
+    held = set()
+    # IDs stored as values (a saved __id__), with the incarnation saved.
+    saved = {}
+    next_gen = 0
+
+# The lowest ID no live instance, held ID or stored ID uses.
+atomic func lowest_free():
+    used = set(live.keys()) | set(saved.keys())
+    if HOLD:
+        used = used | held
+    i = 0
+    for _ in range(MAX_LIVE + len(saved) + len(held) + 1):
+        if i not in used:
+            return i
+        i += 1
+    return i
+
+# A step runs up to two operations, with a choice point between them.
+atomic action Step:
+    for _ in range(2):
+        op = oneof ["create", "delete", "save", "forget", "none"]
+        if op == "create" and len(live) < MAX_LIVE:
+            id = lowest_free()
+            live[id] = next_gen
+            next_gen = next_gen + 1
+        elif op == "delete" and len(live) > 0:
+            id = oneof live.keys()
+            live.pop(id)
+            held.add(id)
+        elif op == "save" and len(live) > 0:
+            id = oneof live.keys()
+            saved[id] = live[id]
+        elif op == "forget" and len(saved) > 0:
+            id = oneof saved.keys()
+            saved.pop(id)
+    # The state between steps: deleted IDs are released.
+    held = set()
+
+# The precondition the liveness engine relies on: an ID alive at both
+# ends of an edge is the same incarnation.
+transition assertion SameIncarnationAcrossEdge(before, after):
+    for id in before.live:
+        if id in after.live and after.live[id] != before.live[id]:
+            return False
+    return True
+
+# A stored ID reserves its number: no new instance takes it.
+always assertion StoredIdNotReoccupied:
+    for id in saved:
+        if id in live and live[id] != saved[id]:
+            return False
+    return True
