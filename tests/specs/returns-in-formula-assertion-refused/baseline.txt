@@ -1,0 +1,2 @@
+Model checking tests/specs/returns-in-formula-assertion-refused/Returns.json
+FAILED: Returns.fizz: __returns__ is no longer available in assertions: assertion 'ReturnAware' (line 4). Action return values aren't part of the state since FizzBee 2.0, so an assertion on them could miss violations. Store the value in a state variable and assert on that instead

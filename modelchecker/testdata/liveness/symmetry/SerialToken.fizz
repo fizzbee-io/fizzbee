@@ -1,0 +1,36 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+---
+# Two symmetric workers pass a token. Work is a non-atomic (serial) fair
+# action with two steps, enabled only while the worker holds the token.
+# The token keeps moving, so neither worker's Work stays enabled and weak
+# fairness does not force it: FAIL expected.
+symmetric role Worker:
+    action Init:
+        self.has_token = False
+        self.steps = 0
+
+    serial fair action Work:
+        require self.has_token and not done
+        self.steps = 1
+        done = True
+
+action Init:
+    workers = bag()
+    for i in range(2):
+        workers.add(Worker())
+    done = False
+    w = oneof workers
+    w.has_token = True
+    # Init's variables become state; drop the choice so it isn't kept.
+    w = None
+
+atomic action Pass:
+    require not done
+    for w in workers:
+        w.has_token = not w.has_token
+
+eventually always assertion Done:
+    return done

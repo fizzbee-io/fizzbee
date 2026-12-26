@@ -1,0 +1,28 @@
+---
+deadlock_detection: false
+options:
+    crash_on_yield: true
+---
+# Symmetric roles with non-atomic actions, so crashes at yield points create
+# crash nodes, which dedup against renamed states. Each worker holds a
+# nominal id too.
+IDS = symmetry.nominal(name="id", limit=3)
+
+symmetric role Worker:
+    action Init:
+        self.count = 0
+        self.key = None
+
+    serial action Bump:
+        require self.count < 2
+        self.count += 1
+        self.key = IDS.fresh()
+        self.count += 0
+
+    serial action Reset:
+        require self.count == 2
+        self.key = None
+        self.count = 0
+
+action Init:
+    workers = [Worker(), Worker()]

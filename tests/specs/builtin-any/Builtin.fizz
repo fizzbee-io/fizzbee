@@ -1,0 +1,24 @@
+---
+deadlock_detection: false
+---
+# `any` is only Python's builtin in FizzBee 2.0. It must work as a call
+# everywhere except the right side of a choice assignment.
+
+action Init:
+    xs = [0, 1]
+    flag = False
+    found = False
+
+func HasPositive(vals):
+    return any([v > 0 for v in vals])
+
+atomic action Check:
+    require not found
+    if any([v > 0 for v in xs]):
+        found = True
+    flag = bool(any(xs))
+    r = HasPositive(xs)
+    require r
+
+always assertion BuiltinWorks:
+    return not found or (flag and any(xs))

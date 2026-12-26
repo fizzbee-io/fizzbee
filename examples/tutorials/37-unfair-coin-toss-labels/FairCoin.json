@@ -1,17 +1,20 @@
 {
   "sourceInfo": {
+    "fileName": "FairCoin.fizz",
     "start": {
-      "line": 2
+      "line": 2,
+      "column": 1
     },
     "end": {
-      "line": 20
+      "line": 25
     }
   },
   "invariants": [
     {
       "sourceInfo": {
         "start": {
-          "line": 2
+          "line": 2,
+          "column": 1
         },
         "end": {
           "line": 5
@@ -25,7 +28,7 @@
         "sourceInfo": {
           "start": {
             "line": 3,
-            "column": 4
+            "column": 5
           },
           "end": {
             "line": 5
@@ -34,41 +37,51 @@
         "flow": "FLOW_ATOMIC",
         "stmts": [
           {
+            "sourceInfo": {
+              "start": {
+                "line": 3,
+                "column": 5
+              },
+              "end": {
+                "line": 5
+              }
+            },
             "returnStmt": {
               "sourceInfo": {
                 "start": {
                   "line": 3,
-                  "column": 4
+                  "column": 5
                 },
                 "end": {
                   "line": 3,
-                  "column": 86
+                  "column": 55
                 }
               },
-              "pyExpr": "'FairToss' not in __returns__ or __returns__['FairToss'] in ['head', 'tail']",
+              "pyExpr": "result == None or result in ['head', 'tail']",
               "expr": {
                 "sourceInfo": {
                   "start": {
                     "line": 3,
-                    "column": 11
+                    "column": 12
                   },
                   "end": {
                     "line": 3,
-                    "column": 86
+                    "column": 55
                   }
                 },
-                "pyExpr": "'FairToss' not in __returns__ or __returns__['FairToss'] in ['head', 'tail']"
+                "pyExpr": "result == None or result in ['head', 'tail']"
               }
             }
           }
         ]
       },
-      "pyCode": "def Safety():\n    return 'FairToss' not in __returns__ or __returns__['FairToss'] in ['head', 'tail']\n\n"
+      "pyCode": "def Safety():\n    return result == None or result in ['head', 'tail']\n\n"
     },
     {
       "sourceInfo": {
         "start": {
-          "line": 5
+          "line": 5,
+          "column": 1
         },
         "end": {
           "line": 8
@@ -83,7 +96,7 @@
         "sourceInfo": {
           "start": {
             "line": 6,
-            "column": 4
+            "column": 5
           },
           "end": {
             "line": 8
@@ -92,46 +105,110 @@
         "flow": "FLOW_ATOMIC",
         "stmts": [
           {
+            "sourceInfo": {
+              "start": {
+                "line": 6,
+                "column": 5
+              },
+              "end": {
+                "line": 8
+              }
+            },
             "returnStmt": {
               "sourceInfo": {
                 "start": {
                   "line": 6,
-                  "column": 4
+                  "column": 5
                 },
                 "end": {
                   "line": 6,
-                  "column": 83
+                  "column": 37
                 }
               },
-              "pyExpr": "'FairToss' in __returns__ and __returns__['FairToss'] in ['head', 'tail']",
+              "pyExpr": "result in ['head', 'tail']",
               "expr": {
                 "sourceInfo": {
                   "start": {
                     "line": 6,
-                    "column": 11
+                    "column": 12
                   },
                   "end": {
                     "line": 6,
-                    "column": 83
+                    "column": 37
                   }
                 },
-                "pyExpr": "'FairToss' in __returns__ and __returns__['FairToss'] in ['head', 'tail']"
+                "pyExpr": "result in ['head', 'tail']"
               }
             }
           }
         ]
       },
-      "pyCode": "def Liveness():\n    return 'FairToss' in __returns__ and __returns__['FairToss'] in ['head', 'tail']\n\n"
+      "pyCode": "def Liveness():\n    return result in ['head', 'tail']\n\n"
     }
   ],
   "actions": [
     {
       "sourceInfo": {
         "start": {
-          "line": 13
+          "line": 8,
+          "column": 1
         },
         "end": {
-          "line": 20
+          "line": 12
+        }
+      },
+      "name": "Init",
+      "flow": "FLOW_ATOMIC",
+      "fairness": {
+        "level": "FAIRNESS_LEVEL_STRONG"
+      },
+      "block": {
+        "sourceInfo": {
+          "start": {
+            "line": 9,
+            "column": 5
+          },
+          "end": {
+            "line": 12
+          }
+        },
+        "flow": "FLOW_ATOMIC",
+        "stmts": [
+          {
+            "sourceInfo": {
+              "start": {
+                "line": 9,
+                "column": 5
+              },
+              "end": {
+                "line": 12
+              }
+            },
+            "pyStmt": {
+              "sourceInfo": {
+                "start": {
+                  "line": 9,
+                  "column": 5
+                },
+                "end": {
+                  "line": 9,
+                  "column": 17
+                }
+              },
+              "code": "result = None"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sourceInfo": {
+        "start": {
+          "line": 17,
+          "column": 1
+        },
+        "end": {
+          "line": 25
         }
       },
       "name": "FairToss",
@@ -142,48 +219,67 @@
       "block": {
         "sourceInfo": {
           "start": {
-            "line": 14,
-            "column": 4
+            "line": 18,
+            "column": 5
           },
           "end": {
-            "line": 20
+            "line": 25
           }
         },
         "flow": "FLOW_ATOMIC",
         "stmts": [
           {
+            "sourceInfo": {
+              "start": {
+                "line": 18,
+                "column": 5
+              },
+              "end": {
+                "line": 25
+              }
+            },
             "whileStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 14,
-                  "column": 4
+                  "line": 18,
+                  "column": 5
                 },
                 "end": {
-                  "line": 20
+                  "line": 25
                 }
               },
               "pyExpr": "True",
               "block": {
                 "sourceInfo": {
                   "start": {
-                    "line": 15,
-                    "column": 8
+                    "line": 19,
+                    "column": 9
                   },
                   "end": {
-                    "line": 20
+                    "line": 25
                   }
                 },
                 "stmts": [
                   {
+                    "sourceInfo": {
+                      "start": {
+                        "line": 19,
+                        "column": 9
+                      },
+                      "end": {
+                        "line": 20,
+                        "column": 8
+                      }
+                    },
                     "callStmt": {
                       "sourceInfo": {
                         "start": {
-                          "line": 15,
-                          "column": 8
+                          "line": 19,
+                          "column": 9
                         },
                         "end": {
-                          "line": 15,
-                          "column": 27
+                          "line": 19,
+                          "column": 28
                         }
                       },
                       "vars": [
@@ -193,15 +289,25 @@
                     }
                   },
                   {
+                    "sourceInfo": {
+                      "start": {
+                        "line": 20,
+                        "column": 9
+                      },
+                      "end": {
+                        "line": 22,
+                        "column": 8
+                      }
+                    },
                     "callStmt": {
                       "sourceInfo": {
                         "start": {
-                          "line": 16,
-                          "column": 8
+                          "line": 20,
+                          "column": 9
                         },
                         "end": {
-                          "line": 16,
-                          "column": 27
+                          "line": 20,
+                          "column": 28
                         }
                       },
                       "vars": [
@@ -211,61 +317,104 @@
                     }
                   },
                   {
+                    "sourceInfo": {
+                      "start": {
+                        "line": 22,
+                        "column": 9
+                      },
+                      "end": {
+                        "line": 25
+                      }
+                    },
                     "ifStmt": {
                       "sourceInfo": {
                         "start": {
-                          "line": 18,
-                          "column": 8
+                          "line": 22,
+                          "column": 9
                         },
                         "end": {
-                          "line": 20
+                          "line": 25
                         }
                       },
                       "branches": [
                         {
                           "sourceInfo": {
                             "start": {
-                              "line": 18,
-                              "column": 11
+                              "line": 22,
+                              "column": 12
                             },
                             "end": {
-                              "line": 20
+                              "line": 25
                             }
                           },
                           "condition": "toss1 != toss2",
                           "block": {
                             "sourceInfo": {
                               "start": {
-                                "line": 19,
-                                "column": 12
+                                "line": 23,
+                                "column": 13
                               },
                               "end": {
-                                "line": 20
+                                "line": 25
                               }
                             },
                             "stmts": [
                               {
+                                "sourceInfo": {
+                                  "start": {
+                                    "line": 23,
+                                    "column": 13
+                                  },
+                                  "end": {
+                                    "line": 24,
+                                    "column": 12
+                                  }
+                                },
+                                "pyStmt": {
+                                  "sourceInfo": {
+                                    "start": {
+                                      "line": 23,
+                                      "column": 13
+                                    },
+                                    "end": {
+                                      "line": 23,
+                                      "column": 26
+                                    }
+                                  },
+                                  "code": "result = toss2"
+                                }
+                              },
+                              {
+                                "sourceInfo": {
+                                  "start": {
+                                    "line": 24,
+                                    "column": 13
+                                  },
+                                  "end": {
+                                    "line": 25
+                                  }
+                                },
                                 "returnStmt": {
                                   "sourceInfo": {
                                     "start": {
-                                      "line": 19,
-                                      "column": 12
+                                      "line": 24,
+                                      "column": 13
                                     },
                                     "end": {
-                                      "line": 19,
-                                      "column": 19
+                                      "line": 24,
+                                      "column": 24
                                     }
                                   },
                                   "pyExpr": "toss2",
                                   "expr": {
                                     "sourceInfo": {
                                       "start": {
-                                        "line": 19,
-                                        "column": 19
+                                        "line": 24,
+                                        "column": 20
                                       },
                                       "end": {
-                                        "line": 19,
-                                        "column": 19
+                                        "line": 24,
+                                        "column": 24
                                       }
                                     },
                                     "pyExpr": "toss2"
@@ -277,12 +426,12 @@
                           "conditionExpr": {
                             "sourceInfo": {
                               "start": {
-                                "line": 18,
-                                "column": 11
+                                "line": 22,
+                                "column": 12
                               },
                               "end": {
-                                "line": 18,
-                                "column": 20
+                                "line": 22,
+                                "column": 25
                               }
                             },
                             "pyExpr": "toss1 != toss2"
@@ -296,12 +445,12 @@
               "iterExpr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 14,
-                    "column": 10
+                    "line": 18,
+                    "column": 11
                   },
                   "end": {
-                    "line": 14,
-                    "column": 10
+                    "line": 18,
+                    "column": 14
                   }
                 },
                 "pyExpr": "True"
@@ -316,10 +465,11 @@
     {
       "sourceInfo": {
         "start": {
-          "line": 8
+          "line": 12,
+          "column": 1
         },
         "end": {
-          "line": 13
+          "line": 17
         }
       },
       "name": "UnfairToss",
@@ -327,38 +477,48 @@
       "block": {
         "sourceInfo": {
           "start": {
-            "line": 10,
-            "column": 8
+            "line": 14,
+            "column": 9
           },
           "end": {
-            "line": 13
+            "line": 17
           }
         },
         "flow": "FLOW_ONEOF",
         "stmts": [
           {
+            "sourceInfo": {
+              "start": {
+                "line": 14,
+                "column": 16
+              },
+              "end": {
+                "line": 15,
+                "column": 8
+              }
+            },
             "label": "head",
             "returnStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 10,
-                  "column": 15
+                  "line": 14,
+                  "column": 16
                 },
                 "end": {
-                  "line": 10,
-                  "column": 22
+                  "line": 14,
+                  "column": 28
                 }
               },
               "pyExpr": "\"head\"",
               "expr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 10,
-                    "column": 22
+                    "line": 14,
+                    "column": 23
                   },
                   "end": {
-                    "line": 10,
-                    "column": 22
+                    "line": 14,
+                    "column": 28
                   }
                 },
                 "pyExpr": "\"head\""
@@ -366,28 +526,37 @@
             }
           },
           {
+            "sourceInfo": {
+              "start": {
+                "line": 15,
+                "column": 16
+              },
+              "end": {
+                "line": 17
+              }
+            },
             "label": "tail",
             "returnStmt": {
               "sourceInfo": {
                 "start": {
-                  "line": 11,
-                  "column": 15
+                  "line": 15,
+                  "column": 16
                 },
                 "end": {
-                  "line": 11,
-                  "column": 22
+                  "line": 15,
+                  "column": 28
                 }
               },
               "pyExpr": "\"tail\"",
               "expr": {
                 "sourceInfo": {
                   "start": {
-                    "line": 11,
-                    "column": 22
+                    "line": 15,
+                    "column": 23
                   },
                   "end": {
-                    "line": 11,
-                    "column": 22
+                    "line": 15,
+                    "column": 28
                   }
                 },
                 "pyExpr": "\"tail\""
@@ -397,5 +566,6 @@
         ]
       }
     }
-  ]
+  ],
+  "frontMatter": {}
 }

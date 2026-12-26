@@ -1,0 +1,30 @@
+---
+deadlock_detection: false
+---
+# Two symmetric clients each hold a nominal session id. A server rotates
+# which session is active. A client's fair Use only runs while its session is
+# active, and Swap exchanges the two sessions. Weakly fair Use is never
+# continuously enabled when the active session keeps changing: FAIL.
+SESSIONS = symmetry.nominal(name="sess", limit=2)
+
+symmetric role Client:
+    action Init:
+        self.sess = SESSIONS.fresh()
+
+    atomic fair action Use:
+        require self.sess == active and not done
+        done = True
+
+action Init:
+    clients = bag()
+    for i in range(2):
+        clients.add(Client())
+    active = oneof [c.sess for c in clients]
+    done = False
+
+atomic action Rotate:
+    require not done
+    active = oneof [c.sess for c in clients if c.sess != active]
+
+eventually always assertion Done:
+    return done

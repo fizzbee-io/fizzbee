@@ -264,6 +264,8 @@ PYEOF
     if [[ "$PLATFORM" != windows* ]]; then
         cp "$PROJECT_DIR/fizz" "$TARGET_DIR"
         cp "$SCRIPT_DIR/fizz.env" "$TARGET_DIR"
+        # `fizz --version` reads this.
+        echo "FIZZBEE_VERSION=\"$VERSION\"" >> "$TARGET_DIR/fizz.env"
     fi
 
     # End-to-end smoke test of the staged release — native platform only
@@ -278,6 +280,7 @@ PYEOF
         # FAILED, so the PASSED grep is the real assertion.
         "$TARGET_DIR/fizz" "$SMOKE_DIR/Counter.fizz" | tee "$SMOKE_DIR/smoke.out"
         grep -q "PASSED: Model checker completed successfully" "$SMOKE_DIR/smoke.out"
+        "$TARGET_DIR/fizz" --version | grep -qF "fizzbee $VERSION (release, "
         rm -rf "$SMOKE_DIR"
     fi
 

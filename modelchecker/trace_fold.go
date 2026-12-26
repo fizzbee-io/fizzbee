@@ -74,7 +74,11 @@ func foldChoiceSteps(path []*Link, join func(name, choice string, first bool) st
 			inStep = !isChoiceLink(link.Name)
 			continue
 		}
-		out[len(out)-1] = foldLink(out[len(out)-1], link, join(out[len(out)-1].Name, choiceText(link.Name), choices == 0))
+		// The choice's label names values in the frame of the state the
+		// step reached; the step's renaming brings it into the frame the
+		// step left, which the folded link's label is in.
+		step := out[len(out)-1]
+		out[len(out)-1] = foldLink(step, link, join(step.Name, choiceText(renameLabel(link.Name, step.SymRename)), choices == 0))
 		choices++
 	}
 	return out
@@ -88,10 +92,12 @@ func foldChoiceSteps(path []*Link, join func(name, choice string, first bool) st
 // invariants are joined; returns are joined, a later link's value winning
 // on a name both set (an action's return is set when it ends, so it is
 // the later one); weights multiply, as they do along a collapsed path.
+// The renamings compose: the choice's, then the step's.
 func foldLink(step, choice *Link, name string) *Link {
 	merged := *step
 	merged.Name = name
 	merged.Node = choice.Node
+	merged.SymRename = choice.SymRename.then(step.SymRename)
 	merged.ChoiceFairness = choice.ChoiceFairness
 	merged.ThreadsMap = choice.ThreadsMap
 	merged.Labels = append(append([]string(nil), step.Labels...), choice.Labels...)
@@ -105,7 +111,9 @@ func foldLink(step, choice *Link, name string) *Link {
 		if merged.Returns == nil {
 			merged.Returns = starlark.StringDict{}
 		}
-		for k, v := range choice.Returns {
+		// The choice's returns are in the frame of the state the step
+		// reached, like its label.
+		for k, v := range displayValues(choice.Returns, step.SymRename, nil) {
 			merged.Returns[k] = v
 		}
 	}

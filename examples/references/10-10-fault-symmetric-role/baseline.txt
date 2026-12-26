@@ -2,7 +2,7 @@ Model checking examples/references/10-10-fault-symmetric-role/SymmetricRoleFault
 configFileName: examples/references/10-10-fault-symmetric-role/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}
-WARNING: symmetry reduction can miss liveness violations that depend on the fair actions of symmetric roles (Node.Repair). Run with --no-symmetry-reduction to check liveness exactly. See https://github.com/fizzbee-io/fizzbee/issues/427
+WARNING: symmetry reduction can miss liveness violations that depend on the fair actions of symmetric roles or on fair choices over symmetric values (Node.Repair). Run with --no-symmetry-reduction to avoid this symmetry problem. See https://github.com/fizzbee-io/fizzbee/issues/427
 Nodes: 4, queued: 0, elapsed: 1.127318ms
 Peak (new): queue=2 pendingActionStarts=4
 Time taken for model checking: 1.14624ms

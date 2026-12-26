@@ -4,6 +4,7 @@ import (
 	ast "fizz/proto"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -58,6 +59,42 @@ func RejectRoleInvariants(file *ast.File) error {
 		"always eventually, eventually always and leadsto: %s. "+
 		"Declare safety assertions at the top level and loop over the role instances instead "+
 		"(see https://github.com/fizzbee-io/fizzbee/issues/179)", strings.Join(offenders, ", "))
+}
+
+var returnsName = regexp.MustCompile(`\b__returns__\b`)
+
+// RejectReturnsInAssertions refuses assertions that read __returns__. Since
+// 2.0 the values an action returns aren't part of the state, so two paths
+// that differ only in what they returned reach the same state, and an
+// assertion on __returns__ would be checked on only one of them: a missed
+// violation with no warning.
+func RejectReturnsInAssertions(file *ast.File) error {
+	offenders := make([]string, 0)
+	check := func(inv *ast.Invariant, where string) {
+		if !returnsName.MatchString(inv.String()) {
+			return
+		}
+		name := "unnamed assertion"
+		if inv.GetName() != "" {
+			name = fmt.Sprintf("assertion '%s'", inv.GetName())
+		}
+		offenders = append(offenders, fmt.Sprintf("%s%s (line %d)", name, where, inv.GetSourceInfo().GetStart().GetLine()))
+	}
+	for _, inv := range file.GetInvariants() {
+		check(inv, "")
+	}
+	for _, role := range file.GetRoles() {
+		for _, inv := range role.GetInvariants() {
+			check(inv, fmt.Sprintf(" in role '%s'", role.GetName()))
+		}
+	}
+	if len(offenders) == 0 {
+		return nil
+	}
+	return fmt.Errorf("__returns__ is no longer available in assertions: %s. "+
+		"Action return values aren't part of the state since FizzBee 2.0, so an assertion on them "+
+		"could miss violations. Store the value in a state variable and assert on that instead",
+		strings.Join(offenders, ", "))
 }
 
 func CheckRefinement(process *Process, refinement *ast.Refinement, joinHashes JoinHashes) bool {
@@ -190,7 +227,6 @@ func CheckInvariant(process *Process, invariant *ast.Invariant) bool {
 	vars := maps.Clone(lib.Builtins)
 	maps.Copy(vars, cloned.Heap.globals)
 	maps.Copy(vars, cloned.Heap.state)
-	vars["__returns__"] = NewDictFromStringDict(cloned.Returns)
 	cloned.addPredicateFuncs(vars)
 	symCtx := cloned.createSymmetryContext()
 	cond, err := cloned.Evaluator.EvalPyExprWithContext(process.Files[0].GetSourceInfo().GetFileName(), pyExpr, vars, symCtx)
@@ -216,7 +252,6 @@ func assertionClone(process *Process, prober NextStatesProber) *Process {
 func assertionCloneWithRefs(process *Process, prober NextStatesProber, refs map[starlark.Value]starlark.Value) *Process {
 	cloned := process.CloneWithRefs(nil, 0, refs)
 	cloned.enablePredicateCalls()
-	cloned.Heap.state["__returns__"] = NewDictFromStringDict(cloned.Returns)
 	if prober != nil {
 		// next_states() gives assertions one-step lookahead: the list of
 		// successor transitions from the state under check, each a struct

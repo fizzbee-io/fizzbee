@@ -1,0 +1,28 @@
+---
+deadlock_detection: false
+---
+# Drop clears the only state reference to the worker and returns it. A value
+# an action returns isn't part of the state, so the worker is deleted at
+# Drop while still running; the assertion allows deletion with
+# `or self.__deleted__` and passes. (Before 2.0 the return kept the
+# worker alive for one more state, where its fair Finish could run.)
+
+role Worker:
+    action Init:
+        self.status = "running"
+
+    atomic fair action Finish:
+        require self.status == "running"
+        self.status = "done"
+
+    assertion FinishesUnlessDeleted:
+        return self.status == "running" leadsto (self.status == "done" or self.__deleted__)
+
+action Init:
+    worker = Worker()
+
+atomic action Drop:
+    require worker != None
+    w = worker
+    worker = None
+    return w

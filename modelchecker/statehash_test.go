@@ -80,7 +80,6 @@ func TestProcessHashCoversEveryPart(t *testing.T) {
 			p.Roles = append(p.Roles, r)
 			p.Heap.state["nodes"].(*starlark.List).Append(r)
 		},
-		"returns":    func(p *Process) { p.Returns = starlark.StringDict{"Read": starlark.MakeInt(1)} },
 		"channel message": func(p *Process) {
 			p.ChannelMessages[0] = []*ChannelMessage{{
 				receiver: "Node#1", function: "Ping",
@@ -108,22 +107,22 @@ func TestProcessHashCoversEveryPart(t *testing.T) {
 		p.Roles[1].Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt(9)})
 	}), "a held role's values are not part of the state")
 
-	// A role an action returned is part of the state, fields included,
-	// even when nothing else refers to it.
+	// Returns aren't part of the state: a returned value doesn't change the
+	// hash, and a role only a return holds is pruned like any deleted role.
+	assert.Equal(t, base, build(func(p *Process) {
+		p.Returns = starlark.StringDict{"Read": starlark.MakeInt(1)}
+	}), "returned value")
 	returned := func(n int64) func(p *Process) {
 		return func(p *Process) {
 			r := testRole("Node", 2)
 			r.Fields = lib.FromStringDict(starlark.String("fields"), starlark.StringDict{"n": starlark.MakeInt64(n)})
 			p.Roles = append(p.Roles, r)
 			p.Returns = starlark.StringDict{"Make": r}
+			p.pruneDeadRoles()
 		}
 	}
-	assert.NotEqual(t, build(returned(1)), build(returned(2)), "returned role's field")
-	pruned := func(p *Process) {
-		returned(1)(p)
-		p.pruneDeadRoles()
-	}
-	assert.Equal(t, build(returned(1)), build(pruned), "a returned role is not pruned")
+	assert.Equal(t, base, build(returned(1)), "a role only a return holds is pruned")
+	assert.Equal(t, build(returned(1)), build(returned(2)), "returned role's field")
 
 	// A role the state reaches only through another role's fields counts;
 	// so does a change to it.
@@ -178,23 +177,17 @@ func TestParallelJoinHashIncludesJoinBlock(t *testing.T) {
 	assert.Equal(t, "Actions[0].Block.Stmts[1].Block", cloned.joinBlock, "Clone must keep joinBlock")
 }
 
-// An id an action returned reserves its number, like any stored id, even
-// when nothing reaches its role: the allocator sees it through the model
-// value, not a role. With returns excluded from the state it doesn't.
-func TestReturnedIdReservesItsNumber(t *testing.T) {
+// An id an action returned doesn't reserve its number: returns aren't
+// state, so the allocator can reuse it in the next step.
+func TestReturnedIdDoesNotReserveItsNumber(t *testing.T) {
 	p := NewProcess("", nil, nil)
 	p.Returns = starlark.StringDict{"Make": lib.NewModelValue("Worker", 0)}
-	assert.Equal(t, map[int64]bool{0: true}, p.roleIdsInUse("Worker"))
-	assert.Empty(t, p.roleIdsInUse("Other"))
-
-	excludeReturnsFromState = true
-	defer func() { excludeReturnsFromState = false }()
-	assert.Empty(t, p.roleIdsInUse("Worker"), "returns aren't state in this mode")
+	assert.Empty(t, p.roleIdsInUse("Worker"), "returns aren't state")
 }
 
 // Every walk over the state agrees on what it holds: the symmetry visitor
-// sees a value only a pending message's frame holds, and a returned value
-// only while returns are part of the state.
+// sees a value only a pending message's frame holds, and not a returned
+// value, since returns aren't part of the state.
 func TestAcceptVisitorUsesStateRoots(t *testing.T) {
 	used := func(p *Process) map[int64]bool {
 		c := NewUsedSymmetricValuesCollector()
@@ -208,9 +201,5 @@ func TestAcceptVisitorUsesStateRoots(t *testing.T) {
 		frame:  &CallFrame{vars: starlark.StringDict{"n": lib.NewSymmetricValue("node", 1)}, scope: &Scope{vars: starlark.StringDict{}}},
 	}}
 	p.Returns = starlark.StringDict{"Make": lib.NewSymmetricValue("node", 2)}
-	assert.Equal(t, map[int64]bool{1: true, 2: true}, used(p))
-
-	excludeReturnsFromState = true
-	defer func() { excludeReturnsFromState = false }()
-	assert.Equal(t, map[int64]bool{1: true}, used(p), "returns aren't state in this mode")
+	assert.Equal(t, map[int64]bool{1: true}, used(p), "returns aren't state")
 }

@@ -97,7 +97,7 @@ func TestFailureTraceLeavesOtherValuesAlone(t *testing.T) {
 func TestFailureTraceRanksInReturnsAndRoleFields(t *testing.T) {
 	latest := ordinal("e", ordC)
 	step := traceStep(t, "Worker#0.Run", starlark.StringDict{"latest": latest})
-	step.Node.Returns = starlark.StringDict{"got": ordinal("e", ordB)}
+	step.Returns = starlark.StringDict{"got": ordinal("e", ordB)}
 	step.Node.Roles = []*lib.Role{{
 		ID:     lib.NewModelValue("Worker", 0),
 		Name:   "Worker",
@@ -145,4 +145,143 @@ func TestFailureTraceDomainNameSharedAcrossKinds(t *testing.T) {
 func TestFailureTraceSkipsNilLinks(t *testing.T) {
 	path := []*Link{nil, {Name: "no-node"}, traceStep(t, "S", starlark.StringDict{"o": ordinal("ts", ordA)})}
 	assert.Equal(t, "------\nS\n--\nstate: {\"o\":\"ts0\"}\n------\n", printTrace(path))
+}
+
+// A link into a deduplicated state carries the renaming from the stored
+// state to the one the action produced. The trace follows the renamings,
+// composed along the path, so a self loop that swaps two nominal ids
+// prints as the run it stands for, labels included.
+func TestFailureTraceFollowsLinkRenamings(t *testing.T) {
+	stored := starlark.StringDict{"holder": nominal("id", 0), "ids": list(nominal("id", 0), nominal("id", 1))}
+	swap := SymRenaming{"id": {0: 1, 1: 0}}
+	pass := func(name string) *Link {
+		l := traceStep(t, name, stored)
+		l.SymRename = swap
+		return l
+	}
+	path := []*Link{traceStep(t, "Init", stored), pass("Pass:to=id1"), pass("Pass:to=id1"), pass("Pass:to=id1")}
+	assert.Equal(t, `------
+Init
+--
+state: {"holder":"id0","ids":["id0","id1"]}
+------
+Pass:to=id1
+--
+state: {"holder":"id1","ids":["id1","id0"]}
+------
+Pass:to=id0
+--
+state: {"holder":"id0","ids":["id0","id1"]}
+------
+Pass:to=id1
+--
+state: {"holder":"id1","ids":["id1","id0"]}
+------
+`, printTrace(path))
+}
+
+// renameLabel renames role refs and nominal values in the label formats
+// the checker emits, and leaves other words and numbers alone.
+func TestRenameLabel(t *testing.T) {
+	frame := SymRenaming{"id": {0: 1, 1: 0}, "Worker": {0: 2, 2: 0}}
+	for label, want := range map[string]string{
+		"Worker#0.Work":            "Worker#2.Work",
+		"Worker#1.Work":            "Worker#1.Work",
+		"Any:v=id1":                "Any:v=id0",
+		"Any:v=(id0, Worker#2)":    "Any:v=(id1, Worker#0)",
+		"Any:copies left=3":        "Any:copies left=3",
+		"Server#0.Handle":          "Server#0.Handle",
+		"Any:x=idx1":               "Any:x=idx1",
+		"crash":                    "crash",
+		"Any:Worker left=2":        "Any:Worker left=2",
+		"Worker#0.Send(id0, id12)": "Worker#2.Send(id1, id12)",
+	} {
+		assert.Equal(t, want, renameLabel(label, frame), label)
+	}
+	assert.Equal(t, "Worker#0.Work", renameLabel("Worker#0.Work", nil))
+}
+
+// Folding a step into its choice composes their renamings, and the
+// choice's label moves into the frame of the state the step left.
+func TestFoldComposesRenamings(t *testing.T) {
+	stored := starlark.StringDict{"holder": nominal("id", 0)}
+	step := traceStep(t, "Pass", stored)
+	step.SymRename = SymRenaming{"id": {0: 1, 1: 0}}
+	choice := traceStep(t, "Any:v=id1", stored)
+	folded := FoldChoiceStepsLines([]*Link{traceStep(t, "Init", stored), step, choice})
+	require.Len(t, folded, 2)
+	assert.Contains(t, folded[1].Name, "v=id0")
+	assert.Equal(t, SymRenaming{"id": {0: 1, 1: 0}}, folded[1].SymRename)
+
+	choice.SymRename = SymRenaming{"id": {0: 1, 1: 0}}
+	folded = FoldChoiceStepsLines([]*Link{traceStep(t, "Init", stored), step, choice})
+	assert.Nil(t, folded[1].SymRename, "two swaps compose to the identity")
+}
+
+// A trace prints each link's own returns, not the stored state's: returns
+// aren't part of the state, so links into one stored state can return
+// different values. They are in the frame of the state the link leaves.
+func TestFailureTracePrintsLinkReturns(t *testing.T) {
+	stored := starlark.StringDict{"holder": nominal("id", 0)}
+	swap := SymRenaming{"id": {0: 1, 1: 0}}
+	pass := func() *Link {
+		l := traceStep(t, "Pass", stored)
+		// The stored state keeps whatever the first path to it returned.
+		l.Node.Process.Returns = starlark.StringDict{"Pass": nominal("id", 0)}
+		l.Returns = starlark.StringDict{"Pass": nominal("id", 1)}
+		l.SymRename = swap
+		return l
+	}
+	out := printTrace([]*Link{traceStep(t, "Init", stored), pass(), pass()})
+	assert.Equal(t, `------
+Init
+--
+state: {"holder":"id0"}
+------
+Pass
+--
+state: {"holder":"id1"}
+returns: {Pass: id1}
+------
+Pass
+--
+state: {"holder":"id0"}
+returns: {Pass: id0}
+------
+`, out)
+}
+
+// Two different renamings in a row: a 3-cycle, then a swap. Composing them
+// in the wrong order gives a different state, which a swap composed with
+// itself can't show.
+func TestFailureTraceComposesDistinctRenamings(t *testing.T) {
+	stored := starlark.StringDict{"a": nominal("id", 0), "b": nominal("id", 1)}
+	step := func(name string, r SymRenaming) *Link {
+		l := traceStep(t, name, stored)
+		l.SymRename = r
+		return l
+	}
+	// The first link's run holds id1, id2 where the stored state holds
+	// id0, id1. The second link's renaming is in the stored frame, so the
+	// run's values come from applying it first, then the 3-cycle: a gets
+	// 0 -> 1 -> 2, b gets 1 -> 0 -> 1.
+	path := []*Link{
+		traceStep(t, "Init", stored),
+		step("Rotate", SymRenaming{"id": {0: 1, 1: 2, 2: 0}}),
+		step("Swap", SymRenaming{"id": {0: 1, 1: 0}}),
+	}
+	assert.Equal(t, `------
+Init
+--
+state: {"a":"id0","b":"id1"}
+------
+Rotate
+--
+state: {"a":"id1","b":"id2"}
+------
+Swap
+--
+state: {"a":"id2","b":"id1"}
+------
+`, printTrace(path))
 }

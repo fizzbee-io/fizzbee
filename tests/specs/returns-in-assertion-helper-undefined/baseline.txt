@@ -1,0 +1,39 @@
+Model checking tests/specs/returns-in-assertion-helper-undefined/Returns.json
+configFileName: tests/specs/returns-in-assertion-helper-undefined/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+E1226 01:32:34.912174    5071 starlark.go:59] Error evaluating expr: Returns.fizz:5:12: undefined: __returns__
+E1226 01:32:34.912313    5071 starlark.go:45] Error evaluating expr: Peek: Line 5: Error evaluating expr: __returns__.get("A", 0): Returns.fizz:5:12: undefined: __returns__
+panic: Line 8: Error evaluating expr: Peek() != 2: Peek: Line 5: Error evaluating expr: __returns__.get("A", 0): Returns.fizz:5:12: undefined: __returns__
+
+goroutine 1 [running]:
+github.com/fizzbee-io/fizzbee/modelchecker.(*Process).PanicOnError(0x217fe0e34600, 0x217fe0dd48c0, {0x217fe0e2ed80, 0x22}, {0x6f2f00, 0x217fe0e25380})
+	modelchecker/processor.go:916 +0xde
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).executeStatement(0x217fe0e247c0)
+	modelchecker/thread.go:885 +0x4bc
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Execute(0x217fe0e247c0)
+	modelchecker/thread.go:487 +0x413
+github.com/fizzbee-io/fizzbee/modelchecker.execFunctionBlockOn(0x217fe0e34600, {0x217fe0bf2a38, 0x8}, {0x217fe0e201e0, 0xd}, 0x0, 0x0)
+	modelchecker/invariants.go:332 +0x1f0
+github.com/fizzbee-io/fizzbee/modelchecker.execFunctionBlock(...)
+	modelchecker/invariants.go:314
+github.com/fizzbee-io/fizzbee/modelchecker.execAssertionFunction(0x217fe0e34600, 0x217fe0e1e990?, 0x217fe0dca1a0)
+	modelchecker/invariants.go:300 +0xbe
+github.com/fizzbee-io/fizzbee/modelchecker.CheckAssertion(0x217fe0e34000, 0x217fe0dca1a0, 0x0, 0x217fe0e1e990)
+	modelchecker/invariants.go:241 +0x148
+github.com/fizzbee-io/fizzbee/modelchecker.CheckInvariantsWithProber(0x217fe0e34000, 0x217fe0e1e990)
+	modelchecker/invariants.go:194 +0x586
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).processNode(0x217fe0e26008, 0x217fe0e3e000)
+	modelchecker/processor.go:2957 +0x1014
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).expandToYield(0x217fe0e26008, 0x217fe0e80008?, {0x217fe0e18020?, 0x217fe0ce2d80?, 0xc01ae0?}, 0x217fe0d8ef60)
+	modelchecker/processor.go:1999 +0x288
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).startProcessedQueue(0x217fe0e26008)
+	modelchecker/processor.go:2071 +0xe5
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0x217fe0e26008)
+	modelchecker/processor.go:1895 +0x11b
+main.startModelChecker(0x217fe0e26008)
+	main.go:1359 +0xc5
+main.modelCheckSingleSpec(0x217fe0ce2d80, 0x217fe0ddc840, {0x7ffe0e800556, 0x31}, {0x217fe0c20320, 0x4d}, {0x217fe0c0e640, 0x3e}, {0x7ffe0e800556, 0x3e}, ...)
+	main.go:791 +0xb2f
+main.main()
+	main.go:207 +0xcf7

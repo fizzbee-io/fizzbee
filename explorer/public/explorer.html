@@ -645,6 +645,19 @@
     return linkName;
   }
 
+  // The values the transition's action returned, as [name, value] pairs.
+  // Since 2.0 they are on the link (Link.returns) and not in the state;
+  // outputs from older versions kept them in the yield node's state JSON.
+  function linkReturns(link, destNode) {
+    if (link.returns && link.returns.length > 0) {
+      return link.returns.map(r => [r.name, r.value]);
+    }
+    if (destNode !== null && destNode.name === "yield" && destNode.returns && destNode.returns !== "{}") {
+      return Object.entries(JSON.parse(destNode.returns));
+    }
+    return [];
+  }
+
   // Helper function to generate sequence diagram
   function generateSequence(links) {
     const diagram = [];
@@ -692,16 +705,14 @@
         }
       });
 
-      if (destNode !== null && destNode.name === "yield" && destNode.returns !== "{}") {
-        Object.entries(JSON.parse(destNode.returns)).forEach(([key, value]) => {
-          const actionParts = key.split(".");
-          if (actionParts.length >= 2) {
-            activeRoleName = actionParts[0];
-            const actionName = actionParts[1];
-            diagram.push(`\tnote left of ${wrapQuote(activeRoleName)}: ${actionName} returns ${value}`);
-          }
-        });
-      }
+      linkReturns(link, destNode).forEach(([key, value]) => {
+        const actionParts = key.split(".");
+        if (actionParts.length >= 2) {
+          activeRoleName = actionParts[0];
+          const actionName = actionParts[1];
+          diagram.push(`\tnote left of ${wrapQuote(activeRoleName)}: ${actionName} returns ${value}`);
+        }
+      });
     });
 
     return diagram.join("\n");

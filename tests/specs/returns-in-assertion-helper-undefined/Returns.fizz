@@ -1,0 +1,16 @@
+# __returns__ isn't defined anywhere in 2.0, so a helper an assertion calls
+# can't read it either: the run stops with an undefined-name error.
+
+func Peek():
+    return __returns__.get("A", 0)
+
+always assertion NeverTwo:
+    return Peek() != 2
+
+action Init:
+    x = 0
+
+atomic action A:
+    oneof:
+        return 1
+        return 2

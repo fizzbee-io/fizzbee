@@ -1,12 +1,14 @@
 
 
 always assertion Safety:
-    name = "FairToss"
-    return ('FairToss' not in __returns__ or
-        __returns__['FairToss'] in [0, 1])
+    return result == None or result in [0, 1]
 
 always eventually assertion Liveness:
-    return 'FairToss' in __returns__ and __returns__['FairToss'] in [0, 1]
+    return result in [0, 1]
+
+action Init:
+    result = None
+
 
 atomic func UnfairToss():
     oneof:
@@ -20,5 +22,6 @@ atomic action FairToss:
         toss2 = UnfairToss()
 
         if toss1 != toss2:
+            result = toss2
             return toss2
 

@@ -201,7 +201,7 @@ self.cached = content
 1. **List comprehensions over loops**: Each statement creates nodes.
    Collapse nested loops and if-chains into single comprehensions.
 
-2. **`oneof` blocks on empty**: No need for `require len(xs) > 0` before `oneof xs`. (`any` is the deprecated alias for `oneof`.)
+2. **`oneof` blocks on empty**: No need for `require len(xs) > 0` before `oneof xs`.
 
 3. **`require all([...])`** instead of for-loop with require.
 

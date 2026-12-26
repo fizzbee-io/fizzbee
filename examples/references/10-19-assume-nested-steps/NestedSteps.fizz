@@ -51,7 +51,7 @@ serial action ViaParallel:
 
 serial action ViaFairChoice:
     while True:
-        v = fair any [False, True]
+        v = fair oneof [False, True]
         healthy = v
         healthy = True
 

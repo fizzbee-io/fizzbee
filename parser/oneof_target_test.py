@@ -116,15 +116,11 @@ class ParserTest(unittest.TestCase):
         s = self.stmts('    d["k"] = oneof [1, 2]\n')['d["k"]']
         self.assertEqual(s.choice_var, "")
 
-    def test_block_form(self):
-        s = self.stmts("    oneof y in [1, 2]:\n        x = y\n")["y"]
-        self.assertEqual(s.target_kind, ast.ANY_TARGET_KIND_NAME)
-        self.assertEqual(s.choice_var, "y")
-
-    def test_block_form_rejects_field(self):
-        with self.assertRaisesRegex(Exception, "plain name"):
-            self.stmts('    oneof d["k"] in [1, 2]:\n        x = 1\n')
-
+    def test_block_form_is_removed(self):
+        # The loop-like block form was removed in 2.0; removed_syntax_test
+        # covers its error. It must not reach target classification.
+        with self.assertRaisesRegex(Exception, "removed in FizzBee 2.0"):
+            self.stmts("    oneof y in [1, 2]:\n        x = y\n")
 
 if __name__ == "__main__":
     unittest.main()

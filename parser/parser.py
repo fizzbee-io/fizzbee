@@ -5,6 +5,12 @@ from parser.FizzLexer import FizzLexer
 from parser.FizzParser import FizzParser
 from parser.BuildAstVisitor import BuildAstVisitor
 from parser.ErrorListener import MyErrorListener
+from parser import block_modifier
+
+
+class EmptySpecError(ValueError):
+    """The input contains no FizzBee statements."""
+
 
 def parse_file(filename, content):
     initial_spaces, yaml_frontmatter, content_without_frontmatter = extract_yaml_frontmatter(content)
@@ -49,8 +55,12 @@ def parse_file(filename, content):
     except RecognitionException as e:
         exit(1)
 
+    if tree.start.type == Token.EOF:
+        raise EmptySpecError(f"{filename}: no FizzBee statements found")
+
     print('calling BuildAstVisitor() dir', dir(BuildAstVisitor(stream, file_path=filename)))
     answer = BuildAstVisitor(stream, file_path=filename).visit(tree)
+    block_modifier.check_file(answer)
     print("proto:\n", answer)
     # answer.front_matter = ast.FrontMatter(yaml=yaml_frontmatter)
     answer.front_matter.yaml = yaml_frontmatter
@@ -70,7 +80,7 @@ def writeJsonToFile(input_filename, jsondata):
 # Define a function to extract YAML frontmatter
 def extract_yaml_frontmatter(text):
     # Regex pattern to capture the frontmatter
-    yaml_frontmatter_pattern = re.compile(r'^(\s*)---[^\n]*\n([\s\S]*?)---[^\n]*\n', re.MULTILINE)
+    yaml_frontmatter_pattern = re.compile(r'^(\s*)---[^\n]*\n([\s\S]*?)---[^\n]*(?:\n|\Z)', re.MULTILINE)
 
     match = yaml_frontmatter_pattern.search(text)
     if match:

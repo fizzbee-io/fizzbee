@@ -18,7 +18,7 @@ always assertion AlwaysBelowLimit:
     return all([counters[key] <= 8 for key in C])
 
 atomic action Next:
-    any key in C:
-        oneof:
-            `add1` counters[key] = counters[key] + 1
-            `add2` counters[key] = counters[key] + 2
+    key = oneof C
+    oneof:
+        `add1` counters[key] = counters[key] + 1
+        `add2` counters[key] = counters[key] + 2

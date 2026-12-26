@@ -1,0 +1,48 @@
+---
+deadlock_detection: false
+---
+# cardinality.many plus one remove right away stands for one or more
+# members: the population is never empty, and both ONE and MANY are reached.
+# A global counter of started workers always matches the number of busy
+# members, so it never exceeds the population.
+symmetric role Worker:
+    action Init:
+        self.busy = False
+
+    atomic action Start:
+        require not self.busy
+        self.busy = True
+        started = started.inc()
+
+action Init:
+    started = cardinality.counter(0)
+    workers = cardinality.many(Worker)
+    gone = oneof workers
+    workers.remove(gone)        # MANY minus one: ONE or MANY
+    gone = None
+
+always assertion AtLeastOne:
+    return not cardinality.count(workers).is_zero()
+
+always assertion StartedMatchesBusy:
+    busy = cardinality.count([w for w in workers.representatives() if w.busy])
+    return busy == started
+
+always assertion StartedNeverExceedsWorkers:
+    total = cardinality.count(workers)
+    return not (started.is_many() and total.is_one())
+
+exists assertion One:
+    return cardinality.count(workers).is_one()
+
+exists assertion Many:
+    return cardinality.count(workers).is_many()
+
+exists assertion AllStartedOne:
+    return started.is_one() and cardinality.count(workers).is_one()
+
+exists assertion AllStartedMany:
+    return started.is_many() and all([w.busy for w in workers.representatives()])
+
+exists assertion SomeStartedSomeIdle:
+    return started.is_many() and any([not w.busy for w in workers.representatives()])

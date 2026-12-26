@@ -14,15 +14,15 @@ atomic action Init:
     NODES = range(0, N)
     counters = [0] * N
     for i in reversed(NODES):
-        any j in range(0, M):
-            counters[i] = j
+        j = oneof range(0, M)
+        counters[i] = j
 
 atomic fair<weak> action CreateToken:
     if counters[0] == counters[N-1]:
         `createtoken` counters[0] = (counters[N-1] + 1) % M
 
 atomic fair<weak> action PassToken:
-    any i in NODES[1:]:
-        if counters[i] != counters[i-1]:
-            `passtoken`
-            counters[i] = counters[i-1]
+    i = oneof NODES[1:]
+    if counters[i] != counters[i-1]:
+        `passtoken`
+        counters[i] = counters[i-1]

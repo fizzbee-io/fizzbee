@@ -5,13 +5,8 @@ Test runner for FizzBee reference examples.
 Runs all examples that have a baseline.txt, normalizes the output
 (strips timestamps, file paths, elapsed times), and compares key metrics.
 
-Phase 1 (default):
+Usage:
     python3 test_references.py
-    Verifies all examples pass. Reports which specs use deprecated `any`.
-
-Phase 2 (after replacing `any` with `oneof`):
-    python3 test_references.py
-    Same command — expects same metrics, zero DeprecationWarnings.
 """
 
 import os
@@ -22,7 +17,9 @@ import time
 from pathlib import Path
 
 REFS_DIR = Path("examples/references")
-SYNTAX_ERROR_RE = re.compile(r"^line \d+:\d+ .*$", re.MULTILINE)
+# ANTLR syntax errors ("line 3:4 ...") and the parser's own spec errors
+# ("Error: Spec.fizz: Line 3: ...", such as syntax removed in 2.0).
+SYNTAX_ERROR_RE = re.compile(r"^(?:line \d+:\d+ .*|Error: .*: Line \d+: .*)$", re.MULTILINE)
 # Regression specs for checker behavior. Run like references, but kept out of
 # examples/references, which is published as documentation.
 TEST_SPECS_DIR = Path("tests/specs")
@@ -191,8 +188,7 @@ def main() -> int:
 
     print(f"Found {len(examples)} examples with baselines\n")
 
-    passed = failed = deprecated = 0
-    deprecated_list: list[str] = []
+    passed = failed = 0
     total_wall = 0.0
 
     for name, fizz_file, baseline_file in examples:
@@ -200,8 +196,6 @@ def main() -> int:
         stdout, stderr, wall = run_spec(fizz_file)
         total_wall += wall
         actual = normalize(stdout + "\n" + stderr)
-
-        has_dep = "DeprecationWarning:" in stderr
 
         # A parser syntax error is never an intended result, even when the
         # baseline recorded it: the spec didn't run as written.
@@ -216,12 +210,7 @@ def main() -> int:
             status = "FAIL"
             failed += 1
 
-        dep_tag = " [any→deprecated]" if has_dep else ""
-        if has_dep:
-            deprecated += 1
-            deprecated_list.append(str(fizz_file))
-
-        print(f"  {status}  [{wall:.2f}s]  {name}{dep_tag}")
+        print(f"  {status}  [{wall:.2f}s]  {name}")
 
         if status == "FAIL" and syntax_errors:
             for line in syntax_errors:
@@ -255,10 +244,6 @@ def main() -> int:
     # Summary
     print(f"\n{'='*60}")
     print(f"Results: {passed} passed, {failed} failed  (total wall time: {total_wall:.1f}s)")
-    print(f"Deprecated `any` usage: {deprecated} files")
-    if deprecated_list:
-        for f in deprecated_list:
-            print(f"  - {f}")
 
     return 1 if failed > 0 else 0
 
