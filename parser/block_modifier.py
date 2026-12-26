@@ -80,21 +80,37 @@ def _check_callable(callable_proto, errors):
     # merged into the action's own block, so only the action's line is known.
     kind = "action" if isinstance(callable_proto, ast.Action) else "function"
     where = f"the {FLOW_NAMES.get(flow, '')} body of {kind} {callable_proto.name} (line {line})"
-    _check_stmts(callable_proto.block, _Context(flow, line, where), errors)
+    ctx = _Context(flow, line, where)
+    block = callable_proto.block
+    if block.labels:
+        # A body that is a single labeled block is merged into the action's
+        # block too, so the label carries the action's flow.
+        _check_block(block, ctx, f"the labeled block `{block.labels[0]}:`", line, errors)
+        return
+    _check_stmts(block, ctx, errors)
 
 
 def _check_block(block, ctx, what, line, errors):
     """block: a nested block. ctx: the nearest stated flow outside it.
     what and line describe where the block is, for the error."""
-    if block.flow == UNKNOWN and ctx.flow in SPLITTING and len(block.stmts) > 1:
-        if ctx.flow == PARALLEL:
+    if block.flow == UNKNOWN:
+        inherited = ctx
+    elif block.labels:
+        # A label always inherits its flow. When it is the only statement of
+        # a flow block (`parallel:` then `txn:`), the parser merges the two
+        # into one block that carries the label and the outer flow.
+        inherited = _Context(block.flow, line)
+    else:
+        inherited = None
+    if inherited is not None and inherited.flow in SPLITTING and len(block.stmts) > 1:
+        if inherited.flow == PARALLEL:
             effect = "each statement would run as its own branch"
         else:
             effect = "only one of the statements would run"
-        if ctx.line == line:
+        if inherited.line == line:
             why = effect
         else:
-            why = f"it inherits {ctx.where}, and {effect}"
+            why = f"it inherits {inherited.where}, and {effect}"
         errors.append(
             f"Line {line}: {what} has {len(block.stmts)} statements and no modifier, so {why}.\n"
             f"  In FizzBee 2.0 such a block must say how its statements run: put them under "

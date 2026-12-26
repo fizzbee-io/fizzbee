@@ -146,6 +146,24 @@ class Rejected(unittest.TestCase):
             "        b = 2\n"))
         self.assertIn(f"inherits the parallel at line {FIRST + 1}", msg)
 
+    def test_label_as_the_only_statement(self):
+        # The parser merges a lone label into the block around it, which
+        # then carries the label and the outer flow.
+        msg = self.error(action(
+            "    a = 0\n"
+            "    parallel:\n"
+            "        txn:\n"
+            "            a = 1\n"
+            "            b = 1\n"))
+        self.assertIn("the labeled block `txn:` has 2 statements", msg)
+        for modifier in ("parallel", "oneof"):
+            with self.subTest(modifier=modifier):
+                msg = self.error(action(
+                    "    txn:\n"
+                    "        a = 1\n"
+                    "        b = 1\n", modifier=modifier))
+                self.assertIn("the labeled block `txn:` has 2 statements", msg)
+
     def test_nested_labels_without_modifier(self):
         msg = self.error(action(
             "    parallel:\n"
@@ -245,6 +263,14 @@ class Accepted(unittest.TestCase):
             "            for j in [1, 2]:\n"
             "                a = j\n"
             "                b = j\n"))
+
+    def test_label_as_body_of_serial_or_atomic(self):
+        for modifier in ("serial", "atomic"):
+            with self.subTest(modifier=modifier):
+                self.ok(action(
+                    "    txn:\n"
+                    "        a = 1\n"
+                    "        b = 1\n", modifier=modifier))
 
     def test_label_holding_a_modifier(self):
         # A label inherits the flow, so under oneof it holds an explicit
