@@ -1,8 +1,9 @@
 ---
 deadlock_detection: false
 ---
-# An action that returns a MANY group: the return holds the group where one
-# member is expected, which is an error (returns are part of the state).
+# An action that returns a MANY group's representative. Returns aren't part
+# of the state, so this is not the "group where one member is expected"
+# error a state variable gets; the return is only on the link.
 
 symmetric role W:
     action Init:

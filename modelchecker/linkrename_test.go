@@ -118,6 +118,8 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 // renamedHash is p's dedup hash with its symmetric values renamed by r.
 func renamedHash(p *Process, r SymRenaming) string {
 	p2, refs, used := p.getUsedSymmetricValuesFromClone()
+	// As getSymmetryTranslationsWithPerm does: the hash covers it.
+	p2.RotationalLastAllocated = p.RotationalLastAllocated
 	perm := map[*lib.SymmetricValue][]*lib.SymmetricValue{}
 	for _, values := range used {
 		for _, sv := range values {

@@ -12,6 +12,28 @@ if [[ -f $SCRIPT_ENV_FILE ]]; then
   source $SCRIPT_ENV_FILE
 fi
 
+# Prints the version and variant for bug reports. A release sets
+# FIZZBEE_VERSION in fizz.env; a checkout of the source reports its git
+# revision instead.
+print_version() {
+  local os arch
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m)"
+  if [[ -n "${FIZZBEE_VERSION:-}" ]]; then
+    echo "fizzbee ${FIZZBEE_VERSION} (release, ${os}/${arch})"
+  else
+    local rev
+    rev="$(git -C "$SCRIPT_DIR" describe --tags --always --dirty 2>/dev/null || true)"
+    echo "fizzbee ${rev:-unknown} (built from source, ${os}/${arch})"
+  fi
+}
+
+# Handled before anything else, so it creates no temp file.
+if [[ "${1:-}" == "--version" ]]; then
+  print_version
+  exit 0
+fi
+
 temp_output=$(mktemp)
 
 MBT_GEN_ZIP="${MBT_GEN_ZIP:-$SCRIPT_DIR/bazel-bin/mbt/generator/generator_bin.zip}"
@@ -166,6 +188,7 @@ fi
 
 usage() {
   echo "Usage:"
+  echo "  $0 --version"
   echo "  $0 install-skills [--check | --remove]"
   echo "  $0 mbt-scaffold [options] filename"
   echo "  $0 [-x|--simulation] [--test] [--seed int64Number] [--max_runs intNumber] [--simulation_first_traces intNumber] [--exploration_strategy dfs] [--trace-file tracefile | --trace tracestring] [--preinit-hook-file hookfile | --preinit-hook hookstring] [--copy-ast] [--no-copy-ast] [--output-dir directory] [--parallel intNumber] [experimental] filename"
@@ -205,11 +228,6 @@ usage() {
   echo "    --experimental_lazy_fork"
   echo "        Forks the state for an action when the action start is"
   echo "        dequeued, and reuses the clone of a disabled action."
-  echo "    --experimental_no_state_returns"
-  echo "        Omits Process.Returns from HashCode, JSON state, and dot-file"
-  echo "        state labels. Returns remain available on the per-transition"
-  echo "        Link.Returns field. Use to verify downstream consumers (graph,"
-  echo "        MBT, explorer) have migrated to reading from links."
   echo "    --experimental_incremental_liveness"
   echo "        Checks liveness on the part of the graph explored so far each"
   echo "        time the node count doubles, and stops at the first violation."
@@ -233,7 +251,6 @@ preinit_hook_file=""
 preinit_hook_string=""
 experimental_processed_queue=""
 experimental_no_graph=false
-experimental_no_state_returns=false
 experimental_incremental_liveness=false
 experimental_collapse_steps=false
 experimental_lazy_fork=false
@@ -370,10 +387,6 @@ while [[ "$1" =~ ^- ]]; do
       experimental_collapse_steps=true
       shift
       ;;
-    --experimental_no_state_returns )
-      experimental_no_state_returns=true
-      shift
-      ;;
     --experimental_incremental_liveness )
       experimental_incremental_liveness=true
       shift
@@ -398,6 +411,10 @@ while [[ "$1" =~ ^- ]]; do
         echo "Error: --parallel requires a positive integer value." 1>&2
         usage
       fi
+      ;;
+    --version )
+      print_version
+      exit 0
       ;;
     -h | --help )
       usage
@@ -459,9 +476,6 @@ if [ "$experimental_no_graph" = true ]; then
 fi
 if [ "$experimental_collapse_steps" = true ]; then
   args+=("--experimental_collapse_steps")
-fi
-if [ "$experimental_no_state_returns" = true ]; then
-  args+=("--experimental_no_state_returns")
 fi
 if [ "$experimental_incremental_liveness" = true ]; then
   args+=("--experimental_incremental_liveness")

@@ -49,15 +49,6 @@ const (
 // When false: permute all symmetric values from the definition
 const canonicalizeSymmetricValues = true
 
-// excludeReturnsFromState, when true, omits Process.Returns from HashCode,
-// JSON state serialization, and the dot-file state label. Returns remain
-// populated during execution (functions/invariants still read them) and are
-// always available on Link.Returns. Use this to verify downstream consumers
-// have migrated to reading return values from links rather than from state.
-// Toggled via Processor.SetExperimentalNoStateReturns; planned to become the
-// default once consumers have migrated.
-var excludeReturnsFromState bool
-
 const enableCaptureStackTrace = false
 
 type Definition struct {
@@ -321,9 +312,6 @@ func (p *Process) MarshalJSON() ([]byte, error) {
 		"channels":         p.Channels,
 		"channel_messages": p.ChannelMessages,
 	}
-	if !excludeReturnsFromState {
-		fields["returns"] = StringDictToJsonString(p.Returns)
-	}
 	return lib.MarshalJSON(fields)
 }
 
@@ -496,13 +484,10 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 			p2.ChannelMessages[i][j] = msg.Clone(refs, permutations, alt)
 		}
 	}
-	// Copy p.Returns so the clone's HashCode (used by symmetric-permutation
-	// hashing) sees the same action-return data as the original. A fresh
-	// empty map here would silently strip per-action returns from the
-	// dedup key and collapse states that differ only in what an action
-	// returned. A returned role is part of the state, so it is cloned with
-	// the rest, after the state variables and threads so that a role they
-	// share keeps its clone.
+	// Copy p.Returns: they aren't part of the state, but the step that
+	// produced them still reads them (Link.Returns, the failure trace,
+	// ordinal respacing). Cloned after the state variables and threads so
+	// that a role they share keeps its clone.
 	p2.Returns = CopyDict(p.Returns, make(starlark.StringDict, len(p.Returns)), refs, nil, 0)
 	// The role list last: every root above has cloned the roles it refers to.
 	p2.Roles = rolesForFork(refs, p.Roles)
@@ -631,13 +616,6 @@ func (n *Node) appendState(p *Process, buf *strings.Builder) {
 		// Escape double quotes
 		escapedString := strings.ReplaceAll(jsonString, "\"", "\\\"")
 		buf.WriteString("State: ")
-		buf.WriteString(escapedString)
-	}
-	if !excludeReturnsFromState && len(p.Returns) > 0 {
-		jsonString := StringDictToJsonString(p.Returns)
-		// Escape double quotes
-		escapedString := strings.ReplaceAll(jsonString, "\"", "\\\"")
-		buf.WriteString("Returns: ")
 		buf.WriteString(escapedString)
 	}
 	if len(p.Roles) > 0 {
@@ -961,7 +939,7 @@ func (p *Process) PanicIfFalse(ok bool, sourceInfo *ast.SourceInfo, msg string) 
 	}
 }
 
-func (p *Process) RecordCall(callerFrame *CallFrame, receiverFrame *CallFrame, flow ast.Flow) {
+func (p *Process) RecordCall(callerFrame *CallFrame, receiverFrame *CallFrame, params []*ast.Parameter, flow ast.Flow) {
 	if (callerFrame.obj == nil && receiverFrame.obj == nil) || callerFrame.obj == receiverFrame.obj {
 		return
 	}
@@ -974,9 +952,10 @@ func (p *Process) RecordCall(callerFrame *CallFrame, receiverFrame *CallFrame, f
 	if receiverFrame.obj != nil {
 		msg.Receivers = []string{receiverFrame.obj.RefStringShort()}
 	}
-	for name, value := range receiverFrame.vars {
-		str := strings.ReplaceAll(value.String(), lib.SymmetryPrefix, "")
-		msg.Values = append(msg.Values, &ast.NameValue{Name: name, Value: str})
+	// In declaration order: ranging over vars would differ from run to run.
+	for _, param := range params {
+		str := strings.ReplaceAll(receiverFrame.vars[param.Name].String(), lib.SymmetryPrefix, "")
+		msg.Values = append(msg.Values, &ast.NameValue{Name: param.Name, Value: str})
 	}
 	if flow != ast.Flow_FLOW_ATOMIC {
 		msg.Lossy = true
@@ -1114,8 +1093,9 @@ type Link struct {
 	ThreadsMap       map[int]int
 	FailedInvariants map[int][]int
 	// Returns holds the action's return value (if any) for this transition.
-	// Forward-compatible field for consumers (graph, MBT, explorer) to migrate
-	// to reading return values from the link instead of from Process.Returns.
+	// Return values aren't part of the state (Process.Returns is left out of
+	// the hash, the JSON state and the dot state label), so this is where
+	// consumers (graph, MBT, explorer) read them.
 	Returns starlark.StringDict
 
 	// Weight is this link's share of its source node's fan-out at the time
@@ -1666,21 +1646,12 @@ func (p *Processor) SetDisableSymmetryReduction(v bool) {
 	p.disableSymmetryReduction = v
 }
 
-// SetExperimentalNoStateReturns toggles whether Process.Returns is included
-// in HashCode, JSON state, and dot labels. When true, returns are visible
-// only via Link.Returns — use this to verify downstream consumers have
-// migrated. Sets a package-level variable (the flag is process-wide, not
-// per-Processor).
 // SetExperimentalLazyFork enables lazy action forks: the clone of a yield
 // state for an action is made when the action start is dequeued, and a
 // clone left clean by a disabled action is reused for the next action.
 func (p *Processor) SetExperimentalLazyFork(v bool) {
 	p.lazyForks = v
 	lazyForksEnabled = v
-}
-
-func (p *Processor) SetExperimentalNoStateReturns(v bool) {
-	excludeReturnsFromState = v
 }
 
 // breakParentRef releases a freshly-forked child's back-reference to its
@@ -2910,6 +2881,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		if len(node.Process.Files[0].Refinements) > 0 {
 			result := CheckRefinement(node.Process, p.Files[0].Refinements[0], p.hashes)
 			if !result {
+				p.intermediateStates.ClearAll()
 				return true, false
 			}
 		}
@@ -3291,6 +3263,7 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 // the one minHashCode picks (the first of equal hashes).
 func (p *Process) getSymmetryTranslationsWithPerm() ([]string, SymRenaming) {
 	p2, refs, permMap, count := getSymmetryPermutations(p)
+	p2.RotationalLastAllocated = p.RotationalLastAllocated
 	hashes := make([]string, count)
 	best := 0
 	for i := 0; i < count; i++ {
@@ -3454,6 +3427,11 @@ func (p *Process) symmetricHashWithoutClone(refs map[starlark.Value]starlark.Val
 		refMappings[prefix][oldRef] = newRef
 	}
 
+	// 1b. Move each rotational domain's last-allocated id with its values.
+	// This reads the ids of the values, so it comes before they change.
+	origLastAllocated := p.RotationalLastAllocated
+	p.RotationalLastAllocated = rotateLastAllocated(origLastAllocated, permutations, alt)
+
 	// 2. Iterate refs to find ALL SymmetricValue and Role pointers, and mutate them if they have a mapping.
 	// We track original values to restore them later.
 	origSymVals := make(map[*lib.SymmetricValue]int64)
@@ -3541,6 +3519,7 @@ func (p *Process) symmetricHashWithoutClone(refs map[starlark.Value]starlark.Val
 
 	// 7. Restore Everything
 	copy(p.Roles, origRoles)
+	p.RotationalLastAllocated = origLastAllocated
 	for msg, oldReceiver := range origReceivers {
 		msg.receiver = oldReceiver
 	}
@@ -3554,6 +3533,57 @@ func (p *Process) symmetricHashWithoutClone(refs map[starlark.Value]starlark.Val
 
 	return hash1
 
+}
+
+// rotateLastAllocated returns last, the id fresh() last gave out in each
+// rotational domain, as permutation alt sees it. fresh() gives out the next
+// free id after that one, so the id has to turn with the domain's values
+// for two states that are rotations of each other to hash alike. A domain
+// that never allocated counts from the id before 0. A domain with no value
+// left is left out: all its rotations are the same state.
+func rotateLastAllocated(last map[string]int64, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) map[string]int64 {
+	type pair struct{ from, to int64 }
+	pairs := make(map[string][]pair)
+	limits := make(map[string]int64)
+	for symVal, perm := range permutations {
+		if symVal.Kind == lib.SymmetryKindRotational && symVal.Limit > 0 {
+			pairs[symVal.GetPrefix()] = append(pairs[symVal.GetPrefix()], pair{symVal.GetId(), perm[alt].GetId()})
+			limits[symVal.GetPrefix()] = int64(symVal.Limit)
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	rotated := make(map[string]int64, len(pairs))
+	for name, ps := range pairs {
+		limit := limits[name]
+		mod := func(n int64) int64 { return (n%limit + limit) % limit }
+		id, ok := last[name]
+		if !ok {
+			if int64(len(ps)) == limit {
+				// Every id is in use without one ever being allocated: a
+				// materialized domain, where fresh() can never give one out.
+				continue
+			}
+			id = limit - 1
+		}
+		// A rotation adds the same shift to every value. Otherwise alt is a
+		// reflection, which maps v to c - v for one c.
+		shift := mod(ps[0].to - ps[0].from)
+		reflected := false
+		for _, p := range ps {
+			if mod(p.to-p.from) != shift {
+				reflected = true
+				break
+			}
+		}
+		if reflected {
+			rotated[name] = mod(ps[0].to + ps[0].from - id)
+		} else {
+			rotated[name] = mod(id + shift)
+		}
+	}
+	return rotated
 }
 
 func (p *Process) GetSymmetryRoles() []*lib.SymmetricValues {

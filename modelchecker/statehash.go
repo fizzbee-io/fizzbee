@@ -222,13 +222,6 @@ func (p *Process) HashCode() string {
 		}
 	}
 
-	if !excludeReturnsFromState {
-		// A role an action returned is part of the state (visitStateRoots).
-		e.CollectRoles(referenced)
-		e.WriteStringDict(p.Returns)
-		e.CollectRoles(nil)
-	}
-
 	// Include each role's state to distinguish processes with different
 	// role states. In value position a role is only its reference, so this
 	// is the one place the role's params and fields are hashed.
@@ -253,6 +246,19 @@ func (p *Process) HashCode() string {
 	p.writeReachableRoles(e, referenced)
 	// hash the heap variables as well
 	e.WriteString(heapHash)
+
+	// The id fresh() last gave out in a rotational domain decides which
+	// one it gives out next.
+	lastAllocated := make([]string, 0, len(p.RotationalLastAllocated))
+	for name := range p.RotationalLastAllocated {
+		lastAllocated = append(lastAllocated, name)
+	}
+	sort.Strings(lastAllocated)
+	e.WriteUvarint(uint64(len(lastAllocated)))
+	for _, name := range lastAllocated {
+		e.WriteString(name)
+		e.WriteInt64(p.RotationalLastAllocated[name])
+	}
 
 	channelKeys := make([]int, 0, len(p.Channels))
 	for k := range p.Channels {

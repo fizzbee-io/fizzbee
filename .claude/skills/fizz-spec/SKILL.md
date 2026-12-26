@@ -158,11 +158,11 @@ x = oneof range(10)            # pick one integer 0..9
 x = oneof items                # pick one element from collection
 # Note: oneof on empty collection disables the action
 
-oneof x in items:              # for-each style: pick one x, execute body
-    process(x)
+x = oneof items if x > 0       # pick only among elements that qualify
 
-# `any` is a deprecated alias for `oneof` (emits DeprecationWarning)
-x = any items                  # old form — still works but deprecated
+# Removed in FizzBee 2.0 (parse errors): `x = any items`, and the loop-like
+# `oneof x in items:` / `any x in items:` (a choice, never a loop).
+# `any(...)` is only Python's builtin; assign it with `x = bool(any(...))`.
 ```
 
 ### Assertions
@@ -279,8 +279,9 @@ Cross-role function calls can also be lost (message loss simulation) — model c
 3. **Role Init ordering**: create globals before creating roles that depend on them
 4. **`require` ≠ assertion**: `require x >= 0` disables action; use `always assertion` for invariants
 5. **Lists break symmetry**: use `bag()` not `[]` to hold symmetric role instances
-6. **`oneof`/`any` on empty**: disables the action (no `require len > 0` needed)
-7. **`any` keyword vs Python `any()` function**: `x = any([cond for ...])` is a parse error — `any` is the deprecated nondeterministic choice keyword. Prefer `oneof` (no collision: `oneof` can't be an identifier). For boolean checks use `all([...])` or `len([x for x in xs if cond]) > 0`.
+6. **`oneof` on empty**: disables the action (no `require len > 0` needed)
+7. **`x = any(...)` is a parse error**: before 2.0 it meant `x = oneof ...`. Use `x = oneof xs` to choose, or `x = bool(any(...))` for the builtin. `any(...)` works as usual in `if`, `require` and `return`.
+7b. **Multi-statement blocks under `parallel` or `oneof` need a modifier**: a `parallel for` body, a `parallel:`/`oneof:` branch, or an `if`/`for`/`while` body inside one, with two or more statements must be wrapped in `serial:`, `atomic:`, `parallel:` or `oneof:`.
 8. **Function calls**: can only call fizz functions from atomic context or inside roles; extract to variable before using in expressions
 9. **`None` works**: use `== None`, not `is None` (no `is` operator)
 10. **A `oneof` choice does not enable an action by itself**: if nothing before the `oneof` in the same step enabled the action, and nothing after it does either (for example a false `if`), that path is treated as disabled, even when the choice assigned a state variable. In `require x == 0; x = oneof [1, 2]; if x == 99: y = 1`, `x = 1` and `x = 2` are never reached. Add `else: pass` to the `if` (or another statement that runs on every path) when such a path should still complete the action.

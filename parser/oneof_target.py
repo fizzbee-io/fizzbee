@@ -121,7 +121,7 @@ def rewrite_condition(target, condition):
     return out
 
 
-def fill_target_info(any_stmt, is_block):
+def fill_target_info(any_stmt):
     """Sets target_kind and choice_var on an AnyStmt, and rewrites its
     condition for a non-name target when the rewrite is safe."""
     if len(any_stmt.loop_vars) != 1:
@@ -131,8 +131,6 @@ def fill_target_info(any_stmt, is_block):
     any_stmt.target_kind = kind
     if kind == fizz_ast.ANY_TARGET_KIND_UNKNOWN:
         raise SyntaxError(f"oneof target must be a name, attribute or index, got {target}")
-    if is_block and kind != fizz_ast.ANY_TARGET_KIND_NAME:
-        raise SyntaxError(f"oneof loop variable must be a plain name, got {target}")
     if kind == fizz_ast.ANY_TARGET_KIND_NAME:
         any_stmt.choice_var = target
         return

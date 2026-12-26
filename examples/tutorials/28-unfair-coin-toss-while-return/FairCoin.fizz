@@ -1,6 +1,9 @@
 invariants:
-    always 'FairToss' not in __returns__ or __returns__['FairToss'] in [0, 1]
-    always eventually 'FairToss' not in __returns__ or __returns__['FairToss'] in [0, 1]
+    always result == None or result in [0, 1]
+    always eventually result == None or result in [0, 1]
+
+action Init:
+    result = None
 
 atomic action FairToss:
     toss1 = -1
@@ -20,5 +23,6 @@ atomic action FairToss:
                 toss1 = -1
                 toss2 = -1
             else:
+                result = toss2
                 return toss2
 
