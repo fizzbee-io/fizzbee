@@ -1,0 +1,55 @@
+---
+deadlock_detection: false
+---
+# Step 2: run the action one step at a time. In a serial action a simple
+# statement ends the step; a false if doesn't. An atomic action is one step.
+
+STATEMENTS = ["write", "if_false", "require_fail"]
+LEN = 3
+
+action Init:
+    program = ()
+    for i in range(LEN):
+        stmt = oneof STATEMENTS
+        program = program + (stmt,)
+    flow = oneof ["serial", "atomic"]
+    pc = 0               # index of the next statement to run
+    status = "running"
+    yields = []          # the pc after each yield
+
+def run_step(program, flow, pc):
+    # Returns the new pc and the outcome: "running" if the step yielded.
+    for i in range(len(program)):
+        if pc == len(program):
+            break
+        stmt = program[pc]
+        if stmt == "require_fail":
+            return pc, "disabled"
+        pc += 1
+        if flow == "serial" and stmt == "write" and pc < len(program):
+            return pc, "running"
+    return pc, "done"
+
+def rule_yields(program, flow):
+    # The pc after each yield, written over the whole run.
+    out = []
+    for pc in range(len(program)):
+        if program[pc] == "require_fail":
+            return out
+        if flow == "serial" and program[pc] == "write" and pc + 1 < len(program):
+            out.append(pc + 1)
+    return out
+
+atomic action Step:
+    require status == "running"
+    pc, status = run_step(program, flow, pc)
+    if status == "running":
+        yields = yields + [pc]
+
+always assertion OnlyRequireDisables:
+    if status == "running":
+        return True
+    return (status == "disabled") == ("require_fail" in program)
+
+always assertion YieldsAfterSimpleStatementsOnly:
+    return status == "running" or yields == rule_yields(program, flow)

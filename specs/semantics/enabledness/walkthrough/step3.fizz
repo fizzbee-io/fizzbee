@@ -1,0 +1,90 @@
+---
+deadlock_detection: false
+---
+# Step 3: add oneof. A choice ends a step in a serial action, like any
+# statement. An empty choice disables, as a failing require does.
+
+STATEMENTS = ["write", "if_false", "require_fail",
+              "choose", "empty", "require_alt0"]
+LEN = 3
+
+def all_choices(n):
+    # All tuples of n options, each 0 or 1: all_choices(2) is
+    # [(0, 0), (1, 0), (0, 1), (1, 1)].
+    out = [()]
+    for i in range(n):
+        out = [o + (0,) for o in out] + [o + (1,) for o in out]
+    return out
+
+action Init:
+    program = ()
+    for i in range(LEN):
+        stmt = oneof STATEMENTS
+        program = program + (stmt,)
+    flow = oneof ["serial", "atomic"]
+    # The option each "choose" will pick, in order, fixed up front so that
+    # run_step can be a plain function.
+    num_choices = len([s for s in program if s == "choose"])
+    choices = oneof all_choices(num_choices)
+    next_choice = 0      # index into choices of the next "choose"
+    last_choice = 0      # what the last "choose" picked
+    pc = 0
+    status = "running"
+    yields = []
+
+def fails(stmt, last_choice):
+    return stmt == "require_fail" or stmt == "empty" or (stmt == "require_alt0" and last_choice != 0)
+
+def run_step(program, flow, choices, pc, next_choice, last_choice):
+    for i in range(len(program)):
+        if pc == len(program):
+            break
+        stmt = program[pc]
+        if fails(stmt, last_choice):
+            return pc, next_choice, last_choice, "disabled"
+        if stmt == "choose":
+            last_choice = choices[next_choice]
+            next_choice += 1
+        pc += 1
+        ends_step = stmt == "write" or stmt == "choose"
+        if flow == "serial" and ends_step and pc < len(program):
+            return pc, next_choice, last_choice, "running"
+    return pc, next_choice, last_choice, "done"
+
+def rule_outcome(program, choices):
+    last_choice = 0
+    next_choice = 0
+    for stmt in program:
+        if fails(stmt, last_choice):
+            return "disabled"
+        if stmt == "choose":
+            last_choice = choices[next_choice]
+            next_choice += 1
+    return "done"
+
+def rule_yields(program, flow, choices):
+    out = []
+    last_choice = 0
+    next_choice = 0
+    for pc in range(len(program)):
+        stmt = program[pc]
+        if fails(stmt, last_choice):
+            return out
+        if stmt == "choose":
+            last_choice = choices[next_choice]
+            next_choice += 1
+        if flow == "serial" and (stmt == "write" or stmt == "choose") and pc + 1 < len(program):
+            out.append(pc + 1)
+    return out
+
+atomic action Step:
+    require status == "running"
+    pc, next_choice, last_choice, status = run_step(program, flow, choices, pc, next_choice, last_choice)
+    if status == "running":
+        yields = yields + [pc]
+
+always assertion OnlyRequireOrEmptyChoiceDisables:
+    return status == "running" or status == rule_outcome(program, choices)
+
+always assertion YieldsAfterSimpleStatementsAndChoicesOnly:
+    return status == "running" or yields == rule_yields(program, flow, choices)

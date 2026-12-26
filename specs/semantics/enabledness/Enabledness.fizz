@@ -133,9 +133,9 @@ def rule_0x_drops(program, choices, flow):
 #   old_enabled 0.x's enabled flag, only for the warning.
 # 2.0 yields where 0.x didn't (after a choice or a pass): there the 0.x step
 # isn't over, so the carry says where it stands instead of checking it:
-CARRY_NONE = 0      # 0.x would also have ended its step here
-CARRY_PENDING = 1   # 0.x still in its step, and nothing has enabled it
-CARRY_ENABLED = 2   # 0.x still in its step, already enabled
+CARRY_NONE = "none"          # 0.x would also have ended its step here
+CARRY_PENDING = "pending"    # 0.x still in its step, and nothing has enabled it
+CARRY_ENABLED = "enabled"    # 0.x still in its step, already enabled
 
 def run_step(program, choices, flow, thread):
     # Runs thread for one step. Returns the new pc, next_choice, last_choice
@@ -203,7 +203,8 @@ def run_step(program, choices, flow, thread):
     return pc, next_choice, last_choice, carry, outcome, warn
 
 def all_choices(n):
-    # Every way n two-way choices can go.
+    # Every way n two-way choices can go: all tuples of n options, each 0 or
+    # 1. all_choices(2) is [(0, 0), (1, 0), (0, 1), (1, 1)].
     out = [()]
     for i in range(n):
         out = [o + (0,) for o in out] + [o + (1,) for o in out]
@@ -225,7 +226,7 @@ def all_choices(n):
 #                         require_alt0 reads it
 #   pc          = 2       index into program of the next statement to run
 #   started     = True    it has run at least one step
-#   carry       = 1       CARRY_* below: where the 0.x step stands
+#   carry       = "pending"  where the 0.x step stands (CARRY_* below)
 #   status      = "running", "done" or "disabled"
 #   yields      = [1, 2]  the pc after each yield so far
 #   warned      = False   a migration warning has fired for this thread
@@ -241,6 +242,7 @@ atomic action Init:
         stmt = oneof STATEMENTS
         program = program + (stmt,)
     flow = oneof [SERIAL, ATOMIC]
+    # How many "choose" statements the program has; each picks 0 or 1.
     num_choices = len([stmt for stmt in program if stmt == "choose"])
     threads = []
     for i in range(THREADS):

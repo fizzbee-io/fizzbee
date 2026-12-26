@@ -1,0 +1,27 @@
+---
+deadlock_detection: false
+---
+# Step 1: one action, run as a whole. Only require disables (2.0).
+
+STATEMENTS = ["write", "if_false", "require_fail"]
+LEN = 2
+
+action Init:
+    program = ()
+    for i in range(LEN):
+        stmt = oneof STATEMENTS
+        program = program + (stmt,)
+    status = "running"
+
+atomic action Run:
+    require status == "running"
+    status = "done"
+    for stmt in program:
+        if stmt == "require_fail":
+            status = "disabled"
+            break
+
+always assertion OnlyRequireDisables:
+    if status == "running":
+        return True
+    return (status == "disabled") == ("require_fail" in program)
