@@ -27,13 +27,14 @@ LEN = 3
 #   oneof_nonempty  x = oneof [0, 1]  a choice
 #   oneof_empty     x = oneof []      a choice with nothing to pick
 #   require_alt0    require x == 0    holds only if the last choice picked 0
-#   ret             return            ends the action early
+#   action_return   return            ends the action early (a return in a
+#                                     func is a separate case, not modelled)
 #
 # In a real spec a require can depend on a choice directly or indirectly,
 # and on any earlier choice. require_alt0 reads only the last pick, which
 # keeps the model small.
 STATEMENTS = ["write", "pass", "if_false", "require_ok", "require_fail",
-              "oneof_nonempty", "oneof_empty", "require_alt0", "ret"]
+              "oneof_nonempty", "oneof_empty", "require_alt0", "action_return"]
 
 YIELDS = ["write", "pass", "oneof_nonempty"]   # end a step in a serial action
 DISABLES = ["require_fail", "oneof_empty"]
@@ -62,7 +63,7 @@ atomic func run_step():
             last_pick = oneof [0, 1]
             picks = picks + (last_pick,)
         pc += 1
-        if stmt == "ret":
+        if stmt == "action_return":
             return "done"
         if flow == "serial" and stmt in YIELDS and pc < len(program):
             return "running"
@@ -135,11 +136,11 @@ always assertion DisabledOnlyByAFailingStatement:
 
 always assertion NothingRunsAfterReturn:
     # Once a return has run, the action is done and nothing after it ran.
-    return "ret" in program[:pc] implies (program[pc - 1] == "ret" and status == "done")
+    return "action_return" in program[:pc] implies (program[pc - 1] == "action_return" and status == "done")
 
 always assertion DoneRunsEveryStatement:
     # A done run ran every statement, or stopped at a return.
-    return status == "done" implies (pc == len(program) or program[pc - 1] == "ret")
+    return status == "done" implies (pc == len(program) or program[pc - 1] == "action_return")
 
 # A check on the model, not on FizzBee: Step really tries both picks.
 always assertion ForksAtEveryOneof:

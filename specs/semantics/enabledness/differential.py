@@ -33,7 +33,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 OPS = ["write", "pass", "oneof_nonempty", "oneof_empty", "if_false",
-       "require_ok", "require_alt0", "require_fail", "ret",
+       "require_ok", "require_alt0", "require_fail", "action_return",
        "loop_write", "loop_break", "loop_empty", "loop_skip"]
 
 # Loops are not in Enabledness.fizz. An atomic loop whose body ran a
@@ -57,7 +57,7 @@ def walk(prog, opts):
         if ins == "oneof_nonempty":
             alt = opts[k]
             k += 1
-        if ins == "ret":
+        if ins == "action_return":
             break
     return ran, True
 
@@ -67,7 +67,7 @@ def rule_0x_drops(prog, opts, flow):
     for pc, ins in enumerate(prog):
         if aborts(ins, alt):
             return False
-        if ins == "ret":
+        if ins == "action_return":
             break
         if ins == "oneof_nonempty":
             alt = opts[k]
@@ -100,7 +100,7 @@ def stmt(prog, pc):
         "require_ok": "require t == 0",
         "require_alt0": f"require c{last_choose} != 1" if last_choose is not None else "require t == 0",
         "require_fail": "require t == 1",
-        "ret": "return",
+        "action_return": "return",
         "loop_write": f"atomic for i in range(1):\n        w{pc} = 1",
         "loop_break": f"atomic for i in range(2):\n        w{pc} = 1\n        break",
         "loop_empty": f"atomic for i in range(0):\n        w{pc} = 1",
@@ -121,7 +121,7 @@ def rule_yields(prog, opts, flow):
     """2.0: the pcs after each yield, as in Enabledness.fizz."""
     out, alt, k = [], 0, 0
     for pc, ins in enumerate(prog):
-        if aborts(ins, alt) or ins == "ret":
+        if aborts(ins, alt) or ins == "action_return":
             return out
         if ins == "oneof_nonempty":
             alt = opts[k]

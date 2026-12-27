@@ -42,7 +42,7 @@ MUTANTS = [
     ("0.x: a false if disables", "DisabledOnlyByAFailingStatement",
      'DISABLES = ["require_fail", "oneof_empty"]', 'DISABLES = ["require_fail", "oneof_empty", "if_false"]'),
     ("a return disables", "DisabledOnlyByAFailingStatement",
-     'DISABLES = ["require_fail", "oneof_empty"]', 'DISABLES = ["require_fail", "oneof_empty", "ret"]'),
+     'DISABLES = ["require_fail", "oneof_empty"]', 'DISABLES = ["require_fail", "oneof_empty", "action_return"]'),
     ("0.x: a oneof doesn't end the step", "YieldEndsTheStep",
      'YIELDS = ["write", "pass", "oneof_nonempty"]', 'YIELDS = ["write", "pass"]'),
     ("0.x: pass doesn't end the step", "YieldEndsTheStep",
@@ -54,7 +54,7 @@ MUTANTS = [
     ("an atomic action pauses at a yield", "AtomicIsOneStep",
      'if flow == "serial" and stmt in YIELDS', "if stmt in YIELDS"),
     ("a return doesn't end the action", "NothingRunsAfterReturn",
-     '        if stmt == "ret":\n            return "done"\n', ""),
+     '        if stmt == "action_return":\n            return "done"\n', ""),
     ("Step isn't fair", "Finishes",
      "atomic fair action Step", "atomic action Step"),
 ]
