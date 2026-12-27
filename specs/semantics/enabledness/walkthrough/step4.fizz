@@ -82,7 +82,7 @@ always assertion DisabledOnlyByAFailingStatement:
     if status != "disabled":
         return True
     stmt = program[pc]
-    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and pick_before(program, picks, pc) != 0)
+    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and last_pick != 0)
 
 always assertion DoneRunsEveryStatement:
     return status == "done" implies pc == len(program)
