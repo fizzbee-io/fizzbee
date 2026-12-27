@@ -55,7 +55,14 @@ for PLATFORM in "${PLATFORMS[@]}"; do
     # interpreter, which on macOS then fails to find @rpath/libpython. With
     # the flag off the bootstrap recreates the venv at runtime from the
     # toolchain path instead, and the staged tree contains no symlinks.
+    # pure: nothing here uses cgo, but the platform that is native to this
+    # machine would link runtime/cgo, compiled by this machine's C compiler
+    # for whatever CPU it targets. That made v0.6.1's linux_x86 checker die
+    # with an illegal instruction on CPUs without BMI2 (#535). This is a flag
+    # and not pure = "on" in BUILD, because that moves the binary out of the
+    # bazel-bin path copied below.
     bazel build --platforms=//:"$PLATFORM" \
+        --@rules_go//go/config:pure \
         --@rules_python//python/config_settings:venvs_use_declare_symlink=no \
         //parser/... //:fizzbee //mbt/generator:generator_bin_zip
 
@@ -108,6 +115,12 @@ for PLATFORM in "${PLATFORMS[@]}"; do
     # with a 130 MB generator_bin.zip; cat/dd read the real bytes.
     cat bazel-bin/fizzbee_/fizzbee > "$TARGET_DIR/fizzbee"
     chmod 0755 "$TARGET_DIR/fizzbee"
+    # Go records the cgo setting in the binary. The smoke test below cannot
+    # stand in for this check: it runs on the machine that built the binary.
+    if ! grep -aq 'CGO_ENABLED=0' "$TARGET_DIR/fizzbee"; then
+        echo "ERROR: $TARGET_DIR/fizzbee is not a pure Go build (no CGO_ENABLED=0 in its build info)." >&2
+        exit 1
+    fi
     cat bazel-bin/mbt/generator/generator_bin.zip > "$TARGET_DIR/mbt_gen.zip"
     # Deduplicate the interpreter inside the zip and verify it. The
     # toolchain ships bin/python and bin/python3 as symlinks to
