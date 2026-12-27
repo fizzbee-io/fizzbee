@@ -1,20 +1,16 @@
 ---
 deadlock_detection: false
 ---
-# Step 3: add oneof. A choice ends a step in a serial action, like any
-# statement. An empty choice disables, as a failing require does.
+# Step 3: add oneof. In a serial action a non-empty oneof ends the step,
+# like a write. An empty oneof disables, like a failing require. Which
+# option a oneof picks doesn't matter yet (step 4).
 
-STATEMENTS = ["write", "if_false", "require_fail",
-              "oneof_nonempty", "oneof_empty", "require_alt0"]
+STATEMENTS = ["write", "if_false", "require_fail", "oneof_nonempty", "oneof_empty"]
 LEN = 3
 
-def all_choices(n):
-    # All tuples of n options, each 0 or 1: all_choices(2) is
-    # [(0, 0), (1, 0), (0, 1), (1, 1)].
-    out = [()]
-    for i in range(n):
-        out = [o + (0,) for o in out] + [o + (1,) for o in out]
-    return out
+# Statements that end a step in a serial action, and that disable.
+ENDS_STEP = ["write", "oneof_nonempty"]
+DISABLES = ["require_fail", "oneof_empty"]
 
 action Init:
     # Every program of LEN statements. The same as:
@@ -25,66 +21,38 @@ action Init:
     # (repeat=LEN is not supported yet, so the list is repeated by hand.)
     program = oneof itertools.product(*([STATEMENTS] * LEN))
     flow = oneof ["serial", "atomic"]
-    # The option each "oneof_nonempty" will pick, in order, fixed up front so that
-    # run_step can be a plain function.
-    num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
-    choices = oneof all_choices(num_oneof_stmts)
-    next_choice = 0      # index into choices of the next "oneof_nonempty"
-    last_choice = 0      # what the last "oneof_nonempty" picked
     pc = 0
-    status = "running"
-    yields = []
+    status = "not_started"  # "running" once a step has paused part way
 
-def fails(stmt, last_choice):
-    return stmt == "require_fail" or stmt == "oneof_empty" or (stmt == "require_alt0" and last_choice != 0)
-
-def run_step(program, flow, choices, pc, next_choice, last_choice):
+def run_step(program, flow, pc):
     for stmt in program[pc:]:
-        if fails(stmt, last_choice):
-            return pc, next_choice, last_choice, "disabled"
-        if stmt == "oneof_nonempty":
-            last_choice = choices[next_choice]
-            next_choice += 1
+        if stmt in DISABLES:
+            return pc, "disabled"
         pc += 1
-        ends_step = stmt == "write" or stmt == "oneof_nonempty"
-        if flow == "serial" and ends_step and pc < len(program):
-            return pc, next_choice, last_choice, "running"
-    return pc, next_choice, last_choice, "done"
-
-def rule_outcome(program, choices):
-    last_choice = 0
-    next_choice = 0
-    for stmt in program:
-        if fails(stmt, last_choice):
-            return "disabled"
-        if stmt == "oneof_nonempty":
-            last_choice = choices[next_choice]
-            next_choice += 1
-    return "done"
-
-def rule_yields(program, flow, choices):
-    out = []
-    last_choice = 0
-    next_choice = 0
-    for pc in range(len(program)):
-        stmt = program[pc]
-        if fails(stmt, last_choice):
-            return out
-        if stmt == "oneof_nonempty":
-            last_choice = choices[next_choice]
-            next_choice += 1
-        if flow == "serial" and (stmt == "write" or stmt == "oneof_nonempty") and pc + 1 < len(program):
-            out.append(pc + 1)
-    return out
+        if flow == "serial" and stmt in ENDS_STEP and pc < len(program):
+            return pc, "running"
+    return pc, "done"
 
 atomic action Step:
-    require status == "running"
-    pc, next_choice, last_choice, status = run_step(program, flow, choices, pc, next_choice, last_choice)
-    if status == "running":
-        yields = yields + [pc]
+    require status in ["not_started", "running"]
+    pc, status = run_step(program, flow, pc)
 
-always assertion OnlyRequireOrEmptyChoiceDisables:
-    return status == "running" or status == rule_outcome(program, choices)
+always assertion AtomicIsOneStep:
+    # An atomic action never pauses part way.
+    return flow == "atomic" implies status != "running"
 
-always assertion YieldsAfterSimpleStatementsAndChoicesOnly:
-    return status == "running" or yields == rule_yields(program, flow, choices)
+always assertion PausesOnlyAfterWriteOrOneof:
+    # A step that paused part way ended on a write or a oneof, with statements left.
+    return status == "running" implies (program[pc - 1] in ENDS_STEP and pc < len(program))
+
+transition assertion WriteOrOneofEndsTheStep(before, after):
+    # In a serial action, no write or oneof runs before the last statement of a step.
+    ran = after.program[before.pc:after.pc]
+    return after.flow == "serial" implies all([stmt not in ENDS_STEP for stmt in ran[:-1]])
+
+always assertion OnlyRequireOrEmptyOneofDisables:
+    if status == "disabled":
+        return any([stmt in DISABLES for stmt in program])
+    if status == "done":
+        return not any([stmt in DISABLES for stmt in program])
+    return True

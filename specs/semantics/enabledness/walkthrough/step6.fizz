@@ -1,0 +1,94 @@
+---
+deadlock_detection: false
+---
+# Step 6: carry the 0.x flag across a yield that only 2.0 has. After a
+# choice, 0.x is still in its step, so check nothing there; remember that
+# the 0.x step is pending and check it when it really ends.
+
+STATEMENTS = ["write", "if_false", "require_ok", "require_fail", "oneof_nonempty"]
+LEN = 3
+
+def all_choices(n):
+    out = [()]
+    for i in range(n):
+        out = [o + (0,) for o in out] + [o + (1,) for o in out]
+    return out
+
+action Init:
+    # Every program of LEN statements. The same as:
+    #     program = ()
+    #     for i in range(LEN):
+    #         stmt = oneof STATEMENTS
+    #         program = program + (stmt,)
+    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
+    program = oneof itertools.product(*([STATEMENTS] * LEN))
+    flow = oneof ["serial", "atomic"]
+    num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
+    choices = oneof all_choices(num_oneof_stmts)
+    next_choice = 0
+    pc = 0
+    started = False      # the thread has run a step
+    carry = "none"       # "pending": 0.x is still in the step a choice began
+    status = "running"
+    warned = False
+
+def rule_0x_drops(program, flow):
+    # Would 0.x have dropped a step of this run? A 0.x step ends only after
+    # a write. It is dropped when no write ran in it and it is the action's
+    # first step, or it ran a require or a choice. A choice that is the
+    # action's last statement counted as a write.
+    first = True
+    enabled = False
+    resumed = False
+    for pc in range(len(program)):
+        stmt = program[pc]
+        last = pc == len(program) - 1
+        if stmt == "require_fail":
+            return False
+        if stmt == "write" or (stmt == "oneof_nonempty" and last):
+            enabled = True
+        if stmt == "require_ok" or stmt == "oneof_nonempty":
+            resumed = False
+        if flow == "serial" and stmt == "write" and not last:
+            first = False
+            enabled = False
+            resumed = True
+    return not enabled and (first or not resumed)
+
+def run_step(program, flow, choices, pc, next_choice, started, carry):
+    old_enabled = False   # 0.x: a write ran in this step
+    resumed = started     # 0.x: the step resumes the thread, and kept that mark
+    status = "done"
+    for stmt in program[pc:]:
+        if stmt == "require_fail":
+            return pc, next_choice, "disabled", False, "none"
+        pc += 1
+        last = pc == len(program)
+        if stmt == "write" or (stmt == "oneof_nonempty" and last):
+            old_enabled = True
+        if stmt == "require_ok" or stmt == "oneof_nonempty":
+            resumed = False
+        if stmt == "oneof_nonempty":
+            next_choice += 1
+        ends_step = stmt == "write" or stmt == "oneof_nonempty"
+        if flow == "serial" and ends_step and not last:
+            status = "running"
+            break
+    if status == "running" and stmt == "oneof_nonempty":
+        # A yield only 2.0 has: don't check, carry.
+        if old_enabled:
+            return pc, next_choice, status, False, "none"
+        return pc, next_choice, status, False, "pending"
+    if carry == "pending":
+        resumed = False   # in 0.x this is still the step that chose
+    warn = not old_enabled and not resumed
+    return pc, next_choice, status, warn, "none"
+
+atomic action Step:
+    require status == "running"
+    pc, next_choice, status, warn, carry = run_step(program, flow, choices, pc, next_choice, started, carry)
+    started = True
+    warned = warned or warn
+
+always assertion WarnsExactlyWhen0xWouldHaveDropped:
+    return status == "running" or warned == rule_0x_drops(program, flow)
