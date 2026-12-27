@@ -47,4 +47,8 @@ transition assertion WriteEndsTheStep(before, after):
     return after.flow == "serial" implies ("write" not in ran[:-1])
 
 always assertion OnlyRequireDisables:
-    return status in ["done", "disabled"] implies ((status == "disabled") == ("require_fail" in program))
+    if status == "disabled":
+        return "require_fail" in program
+    if status == "done":
+        return "require_fail" not in program
+    return True
