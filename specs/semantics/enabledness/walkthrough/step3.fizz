@@ -23,18 +23,18 @@ action Init:
     pc = 0
     status = "not_started"  # "running" once a step has paused part way
 
-def run_step(program, flow, pc):
+atomic func run_step():
     for stmt in program[pc:]:
         if stmt in DISABLES:
-            return pc, "disabled"
+            return "disabled"
         pc += 1
         if flow == "serial" and stmt in YIELDS and pc < len(program):
-            return pc, "running"
-    return pc, "done"
+            return "running"
+    return "done"
 
 atomic action Step:
     require status in ["not_started", "running"]
-    pc, status = run_step(program, flow, pc)
+    status = run_step()
 
 always assertion AtomicIsOneStep:
     # An atomic action never pauses part way.
