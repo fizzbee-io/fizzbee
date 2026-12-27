@@ -5,7 +5,7 @@ deadlock_detection: false
 # statement. An empty choice disables, as a failing require does.
 
 STATEMENTS = ["write", "if_false", "require_fail",
-              "choose", "empty", "require_alt0"]
+              "oneof_nonempty", "oneof_empty", "require_alt0"]
 LEN = 3
 
 def all_choices(n):
@@ -25,28 +25,28 @@ action Init:
     # (repeat=LEN is not supported yet, so the list is repeated by hand.)
     program = oneof itertools.product(*([STATEMENTS] * LEN))
     flow = oneof ["serial", "atomic"]
-    # The option each "choose" will pick, in order, fixed up front so that
+    # The option each "oneof_nonempty" will pick, in order, fixed up front so that
     # run_step can be a plain function.
-    num_choices = len([s for s in program if s == "choose"])
-    choices = oneof all_choices(num_choices)
-    next_choice = 0      # index into choices of the next "choose"
-    last_choice = 0      # what the last "choose" picked
+    num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
+    choices = oneof all_choices(num_oneof_stmts)
+    next_choice = 0      # index into choices of the next "oneof_nonempty"
+    last_choice = 0      # what the last "oneof_nonempty" picked
     pc = 0
     status = "running"
     yields = []
 
 def fails(stmt, last_choice):
-    return stmt == "require_fail" or stmt == "empty" or (stmt == "require_alt0" and last_choice != 0)
+    return stmt == "require_fail" or stmt == "oneof_empty" or (stmt == "require_alt0" and last_choice != 0)
 
 def run_step(program, flow, choices, pc, next_choice, last_choice):
     for stmt in program[pc:]:
         if fails(stmt, last_choice):
             return pc, next_choice, last_choice, "disabled"
-        if stmt == "choose":
+        if stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
         pc += 1
-        ends_step = stmt == "write" or stmt == "choose"
+        ends_step = stmt == "write" or stmt == "oneof_nonempty"
         if flow == "serial" and ends_step and pc < len(program):
             return pc, next_choice, last_choice, "running"
     return pc, next_choice, last_choice, "done"
@@ -57,7 +57,7 @@ def rule_outcome(program, choices):
     for stmt in program:
         if fails(stmt, last_choice):
             return "disabled"
-        if stmt == "choose":
+        if stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
     return "done"
@@ -70,10 +70,10 @@ def rule_yields(program, flow, choices):
         stmt = program[pc]
         if fails(stmt, last_choice):
             return out
-        if stmt == "choose":
+        if stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
-        if flow == "serial" and (stmt == "write" or stmt == "choose") and pc + 1 < len(program):
+        if flow == "serial" and (stmt == "write" or stmt == "oneof_nonempty") and pc + 1 < len(program):
             out.append(pc + 1)
     return out
 

@@ -20,16 +20,16 @@ THREADS = 2   # threads running the program, to check the carry is per thread
 
 # The instructions. Each stands for one kind of FizzBee statement.
 #
-#   write         x = 1               simple statement
-#   pass          pass                simple statement
-#   choose        x = oneof [0, 1]    a choice
-#   empty         x = oneof []        a choice with nothing to pick
-#   if_false      if c: ...           c is false: the body is skipped
-#   require_ok    require c           c holds
-#   require_alt0  require x == 0      holds only if the last choice took 0
-#   require_fail  require c           c fails
-#   ret           return              ends the action early
-STATEMENTS = ["write", "pass", "choose", "empty", "if_false",
+#   write           x = 1             simple statement
+#   pass            pass              simple statement
+#   oneof_nonempty  x = oneof [0, 1]  a choice
+#   oneof_empty     x = oneof []      a choice with nothing to pick
+#   if_false        if c: ...         c is false: the body is skipped
+#   require_ok      require c         c holds
+#   require_alt0    require x == 0    holds only if the last choice took 0
+#   require_fail    require c         c fails
+#   ret             return            ends the action early
+STATEMENTS = ["write", "pass", "oneof_nonempty", "oneof_empty", "if_false",
        "require_ok", "require_alt0", "require_fail", "ret"]
 
 SERIAL = "serial"
@@ -48,8 +48,8 @@ def is_require(stmt):
 
 def fails(stmt, last_choice):
     # Only these disable a path in 2.0. last_choice is the option the last
-    # "choose" picked.
-    return stmt == "empty" or stmt == "require_fail" or (stmt == "require_alt0" and last_choice != 0)
+    # "oneof_nonempty" picked.
+    return stmt == "oneof_empty" or stmt == "require_fail" or (stmt == "require_alt0" and last_choice != 0)
 
 
 # --- The rules, written over the whole run of one thread -----------------------
@@ -63,7 +63,7 @@ def rule_outcome(program, choices):
             return DISABLED
         if stmt == "ret":
             return DONE
-        if stmt == "choose":
+        if stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
     return DONE
@@ -79,11 +79,11 @@ def rule_yields(program, choices, flow):
         stmt = program[pc]
         if fails(stmt, last_choice) or stmt == "ret":
             return out
-        if stmt == "choose":
+        if stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
         last = pc == len(program) - 1
-        if flow == SERIAL and (is_simple(stmt) or stmt == "choose") and not last:
+        if flow == SERIAL and (is_simple(stmt) or stmt == "oneof_nonempty") and not last:
             out.append(pc + 1)
     return out
 
@@ -107,7 +107,7 @@ def rule_0x_drops(program, choices, flow):
             return False                  # disabled in both: nothing to warn
         if stmt == "ret":
             break
-        if stmt == "choose":
+        if stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
             resumed = False
@@ -117,7 +117,7 @@ def rule_0x_drops(program, choices, flow):
             resumed = False
         elif is_simple(stmt):
             enabled = True
-        ends_step = enabled and stmt != "pass" and stmt != "choose"
+        ends_step = enabled and stmt != "pass" and stmt != "oneof_nonempty"
         if flow == SERIAL and ends_step and not last:
             first = False
             enabled = False
@@ -162,7 +162,7 @@ def run_step(program, choices, flow, thread):
             progress = True
             old_enabled = True
             new_yield = stmt == "pass"
-        elif stmt == "choose":
+        elif stmt == "oneof_nonempty":
             last_choice = choices[next_choice]
             next_choice += 1
             progress = True
@@ -210,16 +210,16 @@ def all_choices(n):
 
 # The state, for example:
 #
-#   program = ("write", "choose", "if_false")    the action's body
+#   program = ("write", "oneof_nonempty", "if_false")    the action's body
 #   flow    = "serial"
 #   threads = [thread, thread]                   two threads running program
 #
 # and each thread is a record:
 #
-#   choices     = (1,)    the option each "choose" in program will pick, in
+#   choices     = (1,)    the option each "oneof_nonempty" in program will pick, in
 #                         order; fixed when the thread is created
-#   next_choice = 1       index into choices of the next "choose" to run
-#   last_choice = 1       the option the last "choose" picked (0 before any);
+#   next_choice = 1       index into choices of the next "oneof_nonempty" to run
+#   last_choice = 1       the option the last "oneof_nonempty" picked (0 before any);
 #                         require_alt0 reads it
 #   pc          = 2       index into program of the next statement to run
 #   started     = True    it has run at least one step
@@ -228,7 +228,7 @@ def all_choices(n):
 #   yields      = [1, 2]  the pc after each yield so far
 #   warned      = False   a migration warning has fired for this thread
 #
-# Here the thread ran "write" and yielded (pc 1), then ran "choose", picked
+# Here the thread ran "write" and yielded (pc 1), then ran "oneof_nonempty", picked
 # 1, and yielded again (pc 2). Next it runs "if_false", finishes, and warns:
 # in 0.x the choice and the false if were one step that ran no simple
 # statement, so 0.x dropped it.
@@ -242,11 +242,11 @@ atomic action Init:
     # (repeat=LEN is not supported yet, so the list is repeated by hand.)
     program = oneof itertools.product(*([STATEMENTS] * LEN))
     flow = oneof [SERIAL, ATOMIC]
-    # How many "choose" statements the program has; each picks 0 or 1.
-    num_choices = len([stmt for stmt in program if stmt == "choose"])
+    # How many "oneof_nonempty" statements the program has; each picks 0 or 1.
+    num_oneof_stmts = len([stmt for stmt in program if stmt == "oneof_nonempty"])
     threads = []
     for i in range(THREADS):
-        choices = oneof all_choices(num_choices)
+        choices = oneof all_choices(num_oneof_stmts)
         threads.append(record(choices=choices, next_choice=0, last_choice=0, pc=0, started=False,
                               carry=CARRY_NONE, status=RUNNING, yields=[], warned=False))
 

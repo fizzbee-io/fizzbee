@@ -28,12 +28,12 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
-OPS = ["write", "pass", "choose", "empty", "if_false",
+OPS = ["write", "pass", "oneof_nonempty", "oneof_empty", "if_false",
        "require_ok", "require_alt0", "require_fail", "ret"]
 
 
 def aborts(ins, alt):
-    return ins == "empty" or ins == "require_fail" or (ins == "require_alt0" and alt != 0)
+    return ins == "oneof_empty" or ins == "require_fail" or (ins == "require_alt0" and alt != 0)
 
 
 def walk(prog, opts):
@@ -43,7 +43,7 @@ def walk(prog, opts):
         if aborts(ins, alt):
             return ran, False
         ran.append(pc)
-        if ins == "choose":
+        if ins == "oneof_nonempty":
             alt = opts[k]
             k += 1
         if ins == "ret":
@@ -58,7 +58,7 @@ def rule_0x_drops(prog, opts, flow):
             return False
         if ins == "ret":
             break
-        if ins == "choose":
+        if ins == "oneof_nonempty":
             alt = opts[k]
             k += 1
             tp = False
@@ -72,19 +72,19 @@ def rule_0x_drops(prog, opts, flow):
             enabled = True
         # A statement other than pass or a choice yields if the step has
         # enabled, so after pass even a control statement yields.
-        if flow == "serial" and ins not in ("pass", "choose") and enabled and pc + 1 < len(prog):
+        if flow == "serial" and ins not in ("pass", "oneof_nonempty") and enabled and pc + 1 < len(prog):
             first, enabled, tp = False, False, True
     return not enabled and (first or not tp)
 
 
 def stmt(prog, pc):
     ins = prog[pc]
-    last_choose = max([i for i in range(pc) if prog[i] == "choose"], default=None)
+    last_choose = max([i for i in range(pc) if prog[i] == "oneof_nonempty"], default=None)
     return {
         "write": f"w{pc} = 1",
         "pass": "pass",
-        "choose": f"c{pc} = oneof [0, 1]",
-        "empty": "e = oneof []",
+        "oneof_nonempty": f"c{pc} = oneof [0, 1]",
+        "oneof_empty": "e = oneof []",
         "if_false": "if t == 5:\n        t = 6",
         "require_ok": "require t == 0",
         "require_alt0": f"require c{last_choose} != 1" if last_choose is not None else "require t == 0",
@@ -108,10 +108,10 @@ def rule_yields(prog, opts, flow):
     for pc, ins in enumerate(prog):
         if aborts(ins, alt) or ins == "ret":
             return out
-        if ins == "choose":
+        if ins == "oneof_nonempty":
             alt = opts[k]
             k += 1
-        if flow == "serial" and ins in ("write", "pass", "choose") and pc + 1 < len(prog):
+        if flow == "serial" and ins in ("write", "pass", "oneof_nonempty") and pc + 1 < len(prog):
             out.append(pc + 1)
     return out
 
@@ -123,7 +123,7 @@ def prefix_state(prog, opts, upto):
     for i in range(len(prog)):
         s[f"w{i}"] = 1 if (i < upto and prog[i] == "write") else 0
         s[f"c{i}"] = -1
-        if prog[i] == "choose":
+        if prog[i] == "oneof_nonempty":
             if i < upto:
                 s[f"c{i}"] = opts[k]
             k += 1
@@ -137,7 +137,7 @@ def end_state(prog, opts):
         s[f"w{i}"] = 1 if (i in ran and prog[i] == "write") else 0
     k = 0
     for i in range(len(prog)):
-        if prog[i] == "choose":
+        if prog[i] == "oneof_nonempty":
             s[f"c{i}"] = opts[k] if i in ran else -1
             k += 1
         else:
@@ -178,7 +178,7 @@ def check(args, prog, flow, tmp):
     if res is None:
         return [f"{flow} {prog}: checker error: {err[-300:]}"]
     finished, paused, warned = res
-    nchoose = prog.count("choose")
+    nchoose = prog.count("oneof_nonempty")
     want, may = set(), set()
     want_paused = set()
     should_warn = False
