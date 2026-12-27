@@ -1,15 +1,11 @@
-# Enabledness.fizz, built up in six steps
+# Enabledness.fizz, built up in four steps
 
-Each file adds one idea to the one before; the last step of the walkthrough
-is `../Enabledness.fizz`. `step5.fizz` FAILS on purpose: it checks the 0.x
-flag at every yield, and the counterexample shows why the carry in
-`step6.fizz` is needed.
+Each file adds one idea to the one before. `../Enabledness.fizz` is step 4
+with every statement kind back (`pass`, `require_ok`, `ret`).
 
 ```
-./fizz specs/semantics/enabledness/walkthrough/step1.fizz   # PASSED
-./fizz specs/semantics/enabledness/walkthrough/step2.fizz   # PASSED
-./fizz specs/semantics/enabledness/walkthrough/step3.fizz   # PASSED
-./fizz specs/semantics/enabledness/walkthrough/step4.fizz   # PASSED
-./fizz specs/semantics/enabledness/walkthrough/step5.fizz   # FAILED (on purpose)
-./fizz specs/semantics/enabledness/walkthrough/step6.fizz   # PASSED
+./fizz specs/semantics/enabledness/walkthrough/step1.fizz   # 18 states, PASSED
+./fizz specs/semantics/enabledness/walkthrough/step2.fizz   # 123 states, PASSED
+./fizz specs/semantics/enabledness/walkthrough/step3.fizz   # 580 states, PASSED
+./fizz specs/semantics/enabledness/walkthrough/step4.fizz   # 1,242 states, PASSED
 ```

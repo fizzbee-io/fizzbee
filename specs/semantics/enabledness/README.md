@@ -1,7 +1,6 @@
 # Enabledness (FizzBee 2.0)
 
-One action, run step by step under the 2.0 rules, next to the 0.x rule that
-the migration warning compares against.
+One action, run step by step under the 2.0 rules.
 
 The 2.0 rules this pins down:
 
@@ -12,25 +11,25 @@ The 2.0 rules this pins down:
   `oneof` choice ends a step. A false `if` and a `require` don't. (A loop's
   exit or a `break` still yields when its atomic body ran, as the end of an
   atomic block does.)
-- The migration warning fires on a path exactly when v0.6.0 would have
-  dropped one of its steps. The 0.x flag is computed beside the new one and,
-  at a yield only 2.0 has (right after a choice), carried per thread into
-  the next step instead of being checked.
 
-`Enabledness.fizz` generates every program of 3 instructions, in a serial and
-an atomic action, with two threads running it. It has three parts: the rules
-(three plain functions over a whole run), the design (`run_step`, one step
-the way `modelchecker/thread.go` does it), and three assertions that compare
-them on every finished thread.
+`Enabledness.fizz` generates every program of 3 statements, in a serial and
+an atomic action. `run_step` runs one step the way `modelchecker/thread.go`
+does, and the properties state the rules plainly. `walkthrough/` builds it up
+in four steps.
 
 ```
-./fizz specs/semantics/enabledness/Enabledness.fizz          # 22,248 states, PASSED
-python3 specs/semantics/enabledness/mutants.py ./fizz        # 8 of 8 mutants caught
+./fizz specs/semantics/enabledness/Enabledness.fizz          # 3,876 states, PASSED
+python3 specs/semantics/enabledness/mutants.py ./fizz        # 17 of 17 mutants caught
 ```
 
-`differential.py` checks the reference functions against the real checker:
+The migration warning fires on a path exactly when v0.6.0 would have dropped
+one of its steps. It only reports and never changes the state space, so it
+isn't modelled in the spec; `differential.py` is its test.
+
+`differential.py` checks the real checker against Python reference rules:
 for every program up to 3 instructions (1,638 specs) it runs the checker and
-compares the reachable end states.
+compares the reachable end states, the pause points, and whether the
+migration warning is printed.
 
 ```
 python3 specs/semantics/enabledness/differential.py ./fizz --rule 0x    # v0.6.0 behaviour

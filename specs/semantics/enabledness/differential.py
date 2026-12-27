@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Differential test for Enabledness.fizz against the real checker.
+"""Differential test of the real checker against reference rules.
 
-For every program of length LEN over the spec's instructions, in a serial and
-an atomic action, this writes a small .fizz spec, runs the checker, and
-compares which end states (thread finished) are reachable with what the
-spec's reference functions predict:
+For every program of length LEN over the statement kinds of Enabledness.fizz,
+in a serial and an atomic action, this writes a small .fizz spec, runs the
+checker, and compares which end states (thread finished) are reachable with
+what the Python reference functions below predict:
 
   --rule 0x   reachable iff the path completes and 0.x would not drop it
               (rule_0x_drops); this checks the warning's reference
@@ -15,6 +15,9 @@ spec's reference functions predict:
 
 With --rule 2.0 it also checks the states where the thread is paused at a
 yield point against rule_yields.
+
+This is the test for the migration warning. Enabledness.fizz doesn't model
+the warning: it only reports and never changes the state space.
 
 Usage: differential.py FIZZ --rule {0x,2.0} [--len N] [--jobs N] [--only OP,OP]
 """

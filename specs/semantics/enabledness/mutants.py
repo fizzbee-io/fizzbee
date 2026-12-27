@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plausible bugs in the step logic: each must make Enabledness.fizz fail on
-the named assertion.
+the named property.
 
 Usage: python3 mutants.py /path/to/fizz [workdir]
 Exits non-zero unless every mutant is caught.
@@ -11,38 +11,52 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = "Enabledness.fizz"
-OUTCOME = "OnlyRequireOrEmptyChoiceDisables"
-YIELDS = "YieldsAfterSimpleStatementsAndChoicesOnly"
-WARNS = "WarnsExactlyWhen0xWouldHaveDropped"
 
-# (name, assertion that must fail, old text, new text)
+LOOP = """    for stmt in program[pc:]:
+        if fails(stmt, last_pick):"""
+
+# (name, property that must fail, old text, new text)
 MUTANTS = [
-    ("0.x enabledness: a step with no simple statement is disabled", OUTCOME,
-     "    if outcome == RUNNING and pc == len(program):\n        outcome = DONE\n",
-     "    if outcome == RUNNING and pc == len(program):\n        outcome = DONE\n"
-     "    if not thread.started and not progress and outcome != DISABLED:\n        outcome = DISABLED\n"),
-    ("0.x yields: a choice joins the next statement", YIELDS,
-     "            progress = True\n            new_yield = True\n            resumed = False\n",
-     "            resumed = False\n"),
-    ("0.x yields: pass doesn't end the step", YIELDS,
-     "        if is_simple(stmt):\n            progress = True\n",
-     "        if stmt == \"pass\":\n            old_enabled = True\n            continue\n"
-     "        if is_simple(stmt):\n            progress = True\n"),
-    ("one flag for both, starting enabled: every if and require yields", YIELDS,
-     "            continue\n",
-     "            if flow == SERIAL and not last:\n                break\n            continue\n"),
-    ("check the 0.x flag at a 2.0-only yield instead of carrying it", WARNS,
-     "    if outcome == RUNNING and new_yield:\n",
-     "    if False:\n"),
-    ("keep the carry on the process, not on the thread", WARNS,
-     "    thread.carry = carry\n",
-     "    thread.carry = carry\n    for other in threads:\n        other.carry = carry\n"),
-    ("forget that require clears the resumed mark", WARNS,
-     "            if is_require(stmt):\n                resumed = False\n",
-     ""),
-    ("forget that 0.x ended its step at an if or require after pass", WARNS,
-     "(old_enabled or carry == CARRY_ENABLED)",
-     "False"),
+    ("the oneof always picks 0", "ForksAtEveryOneof",
+     "last_pick = oneof [0, 1]", "last_pick = 0"),
+    ("require_alt0 never fails", "NoFailingStatementRan",
+     'or (stmt == "require_alt0" and last_pick != 0)\n\natomic func',
+     'or (stmt == "require_alt0" and False)\n\natomic func'),
+    ("require_alt0 always fails", "DisabledOnlyByAFailingStatement",
+     'or (stmt == "require_alt0" and last_pick != 0)\n\natomic func',
+     'or (stmt == "require_alt0" and True)\n\natomic func'),
+    ("require_alt0 fails on 0 instead of 1", "DisabledOnlyByAFailingStatement",
+     'or (stmt == "require_alt0" and last_pick != 0)\n\natomic func',
+     'or (stmt == "require_alt0" and last_pick == 0)\n\natomic func'),
+    ("require_alt0 reads the first pick, not the last", "NoFailingStatementRan",
+     "        if fails(stmt, last_pick):",
+     "        if fails(stmt, picks[0] if picks else 0):"),
+    ("failure is checked only at the first statement of a step", "NoFailingStatementRan",
+     LOOP,
+     "    start = pc\n" + LOOP.replace("        if fails(", "        if pc == start and fails(")),
+    ("require_alt0 is skipped inside atomic steps", "NoFailingStatementRan",
+     "        if fails(stmt, last_pick):",
+     '        if fails(stmt, last_pick) and not (stmt == "require_alt0" and flow == "atomic"):'),
+    ("an empty oneof doesn't disable", "NoFailingStatementRan",
+     'DISABLES = ["require_fail", "oneof_empty"]', 'DISABLES = ["require_fail"]'),
+    ("0.x: a false if disables", "DisabledOnlyByAFailingStatement",
+     'DISABLES = ["require_fail", "oneof_empty"]', 'DISABLES = ["require_fail", "oneof_empty", "if_false"]'),
+    ("a return disables", "DisabledOnlyByAFailingStatement",
+     'DISABLES = ["require_fail", "oneof_empty"]', 'DISABLES = ["require_fail", "oneof_empty", "ret"]'),
+    ("0.x: a oneof doesn't end the step", "YieldEndsTheStep",
+     'YIELDS = ["write", "pass", "oneof_nonempty"]', 'YIELDS = ["write", "pass"]'),
+    ("0.x: pass doesn't end the step", "YieldEndsTheStep",
+     'YIELDS = ["write", "pass", "oneof_nonempty"]', 'YIELDS = ["write", "oneof_nonempty"]'),
+    ("a false if ends the step", "PausesOnlyAfterYield",
+     'YIELDS = ["write", "pass", "oneof_nonempty"]', 'YIELDS = ["write", "pass", "oneof_nonempty", "if_false"]'),
+    ("a require ends the step", "PausesOnlyAfterYield",
+     'YIELDS = ["write", "pass", "oneof_nonempty"]', 'YIELDS = ["write", "pass", "oneof_nonempty", "require_ok"]'),
+    ("an atomic action pauses at a yield", "AtomicIsOneStep",
+     'if flow == "serial" and stmt in YIELDS', "if stmt in YIELDS"),
+    ("a return doesn't end the action", "NothingRunsAfterReturn",
+     '        if stmt == "ret":\n            return "done"\n', ""),
+    ("Step isn't fair", "Finishes",
+     "atomic fair action Step", "atomic action Step"),
 ]
 
 
