@@ -1,82 +1,84 @@
 ---
 deadlock_detection: false
 ---
-# Step 4: make the pick matter. require_alt0 passes only if the last
-# oneof_nonempty picked 0, so the picks are fixed up front in Init.
-# In a real spec a require can depend on a choice directly or indirectly,
-# and on any earlier choice, even across yields. require_alt0 reads only the last
-# choice, to keep the model simple and the state space small.
+# Step 4: the pick matters. In step 3 a oneof's pick changed nothing, so the
+# outcome depended only on the program. In a real spec a later require reads
+# what was picked, and 2.0 judges each pick on its own: a require that fails
+# disables only the runs that picked that way.
+#
+# require_alt0 stands for `require x == 0`, where x is what the last
+# oneof_nonempty picked. (A real require can depend on a choice directly or
+# indirectly, and on any earlier choice; reading only the last one keeps the
+# model small.)
+#
+# Step 3 settled that an atomic action is one step, so this step models only
+# serial actions.
 
 STATEMENTS = ["write", "if_false", "require_fail",
               "oneof_nonempty", "oneof_empty", "require_alt0"]
 LEN = 3
 
 YIELDS = ["write", "oneof_nonempty"]
+DISABLES = ["require_fail", "oneof_empty"]
 
 action Init:
-    # Every program of LEN statements. The same as:
-    #     program = ()
-    #     for i in range(LEN):
-    #         stmt = oneof STATEMENTS
-    #         program = program + (stmt,)
     program = oneof itertools.product(STATEMENTS, repeat=LEN)
-    flow = oneof ["serial", "atomic"]
-    # The option each oneof_nonempty will pick, in order, fixed up front so
-    # that run_step can be a plain function.
-    num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
-    choices = oneof itertools.product([0, 1], repeat=num_oneof_stmts)
-    next_choice = 0      # index into choices of the next oneof_nonempty
-    last_choice = 0      # what the last oneof_nonempty picked
     pc = 0
+    x = 0                   # what the last oneof_nonempty picked
     status = "not_started"  # "running" once a step has paused part way
 
-def fails(stmt, last_choice):
-    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and last_choice != 0)
+def fails(stmt, x):
+    return stmt in DISABLES or (stmt == "require_alt0" and x != 0)
 
-def run_step(program, flow, choices, pc, next_choice, last_choice):
-    for stmt in program[pc:]:
-        if fails(stmt, last_choice):
-            return pc, next_choice, last_choice, "disabled"
-        if stmt == "oneof_nonempty":
-            last_choice = choices[next_choice]
-            next_choice += 1
-        pc += 1
-        if flow == "serial" and stmt in YIELDS and pc < len(program):
-            return pc, next_choice, last_choice, "running"
-    return pc, next_choice, last_choice, "done"
-
-atomic action Step:
+atomic fair action Step:
     require status in ["not_started", "running"]
-    pc, next_choice, last_choice, status = run_step(program, flow, choices, pc, next_choice, last_choice)
+    status = "done"
+    for stmt in program[pc:]:
+        if fails(stmt, x):
+            status = "disabled"
+            break
+        if stmt == "oneof_nonempty":
+            x = oneof [0, 1]
+        pc += 1
+        if stmt in YIELDS and pc < len(program):
+            status = "running"
+            break
 
-def pick_before(program, choices, i):
-    # What the last oneof_nonempty before statement i picked (0 if none).
-    k = len([s for s in program[:i] if s == "oneof_nonempty"])
-    if k == 0:
-        return 0
-    return choices[k - 1]
+# The properties spell the rules out again instead of reusing YIELDS,
+# DISABLES or fails, so a mistake in the model can't hide in a shared helper.
 
-always assertion AtomicIsOneStep:
-    # An atomic action never pauses part way.
-    return flow == "atomic" implies status != "running"
+always assertion ForksAtEveryOneof:
+    # The checker tries both picks: a oneof about to run has a next state for each.
+    if status not in ["not_started", "running"] or program[pc] != "oneof_nonempty":
+        return True
+    picks = [n.state.x for n in next_states()]
+    return 0 in picks and 1 in picks
 
 always assertion PausesOnlyAfterYield:
-    # A step that paused part way ended on a write or a oneof, with statements left.
-    return status == "running" implies (program[pc - 1] in YIELDS and pc < len(program))
+    # A run paused part way just ran a write or a oneof, with statements left.
+    return status == "running" implies (program[pc - 1] in ["write", "oneof_nonempty"] and pc < len(program))
 
 transition assertion YieldEndsTheStep(before, after):
-    # In a serial action, no write or oneof runs before the last statement of a step.
+    # No write or oneof runs before the last statement of a step.
     ran = after.program[before.pc:after.pc]
-    return after.flow == "serial" implies all([stmt not in YIELDS for stmt in ran[:-1]])
+    return all([stmt not in ["write", "oneof_nonempty"] for stmt in ran[:-1]])
 
 transition assertion NoFailingStatementRuns(before, after):
-    # Every statement a step ran passed, given the picks before it.
-    return all([not fails(after.program[i], pick_before(after.program, after.choices, i))
-                for i in range(before.pc, after.pc)])
+    # A step never runs past a failing require or an empty oneof. A oneof only
+    # ever ends a step, so a require_alt0 sees the x the step began with.
+    ran = after.program[before.pc:after.pc]
+    if "require_fail" in ran or "oneof_empty" in ran:
+        return False
+    return "require_alt0" in ran implies before.x == 0
 
-always assertion DisabledOnlyAtAFailingStatement:
-    # A disabled run stopped at a failing require or an empty oneof.
-    return status == "disabled" implies fails(program[pc], pick_before(program, choices, pc))
+always assertion DisabledOnlyByAFailingStatement:
+    if status != "disabled":
+        return True
+    stmt = program[pc]
+    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and x != 0)
 
 always assertion DoneRunsEveryStatement:
     return status == "done" implies pc == len(program)
+
+eventually always assertion Finishes:
+    return status in ["done", "disabled"]
