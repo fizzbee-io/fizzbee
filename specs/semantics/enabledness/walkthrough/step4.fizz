@@ -30,19 +30,20 @@ action Init:
 def fails(stmt, last_pick):
     return stmt in DISABLES or (stmt == "require_alt0" and last_pick != 0)
 
-atomic fair action Step:
-    require status in ["not_started", "running"]
-    status = "done"
+atomic func run_step():
     for stmt in program[pc:]:
         if fails(stmt, last_pick):
-            status = "disabled"
-            break
+            return "disabled"
         if stmt == "oneof_nonempty":
             last_pick = oneof [0, 1]
         pc += 1
         if stmt in YIELDS and pc < len(program):
-            status = "running"
-            break
+            return "running"
+    return "done"
+
+atomic fair action Step:
+    require status in ["not_started", "running"]
+    status = run_step()
 
 # The properties spell the rules out again instead of reusing YIELDS,
 # DISABLES or fails, so a mistake in the model can't hide in a shared helper.
