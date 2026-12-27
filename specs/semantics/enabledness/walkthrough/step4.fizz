@@ -25,8 +25,7 @@ action Init:
     #     for i in range(LEN):
     #         stmt = oneof STATEMENTS
     #         program = program + (stmt,)
-    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
-    program = oneof itertools.product(*([STATEMENTS] * LEN))
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
     flow = oneof ["serial", "atomic"]
     # The option each "oneof_nonempty" will pick, in order, fixed up front so that
     # run_step can be a plain function.

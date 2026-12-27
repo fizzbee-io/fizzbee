@@ -243,8 +243,7 @@ atomic action Init:
     #     for i in range(LEN):
     #         stmt = oneof STATEMENTS
     #         program = program + (stmt,)
-    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
-    program = oneof itertools.product(*([STATEMENTS] * LEN))
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
     flow = oneof [SERIAL, ATOMIC]
     # How many "oneof_nonempty" statements the program has; each picks 0 or 1.
     num_oneof_stmts = len([stmt for stmt in program if stmt == "oneof_nonempty"])

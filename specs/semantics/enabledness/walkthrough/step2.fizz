@@ -13,8 +13,7 @@ action Init:
     #     for i in range(LEN):
     #         stmt = oneof STATEMENTS
     #         program = program + (stmt,)
-    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
-    program = oneof itertools.product(*([STATEMENTS] * LEN))
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
     flow = oneof ["serial", "atomic"]
     pc = 0               # index of the next statement to run
     status = "not_started"  # "running" once a step has paused part way

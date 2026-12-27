@@ -20,8 +20,7 @@ action Init:
     #     for i in range(LEN):
     #         stmt = oneof STATEMENTS
     #         program = program + (stmt,)
-    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
-    program = oneof itertools.product(*([STATEMENTS] * LEN))
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
     flow = oneof ["serial", "atomic"]
     num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
     choices = oneof all_choices(num_oneof_stmts)

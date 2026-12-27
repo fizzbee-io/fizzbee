@@ -12,8 +12,7 @@ action Init:
     #     for i in range(LEN):
     #         stmt = oneof STATEMENTS
     #         program = program + (stmt,)
-    # (repeat=LEN is not supported yet, so the list is repeated by hand.)
-    program = oneof itertools.product(*([STATEMENTS] * LEN))
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
     status = "not_started"
 
 atomic action Run:
