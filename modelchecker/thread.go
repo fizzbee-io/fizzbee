@@ -264,6 +264,11 @@ type CallFrame struct {
 
 	callerAssignVarNames []string
 	obj                  *lib.Role
+	// atomicCall is set on the frame of a direct call made from an atomic
+	// scope. A function with no flow modifier then runs atomically, the way
+	// an unmarked block inherits its parent's flow; otherwise it runs
+	// serially. An explicit modifier on the function always wins.
+	atomicCall bool
 
 	// joinBlock is the parallel block a frame is parked in while pc is ""
 	// (a parallel join: the remaining statements run on forks). It is
@@ -304,6 +309,7 @@ func (c *CallFrame) Clone(refs map[starlark.Value]starlark.Value, permutations m
 		callerAssignVarNames: c.callerAssignVarNames,
 		obj:                  obj,
 		joinBlock:            c.joinBlock,
+		atomicCall:           c.atomicCall,
 	}
 	return newFrame, nil
 }
@@ -568,6 +574,15 @@ func (t *Thread) executeBlock() []*Process {
 	protobuf := GetProtoFieldByPath(t.currentFileAst(), t.currentPc())
 	b := convertToBlock(protobuf)
 	newScope.SetFlow(b.Flow)
+	if newScope.parent == nil && newScope.flow == ast.Flow_FLOW_UNKNOWN {
+		// The body of a function with no flow modifier: inherit the
+		// caller's flow (see CallFrame.atomicCall).
+		if t.currentFrame().atomicCall {
+			newScope.flow = ast.Flow_FLOW_ATOMIC
+		} else {
+			newScope.flow = ast.Flow_FLOW_SERIAL
+		}
+	}
 	switch newScope.flow {
 	case ast.Flow_FLOW_ATOMIC:
 		t.currentFrame().pc = t.currentPc() + ".Stmts[0]"
@@ -1075,6 +1090,9 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 
 			if stub == nil /*|| (stub.Channel.IsSynchronous() && stub.Channel.IsOrdered())*/ {
 				// TODO: Handle args
+				// Only a direct call inherits the caller's flow; a message
+				// over a channel runs later in the receiver's own thread.
+				newFrame.atomicCall = parentScope.flow == ast.Flow_FLOW_ATOMIC
 				t.pushFrame(newFrame)
 				return nil, false
 			} else {

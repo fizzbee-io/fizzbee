@@ -615,9 +615,10 @@ class BuildAstVisitor(FizzParserVisitor):
             function.flow = function.block.flow
         elif function.flow != ast.Flow.FLOW_UNKNOWN and function.block.flow == ast.Flow.FLOW_UNKNOWN:
             function.block.flow = function.flow
-        elif function.flow == ast.Flow.FLOW_UNKNOWN and function.block.flow == ast.Flow.FLOW_UNKNOWN:
-            function.block.flow =  ast.Flow.FLOW_SERIAL
-            function.flow = ast.Flow.FLOW_SERIAL
+        # A func with no flow modifier stays FLOW_UNKNOWN: the model checker
+        # runs it with its caller's flow (atomic when called from atomic
+        # code, serial otherwise), the way an unmarked block inherits its
+        # parent's flow. An explicit modifier always wins.
 
         print("function", function)
         return function

@@ -422,6 +422,11 @@ func writeFrame(w *lib.StateWriter, f *CallFrame) error {
 		return err
 	}
 	w.WriteStrings(f.callerAssignVarNames)
+	if f.atomicCall {
+		w.WriteUvarint(1)
+	} else {
+		w.WriteUvarint(0)
+	}
 	if f.obj == nil {
 		return w.WriteValue(starlark.None)
 	}
@@ -754,6 +759,7 @@ func readFrame(r *lib.StateReader) (*CallFrame, error) {
 		return nil, err
 	}
 	f.callerAssignVarNames = r.ReadStrings()
+	f.atomicCall = r.ReadUvarint() == 1
 	obj, err := r.ReadValue()
 	if err != nil {
 		return nil, err
