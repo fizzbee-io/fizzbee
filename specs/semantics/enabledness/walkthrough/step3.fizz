@@ -9,7 +9,7 @@ STATEMENTS = ["write", "if_false", "require_fail", "oneof_nonempty", "oneof_empt
 LEN = 3
 
 # Statements that end a step in a serial action, and that disable.
-ENDS_STEP = ["write", "oneof_nonempty"]
+YIELDS = ["write", "oneof_nonempty"]
 DISABLES = ["require_fail", "oneof_empty"]
 
 action Init:
@@ -29,7 +29,7 @@ def run_step(program, flow, pc):
         if stmt in DISABLES:
             return pc, "disabled"
         pc += 1
-        if flow == "serial" and stmt in ENDS_STEP and pc < len(program):
+        if flow == "serial" and stmt in YIELDS and pc < len(program):
             return pc, "running"
     return pc, "done"
 
@@ -43,12 +43,12 @@ always assertion AtomicIsOneStep:
 
 always assertion PausesOnlyAfterWriteOrOneof:
     # A step that paused part way ended on a write or a oneof, with statements left.
-    return status == "running" implies (program[pc - 1] in ENDS_STEP and pc < len(program))
+    return status == "running" implies (program[pc - 1] in YIELDS and pc < len(program))
 
 transition assertion WriteOrOneofEndsTheStep(before, after):
     # In a serial action, no write or oneof runs before the last statement of a step.
     ran = after.program[before.pc:after.pc]
-    return after.flow == "serial" implies all([stmt not in ENDS_STEP for stmt in ran[:-1]])
+    return after.flow == "serial" implies all([stmt not in YIELDS for stmt in ran[:-1]])
 
 always assertion OnlyRequireOrEmptyOneofDisables:
     if status == "disabled":
