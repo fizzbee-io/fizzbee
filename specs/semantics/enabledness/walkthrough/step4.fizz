@@ -1,18 +1,15 @@
 ---
 deadlock_detection: false
 ---
-# Step 4: the pick matters. In step 3 a oneof's pick changed nothing, so the
-# outcome depended only on the program. In a real spec a later require reads
-# what was picked, and 2.0 judges each pick on its own: a require that fails
-# disables only the runs that picked that way.
+# Step 4: the pick matters. In step 3 a oneof's pick changed nothing, so
+# OnlyRequireOrEmptyOneofDisables could judge a run by which statements its
+# program has. Here require_alt0 fails or passes depending on an earlier pick,
+# so the properties have to look at the picks too.
 #
 # require_alt0 stands for `require last_pick == 0`, where last_pick is what
-# the last oneof_nonempty picked. (A real require can depend on a choice directly or
-# indirectly, and on any earlier choice; reading only the last one keeps the
-# model small.)
-#
-# Step 3 settled that an atomic action is one step, so this step models only
-# serial actions.
+# the last oneof_nonempty picked. (A real require can depend on a choice
+# directly or indirectly, and on any earlier choice; reading only the last one
+# keeps the model small.)
 
 STATEMENTS = ["write", "if_false", "require_fail",
               "oneof_nonempty", "oneof_empty", "require_alt0"]
@@ -23,8 +20,10 @@ DISABLES = ["require_fail", "oneof_empty"]
 
 action Init:
     program = oneof itertools.product(STATEMENTS, repeat=LEN)
+    flow = oneof ["serial", "atomic"]
     pc = 0
     last_pick = 0           # what the last oneof_nonempty picked
+    picks = ()              # every pick so far, in order; only the properties read it
     status = "not_started"  # "running" once a step has paused part way
 
 def fails(stmt, last_pick):
@@ -36,8 +35,9 @@ atomic func run_step():
             return "disabled"
         if stmt == "oneof_nonempty":
             last_pick = oneof [0, 1]
+            picks = picks + (last_pick,)
         pc += 1
-        if stmt in YIELDS and pc < len(program):
+        if flow == "serial" and stmt in YIELDS and pc < len(program):
             return "running"
     return "done"
 
@@ -48,38 +48,51 @@ atomic fair action Step:
 # The properties spell the rules out again instead of reusing YIELDS,
 # DISABLES or fails, so a mistake in the model can't hide in a shared helper.
 
-always assertion ForksAtEveryOneof:
-    # The checker tries both picks: a oneof about to run has a next state for each.
-    if status not in ["not_started", "running"] or program[pc] != "oneof_nonempty":
-        return True
-    picks = [n.state.last_pick for n in next_states()]
-    return 0 in picks and 1 in picks
+always assertion AtomicIsOneStep:
+    return flow == "atomic" implies status != "running"
 
 always assertion PausesOnlyAfterYield:
     # A run paused part way just ran a write or a oneof, with statements left.
     return status == "running" implies (program[pc - 1] in ["write", "oneof_nonempty"] and pc < len(program))
 
 transition assertion YieldEndsTheStep(before, after):
-    # No write or oneof runs before the last statement of a step.
+    # In a serial action, no write or oneof runs before the last statement of a step.
     ran = after.program[before.pc:after.pc]
-    return all([stmt not in ["write", "oneof_nonempty"] for stmt in ran[:-1]])
+    return after.flow == "serial" implies all([stmt not in ["write", "oneof_nonempty"] for stmt in ran[:-1]])
 
-transition assertion NoFailingStatementRuns(before, after):
-    # A step never runs past a failing require or an empty oneof. A oneof only
-    # ever ends a step, so a require_alt0 sees the last_pick the step began with.
-    ran = after.program[before.pc:after.pc]
-    if "require_fail" in ran or "oneof_empty" in ran:
-        return False
-    return "require_alt0" in ran implies before.last_pick == 0
+def pick_before(program, picks, i):
+    # The pick a statement at index i sees: the pick of the last oneof_nonempty
+    # before it, or 0 if there is none.
+    n = len([s for s in program[:i] if s == "oneof_nonempty"])
+    return picks[n - 1] if n > 0 else 0
+
+always assertion NoFailingStatementRan:
+    # Every statement before pc ran and passed: no failing require, no empty
+    # oneof, and every require_alt0 saw a pick of 0.
+    for i in range(pc):
+        stmt = program[i]
+        if stmt in ["require_fail", "oneof_empty"]:
+            return False
+        if stmt == "require_alt0" and pick_before(program, picks, i) != 0:
+            return False
+    return True
 
 always assertion DisabledOnlyByAFailingStatement:
+    # A disabled run stopped at a failing require or an empty oneof.
     if status != "disabled":
         return True
     stmt = program[pc]
-    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and last_pick != 0)
+    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and pick_before(program, picks, pc) != 0)
 
 always assertion DoneRunsEveryStatement:
     return status == "done" implies pc == len(program)
+
+# A check on the model, not on FizzBee: Step really tries both picks.
+always assertion ForksAtEveryOneof:
+    if status not in ["not_started", "running"] or program[pc] != "oneof_nonempty":
+        return True
+    picks_made = [n.state.picks[len(picks)] for n in next_states()]
+    return 0 in picks_made and 1 in picks_made
 
 eventually always assertion Finishes:
     return status in ["done", "disabled"]
