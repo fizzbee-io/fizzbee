@@ -11,6 +11,8 @@ STATEMENTS = ["write", "if_false", "require_fail",
               "oneof_nonempty", "oneof_empty", "require_alt0"]
 LEN = 3
 
+YIELDS = ["write", "oneof_nonempty"]
+
 def all_choices(n):
     # All tuples of n options, each 0 or 1: all_choices(2) is
     # [(0, 0), (1, 0), (0, 1), (1, 1)].
@@ -27,18 +29,17 @@ action Init:
     #         program = program + (stmt,)
     program = oneof itertools.product(STATEMENTS, repeat=LEN)
     flow = oneof ["serial", "atomic"]
-    # The option each "oneof_nonempty" will pick, in order, fixed up front so that
-    # run_step can be a plain function.
+    # The option each oneof_nonempty will pick, in order, fixed up front so
+    # that run_step can be a plain function.
     num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
     choices = oneof all_choices(num_oneof_stmts)
-    next_choice = 0      # index into choices of the next "oneof_nonempty"
-    last_choice = 0      # what the last "oneof_nonempty" picked
+    next_choice = 0      # index into choices of the next oneof_nonempty
+    last_choice = 0      # what the last oneof_nonempty picked
     pc = 0
-    status = "running"
-    yields = []
+    status = "not_started"  # "running" once a step has paused part way
 
 def fails(stmt, last_choice):
-    return stmt == "require_fail" or stmt == "oneof_empty" or (stmt == "require_alt0" and last_choice != 0)
+    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and last_choice != 0)
 
 def run_step(program, flow, choices, pc, next_choice, last_choice):
     for stmt in program[pc:]:
@@ -48,45 +49,42 @@ def run_step(program, flow, choices, pc, next_choice, last_choice):
             last_choice = choices[next_choice]
             next_choice += 1
         pc += 1
-        ends_step = stmt == "write" or stmt == "oneof_nonempty"
-        if flow == "serial" and ends_step and pc < len(program):
+        if flow == "serial" and stmt in YIELDS and pc < len(program):
             return pc, next_choice, last_choice, "running"
     return pc, next_choice, last_choice, "done"
 
-def rule_outcome(program, choices):
-    last_choice = 0
-    next_choice = 0
-    for stmt in program:
-        if fails(stmt, last_choice):
-            return "disabled"
-        if stmt == "oneof_nonempty":
-            last_choice = choices[next_choice]
-            next_choice += 1
-    return "done"
-
-def rule_yields(program, flow, choices):
-    out = []
-    last_choice = 0
-    next_choice = 0
-    for pc in range(len(program)):
-        stmt = program[pc]
-        if fails(stmt, last_choice):
-            return out
-        if stmt == "oneof_nonempty":
-            last_choice = choices[next_choice]
-            next_choice += 1
-        if flow == "serial" and (stmt == "write" or stmt == "oneof_nonempty") and pc + 1 < len(program):
-            out.append(pc + 1)
-    return out
-
 atomic action Step:
-    require status == "running"
+    require status in ["not_started", "running"]
     pc, next_choice, last_choice, status = run_step(program, flow, choices, pc, next_choice, last_choice)
-    if status == "running":
-        yields = yields + [pc]
 
-always assertion OnlyRequireOrEmptyChoiceDisables:
-    return status == "running" or status == rule_outcome(program, choices)
+def pick_before(program, choices, i):
+    # What the last oneof_nonempty before statement i picked (0 if none).
+    k = len([s for s in program[:i] if s == "oneof_nonempty"])
+    if k == 0:
+        return 0
+    return choices[k - 1]
 
-always assertion YieldsAfterSimpleStatementsAndChoicesOnly:
-    return status == "running" or yields == rule_yields(program, flow, choices)
+always assertion AtomicIsOneStep:
+    # An atomic action never pauses part way.
+    return flow == "atomic" implies status != "running"
+
+always assertion PausesOnlyAfterYield:
+    # A step that paused part way ended on a write or a oneof, with statements left.
+    return status == "running" implies (program[pc - 1] in YIELDS and pc < len(program))
+
+transition assertion YieldEndsTheStep(before, after):
+    # In a serial action, no write or oneof runs before the last statement of a step.
+    ran = after.program[before.pc:after.pc]
+    return after.flow == "serial" implies all([stmt not in YIELDS for stmt in ran[:-1]])
+
+transition assertion NoFailingStatementRuns(before, after):
+    # Every statement a step ran passed, given the picks before it.
+    return all([not fails(after.program[i], pick_before(after.program, after.choices, i))
+                for i in range(before.pc, after.pc)])
+
+always assertion DisabledOnlyAtAFailingStatement:
+    # A disabled run stopped at a failing require or an empty oneof.
+    return status == "disabled" implies fails(program[pc], pick_before(program, choices, pc))
+
+always assertion DoneRunsEveryStatement:
+    return status == "done" implies pc == len(program)
