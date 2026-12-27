@@ -60,6 +60,19 @@ transition assertion YieldEndsTheStep(before, after):
     ran = after.program[before.pc:after.pc]
     return after.flow == "serial" implies all([stmt not in ["write", "oneof_nonempty"] for stmt in ran[:-1]])
 
+def fails_at(program, pc, last_pick):
+    # The statement at pc fails, given the pick it sees.
+    if pc >= len(program):
+        return False
+    stmt = program[pc]
+    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and last_pick != 0)
+
+# Once pc is at a statement that fails, it stays there. This only sees a
+# failing statement that some state stops at, so a model that skips one
+# partway through a step passes it; NoFailingStatementRan catches that.
+assertion StopsAtAFailingStatement:
+    return always (fails_at(program, pc, last_pick) implies always fails_at(program, pc, last_pick))
+
 def pick_before(program, picks, i):
     # The pick a statement at index i sees: the pick of the last oneof_nonempty
     # before it, or 0 if there is none.
