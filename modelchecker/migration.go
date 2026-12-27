@@ -21,7 +21,7 @@ import (
 // block, where 0.x went on in the same step. At such a yield the 0.x step isn't over, so
 // instead of checking the flag there, the thread carries it into its next
 // step (Thread.legacyCarry). The reverse also happens: after pass, 0.x ended
-// its step at the next false if or require, where 2.0 goes on; there the
+// its step at the next false if, require or loop exit, where 2.0 goes on; there the
 // 0.x step starts afresh (legacyBoundary).
 //
 // The carry is not part of the state: two states that differ only in it are
@@ -78,8 +78,8 @@ func warnMigrationOnce(key string, msg string) {
 }
 
 // legacyBoundary is called where 0.x would have yielded and 2.0 doesn't:
-// at the end of a false if or a require in a serial block after pass ran
-// in the 0.x step. The 0.x step ended there enabled, and a new one starts.
+// at the end of a false if, a require, or a loop whose body ran no simple
+// statement, in a serial block after pass ran in the 0.x step. The 0.x step ended there enabled, and a new one starts.
 func (t *Thread) legacyBoundary() {
 	t.Process.oldEnabled = false
 	t.Process.ThreadProgress = true

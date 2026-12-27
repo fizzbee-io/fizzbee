@@ -27,9 +27,13 @@ one of its steps. It only reports and never changes the state space, so it
 isn't modelled in the spec; `differential.py` is its test.
 
 `differential.py` checks the real checker against Python reference rules:
-for every program up to 3 instructions (1,638 specs) it runs the checker and
+for every program up to 3 instructions (4,758 specs) it runs the checker and
 compares the reachable end states, the pause points, and whether the
-migration warning is printed.
+migration warning is printed. Besides the spec's statement kinds, it has four
+atomic loops, which the spec doesn't model: one whose body writes, one that
+writes and breaks, one that loops zero times, and one whose body only skips an
+if. A loop yields at its exit or break like the write it ran, and is like a
+false if when its body ran no simple statement.
 
 ```
 python3 specs/semantics/enabledness/differential.py ./fizz --rule 0x    # v0.6.0 behaviour

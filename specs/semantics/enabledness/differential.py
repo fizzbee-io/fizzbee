@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Differential test of the real checker against reference rules.
 
-For every program of length LEN over the statement kinds of Enabledness.fizz,
+For every program of length LEN over the statement kinds of Enabledness.fizz
+and four kinds of atomic loop,
 in a serial and an atomic action, this writes a small .fizz spec, runs the
 checker, and compares which end states (thread finished) are reachable with
 what the Python reference functions below predict:
@@ -32,7 +33,14 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 OPS = ["write", "pass", "oneof_nonempty", "oneof_empty", "if_false",
-       "require_ok", "require_alt0", "require_fail", "ret"]
+       "require_ok", "require_alt0", "require_fail", "ret",
+       "loop_write", "loop_break", "loop_empty", "loop_skip"]
+
+# Loops are not in Enabledness.fizz. An atomic loop whose body ran a
+# simple statement ends like the write it ran (it yields at its exit or at
+# its break). One whose body ran none, because it looped zero times or its
+# body only skipped an if, is like if_false.
+WRITES = ("write", "loop_write", "loop_break")
 
 
 def aborts(ins, alt):
@@ -71,7 +79,7 @@ def rule_0x_drops(prog, opts, flow):
                 enabled = True
         elif ins in ("require_ok", "require_alt0"):
             tp = False
-        elif ins in ("write", "pass"):
+        elif ins in WRITES + ("pass",):
             enabled = True
         # A statement other than pass or a choice yields if the step has
         # enabled, so after pass even a control statement yields.
@@ -93,6 +101,10 @@ def stmt(prog, pc):
         "require_alt0": f"require c{last_choose} != 1" if last_choose is not None else "require t == 0",
         "require_fail": "require t == 1",
         "ret": "return",
+        "loop_write": f"atomic for i in range(1):\n        w{pc} = 1",
+        "loop_break": f"atomic for i in range(2):\n        w{pc} = 1\n        break",
+        "loop_empty": f"atomic for i in range(0):\n        w{pc} = 1",
+        "loop_skip": "atomic for i in range(1):\n        if t == 5:\n            t = 6",
     }[ins]
 
 
@@ -114,7 +126,7 @@ def rule_yields(prog, opts, flow):
         if ins == "oneof_nonempty":
             alt = opts[k]
             k += 1
-        if flow == "serial" and ins in ("write", "pass", "oneof_nonempty") and pc + 1 < len(prog):
+        if flow == "serial" and ins in WRITES + ("pass", "oneof_nonempty") and pc + 1 < len(prog):
             out.append(pc + 1)
     return out
 
@@ -124,7 +136,7 @@ def prefix_state(prog, opts, upto):
     s = {"t": 0, "e": 0}
     k = 0
     for i in range(len(prog)):
-        s[f"w{i}"] = 1 if (i < upto and prog[i] == "write") else 0
+        s[f"w{i}"] = 1 if (i < upto and prog[i] in WRITES) else 0
         s[f"c{i}"] = -1
         if prog[i] == "oneof_nonempty":
             if i < upto:
@@ -137,7 +149,7 @@ def end_state(prog, opts):
     ran, ok = walk(prog, opts)
     s = {"t": 0, "e": 0}
     for i in range(len(prog)):
-        s[f"w{i}"] = 1 if (i in ran and prog[i] == "write") else 0
+        s[f"w{i}"] = 1 if (i in ran and prog[i] in WRITES) else 0
     k = 0
     for i in range(len(prog)):
         if prog[i] == "oneof_nonempty":

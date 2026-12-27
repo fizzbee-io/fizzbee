@@ -902,7 +902,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		}
 		currentFrame.scope = currentFrame.scope.parent
 		currentFrame.pc = RemoveLastLoop(currentFrame.pc)
-		return t.executeEndOfStatement()
+		return t.executeEndOfLoop()
 
 	} else if stmt.ContinueStmt != nil {
 		for {
@@ -1258,8 +1258,7 @@ func (t *Thread) executeForStatement() ([]*Process, bool) {
 	if len(currentFrame.scope.loopRange) == 0 {
 		currentFrame.scope = currentFrame.scope.parent
 		currentFrame.pc = RemoveLastForStmt(t.currentPc())
-		return t.executeEndOfStatement()
-		//return nil, false
+		return t.executeEndOfLoop()
 	}
 	scope := currentFrame.scope
 	currentFrame.pc = fmt.Sprintf("%s.Block", t.currentPc())
@@ -1321,7 +1320,7 @@ func (t *Thread) executeWhileStatement() ([]*Process, bool) {
 	}
 	t.currentFrame().scope = t.currentFrame().scope.parent
 	t.currentFrame().pc = RemoveLastWhileStmt(t.currentPc())
-	return t.executeEndOfStatement()
+	return t.executeEndOfLoop()
 }
 
 func removeElement[T any](slice []T, index int) []T {
@@ -1352,6 +1351,20 @@ func (t *Thread) executeEndOfControlStatement() ([]*Process, bool) {
 			t.legacyBoundary()
 		}
 		yield = false
+	}
+	return forks, yield
+}
+
+// executeEndOfLoop ends a loop, at its exit or at a break. It yields, as
+// any statement does, when a simple statement ran in the step. If it
+// doesn't yield in a serial block but 0.x would have (pass ran earlier in
+// the 0.x step), the 0.x step ends here, as at a false if.
+func (t *Thread) executeEndOfLoop() ([]*Process, bool) {
+	serial := t.currentFrame().scope.flow == ast.Flow_FLOW_SERIAL
+	oldYield := t.Process.oldEnabled || t.legacyCarry == carryEnabled
+	forks, yield := t.executeEndOfStatement()
+	if serial && len(forks) == 0 && !yield && oldYield {
+		t.legacyBoundary()
 	}
 	return forks, yield
 }
