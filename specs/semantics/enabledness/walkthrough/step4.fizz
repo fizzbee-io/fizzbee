@@ -6,8 +6,8 @@ deadlock_detection: false
 # what was picked, and 2.0 judges each pick on its own: a require that fails
 # disables only the runs that picked that way.
 #
-# require_alt0 stands for `require x == 0`, where x is what the last
-# oneof_nonempty picked. (A real require can depend on a choice directly or
+# require_alt0 stands for `require last_pick == 0`, where last_pick is what
+# the last oneof_nonempty picked. (A real require can depend on a choice directly or
 # indirectly, and on any earlier choice; reading only the last one keeps the
 # model small.)
 #
@@ -24,21 +24,21 @@ DISABLES = ["require_fail", "oneof_empty"]
 action Init:
     program = oneof itertools.product(STATEMENTS, repeat=LEN)
     pc = 0
-    x = 0                   # what the last oneof_nonempty picked
+    last_pick = 0           # what the last oneof_nonempty picked
     status = "not_started"  # "running" once a step has paused part way
 
-def fails(stmt, x):
-    return stmt in DISABLES or (stmt == "require_alt0" and x != 0)
+def fails(stmt, last_pick):
+    return stmt in DISABLES or (stmt == "require_alt0" and last_pick != 0)
 
 atomic fair action Step:
     require status in ["not_started", "running"]
     status = "done"
     for stmt in program[pc:]:
-        if fails(stmt, x):
+        if fails(stmt, last_pick):
             status = "disabled"
             break
         if stmt == "oneof_nonempty":
-            x = oneof [0, 1]
+            last_pick = oneof [0, 1]
         pc += 1
         if stmt in YIELDS and pc < len(program):
             status = "running"
@@ -51,7 +51,7 @@ always assertion ForksAtEveryOneof:
     # The checker tries both picks: a oneof about to run has a next state for each.
     if status not in ["not_started", "running"] or program[pc] != "oneof_nonempty":
         return True
-    picks = [n.state.x for n in next_states()]
+    picks = [n.state.last_pick for n in next_states()]
     return 0 in picks and 1 in picks
 
 always assertion PausesOnlyAfterYield:
@@ -65,17 +65,17 @@ transition assertion YieldEndsTheStep(before, after):
 
 transition assertion NoFailingStatementRuns(before, after):
     # A step never runs past a failing require or an empty oneof. A oneof only
-    # ever ends a step, so a require_alt0 sees the x the step began with.
+    # ever ends a step, so a require_alt0 sees the last_pick the step began with.
     ran = after.program[before.pc:after.pc]
     if "require_fail" in ran or "oneof_empty" in ran:
         return False
-    return "require_alt0" in ran implies before.x == 0
+    return "require_alt0" in ran implies before.last_pick == 0
 
 always assertion DisabledOnlyByAFailingStatement:
     if status != "disabled":
         return True
     stmt = program[pc]
-    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and x != 0)
+    return stmt in ["require_fail", "oneof_empty"] or (stmt == "require_alt0" and last_pick != 0)
 
 always assertion DoneRunsEveryStatement:
     return status == "done" implies pc == len(program)
