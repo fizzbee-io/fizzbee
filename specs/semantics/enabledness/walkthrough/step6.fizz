@@ -8,12 +8,6 @@ deadlock_detection: false
 STATEMENTS = ["write", "if_false", "require_ok", "require_fail", "oneof_nonempty"]
 LEN = 3
 
-def all_choices(n):
-    out = [()]
-    for i in range(n):
-        out = [o + (0,) for o in out] + [o + (1,) for o in out]
-    return out
-
 action Init:
     # Every program of LEN statements. The same as:
     #     program = ()
@@ -23,7 +17,7 @@ action Init:
     program = oneof itertools.product(STATEMENTS, repeat=LEN)
     flow = oneof ["serial", "atomic"]
     num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
-    choices = oneof all_choices(num_oneof_stmts)
+    choices = oneof itertools.product([0, 1], repeat=num_oneof_stmts)
     next_choice = 0
     pc = 0
     started = False      # the thread has run a step

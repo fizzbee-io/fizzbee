@@ -13,14 +13,6 @@ LEN = 3
 
 YIELDS = ["write", "oneof_nonempty"]
 
-def all_choices(n):
-    # All tuples of n options, each 0 or 1: all_choices(2) is
-    # [(0, 0), (1, 0), (0, 1), (1, 1)].
-    out = [()]
-    for i in range(n):
-        out = [o + (0,) for o in out] + [o + (1,) for o in out]
-    return out
-
 action Init:
     # Every program of LEN statements. The same as:
     #     program = ()
@@ -32,7 +24,7 @@ action Init:
     # The option each oneof_nonempty will pick, in order, fixed up front so
     # that run_step can be a plain function.
     num_oneof_stmts = len([s for s in program if s == "oneof_nonempty"])
-    choices = oneof all_choices(num_oneof_stmts)
+    choices = oneof itertools.product([0, 1], repeat=num_oneof_stmts)
     next_choice = 0      # index into choices of the next oneof_nonempty
     last_choice = 0      # what the last oneof_nonempty picked
     pc = 0

@@ -203,15 +203,6 @@ def run_step(program, choices, flow, thread):
         carry = CARRY_NONE
     return pc, next_choice, last_choice, carry, outcome, warn
 
-def all_choices(n):
-    # Every way n two-way choices can go: all tuples of n options, each 0 or
-    # 1. all_choices(2) is [(0, 0), (1, 0), (0, 1), (1, 1)].
-    out = [()]
-    for i in range(n):
-        out = [o + (0,) for o in out] + [o + (1,) for o in out]
-    return out
-
-
 # The state, for example:
 #
 #   program = ("write", "oneof_nonempty", "if_false")    the action's body
@@ -249,7 +240,7 @@ atomic action Init:
     num_oneof_stmts = len([stmt for stmt in program if stmt == "oneof_nonempty"])
     threads = []
     for i in range(THREADS):
-        choices = oneof all_choices(num_oneof_stmts)
+        choices = oneof itertools.product([0, 1], repeat=num_oneof_stmts)
         threads.append(record(choices=choices, next_choice=0, last_choice=0, pc=0, started=False,
                               carry=CARRY_NONE, status=RUNNING, yields=[], warned=False))
 
