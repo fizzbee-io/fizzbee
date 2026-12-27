@@ -196,12 +196,13 @@ func TestOrdinalRespaceReturnOnly(t *testing.T) {
 					cur := node.Process.Heap.state["t"].(*lib.SymmetricValue)
 					assert.Less(t, cur.GetId(), ret.GetId(), "returned %v, state has %v", ret, cur)
 				}
-				// The failure trace prints Returns with ordinal values
-				// ranked, so it must rank the returned value too.
+				// The failure trace prints a link's returns with ordinal
+				// values ranked, so it must rank the returned value too.
 				if len(node.Process.Returns) > 0 {
 					traces++
 					var out strings.Builder
-					require.NotPanics(t, func() { WriteFailurePathStates(&out, []*Link{{Node: node, Name: "InsertBefore"}}) })
+					link := &Link{Node: node, Name: "InsertBefore", Returns: node.Process.Returns}
+					require.NotPanics(t, func() { WriteFailurePathStates(&out, []*Link{link}) })
 					assert.Contains(t, out.String(), "returns: {InsertBefore: ts1}")
 				}
 			}

@@ -9,6 +9,7 @@ import (
 
 	ast "fizz/proto"
 	"github.com/fizzbee-io/fizzbee/modelchecker/liveness"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // sccGraph is the explored state graph converted for the liveness engine.
@@ -499,11 +500,48 @@ func HasFormulaAssertions(file *ast.File) bool {
 	return false
 }
 
+// declaresNominal reports whether file declares a nominal symmetry domain.
+func declaresNominal(file *ast.File) bool {
+	found := false
+	walkAST(file.ProtoReflect(), func(m protoreflect.Message) {
+		if c, ok := m.Interface().(*ast.CallStmt); ok && c.GetName() == "nominal" && len(c.GetVars()) > 0 {
+			found = true
+			return
+		}
+		// A domain built inside an expression keeps its source.
+		m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+			if fd.Kind() == protoreflect.StringKind && !fd.IsList() && strings.Contains(v.String(), "symmetry.nominal(") {
+				found = true
+			}
+			return !found
+		})
+	})
+	return found
+}
+
+// walkAST calls fn on m and every message under it.
+func walkAST(m protoreflect.Message, fn func(protoreflect.Message)) {
+	fn(m)
+	m.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		switch {
+		case fd.Kind() == protoreflect.MessageKind && fd.IsList():
+			l := v.List()
+			for i := 0; i < l.Len(); i++ {
+				walkAST(l.Get(i).Message(), fn)
+			}
+		case fd.Kind() == protoreflect.MessageKind && !fd.IsMap():
+			walkAST(v.Message(), fn)
+		}
+		return true
+	})
+}
+
 // SymmetricFairActions lists the fair actions of symmetric roles, as
-// Role.Action, when file has a liveness assertion. Symmetry reduction can
-// hide a liveness violation that depends on them: a link into a stored
-// symmetric state renames the role ids, and the fairness check doesn't
-// follow the renaming (issue #427).
+// Role.Action, and the fair choices of a spec with a nominal symmetry
+// domain, when file has a liveness assertion. Symmetry reduction can hide
+// a liveness violation that depends on them: a link into a stored
+// symmetric state renames the role ids and symmetric values, and the
+// fairness check doesn't follow the renaming (issue #427).
 func SymmetricFairActions(file *ast.File) []string {
 	hasLiveness := false
 	for _, invariant := range file.Invariants {
@@ -526,6 +564,15 @@ func SymmetricFairActions(file *ast.File) []string {
 				actions = append(actions, role.Name+"."+action.Name)
 			}
 		}
+	}
+	// The check can't see statically which values a choice ranges over, so
+	// any fair choice in a spec with a nominal domain counts.
+	if declaresNominal(file) {
+		walkAST(file.ProtoReflect(), func(m protoreflect.Message) {
+			if a, ok := m.Interface().(*ast.AnyStmt); ok && isFairLevel(a.GetFairness().GetLevel()) {
+				actions = append(actions, fmt.Sprintf("fair choice at line %d", a.GetSourceInfo().GetStart().GetLine()))
+			}
+		})
 	}
 	for _, name := range assumedFairSymmetricActions(file) {
 		if !slices.Contains(actions, name) {

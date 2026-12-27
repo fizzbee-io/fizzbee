@@ -3,7 +3,9 @@ package modelchecker
 import (
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fizzbee-io/fizzbee/lib"
@@ -588,18 +590,31 @@ func (p *Process) getUsedSymmetricValuesFromClone() (*Process, map[starlark.Valu
 func WriteFailurePathStates(w io.Writer, path []*Link) {
 	ranks := ordinalRanks(path)
 	strip := func(s string) string { return strings.ReplaceAll(s, lib.SymmetryPrefix, "") }
+	// frame maps the stored values of the current state to the values of
+	// the run: a link into a deduplicated state records the renaming from
+	// the stored representative to the state the action produced, so each
+	// state prints in the run's values rather than the representative's.
+	var frame SymRenaming
 	for _, link := range path {
 		if link == nil || link.Node == nil || link.Node.Process == nil {
 			continue
 		}
+		// The link's name and returns are in the frame of the state it
+		// leaves: the action ran there. Returns are the link's, not the
+		// stored state's: they aren't part of the state, so two links into
+		// one stored state can return different values.
+		label := renameLabel(link.Name, frame)
+		returns := displayValues(link.Returns, frame, ranks)
+		if link.SymRename != nil {
+			frame = link.SymRename.then(frame)
+		}
 		node := link.Node
-		fmt.Fprintf(w, "------\n%s\n", link.Name)
-		perm := ordinalDisplayPermutation(node.Process, ranks)
+		fmt.Fprintf(w, "------\n%s\n", label)
+		perm := framePermutation(node.Process, frame, ordinalDisplayPermutation(node.Process, ranks))
 		refs := make(map[starlark.Value]starlark.Value)
-		state, returns := node.Heap.state, node.Returns
+		state := node.Heap.state
 		if perm != nil {
 			state = CloneDict(state, refs, perm, 0)
-			returns = CloneDict(returns, refs, perm, 0)
 		}
 		fmt.Fprintf(w, "--\nstate: %s\n", strip(StringDictToJsonString(state)))
 		if len(returns) > 0 {
@@ -615,6 +630,9 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 				fields = cloned
 			}
 			name := role.RefStringShort()
+			if id, ok := frame[role.Name][role.GetRef()]; ok {
+				name = fmt.Sprintf("%s#%d", role.Name, id)
+			}
 			if role.Copies != nil {
 				name += " ×" + role.Copies.String()
 			}
@@ -642,7 +660,9 @@ func ordinalRanks(path []*Link) map[ordinalKey]int64 {
 			continue
 		}
 		collector := NewUsedSymmetricValuesCollector()
-		link.Node.Process.acceptVisitorWithReturns(collector)
+		visited := make(map[starlark.Value]bool)
+		link.Node.Process.acceptVisitorFrom(collector, visited)
+		visitStringDict(link.Returns, collector, visited)
 		for prefix, values := range collector.pointers {
 			for id, sv := range values {
 				k := ordinalKey{prefix, id}
@@ -700,4 +720,97 @@ func ordinalDisplayPermutation(p *Process, ranks map[ordinalKey]int64) map[*lib.
 		return nil
 	}
 	return perm
+}
+
+// displayValues is d as a trace prints it: nominal values renamed by
+// frame, and ordinal values shown as their ranks on the path.
+func displayValues(d starlark.StringDict, frame SymRenaming, ranks map[ordinalKey]int64) starlark.StringDict {
+	if len(d) == 0 || (frame == nil && ranks == nil) {
+		return d
+	}
+	collector := NewUsedSymmetricValuesCollector()
+	visitStringDict(d, collector, make(map[starlark.Value]bool))
+	perm := make(map[*lib.SymmetricValue][]*lib.SymmetricValue)
+	changed := false
+	for prefix, values := range collector.pointers {
+		for id, sv := range values {
+			display := sv
+			if rank, ok := ranks[ordinalKey{prefix, id}]; ok && sv.GetKind() == lib.SymmetryKindOrdinal {
+				display = lib.NewSymmetricValueWithKind(prefix, rank, lib.SymmetryKindOrdinal)
+				changed = true
+			} else if nid, ok := frame[prefix][id]; ok && nid != id && sv.GetKind() == lib.SymmetryKindNominal {
+				display = lib.NewSymmetricValueWithKind(prefix, nid, sv.GetKind())
+				changed = true
+			}
+			perm[sv] = []*lib.SymmetricValue{display}
+		}
+	}
+	if !changed {
+		return d
+	}
+	return CloneDict(d, make(map[starlark.Value]starlark.Value), perm, 0)
+}
+
+// framePermutation renames p's nominal symmetric values by frame, on top of
+// base, an ordinal display permutation (nil when none). Ordinal and
+// interval values keep base's display. Returns base when frame renames
+// nothing in p.
+func framePermutation(p *Process, frame SymRenaming, base map[*lib.SymmetricValue][]*lib.SymmetricValue) map[*lib.SymmetricValue][]*lib.SymmetricValue {
+	if frame == nil || p == nil {
+		return base
+	}
+	collector := NewUsedSymmetricValuesCollector()
+	p.acceptVisitorWithReturns(collector)
+	perm := make(map[*lib.SymmetricValue][]*lib.SymmetricValue)
+	renamed := false
+	for prefix, values := range collector.pointers {
+		for id, sv := range values {
+			display := sv
+			if b, ok := base[sv]; ok {
+				display = b[0]
+			}
+			if nid, ok := frame[prefix][id]; ok && nid != id && sv.GetKind() == lib.SymmetryKindNominal {
+				display = lib.NewSymmetricValueWithKind(prefix, nid, sv.GetKind())
+				renamed = true
+			}
+			perm[sv] = []*lib.SymmetricValue{display}
+		}
+	}
+	if !renamed {
+		return base
+	}
+	return perm
+}
+
+var labelTokenRe = regexp.MustCompile(`\b([A-Za-z_][A-Za-z_]*?)(#?)(\d+)\b`)
+
+// renameLabel renames the symmetric values and role refs named in a link
+// label by frame. Labels are plain strings, so this matches tokens: a
+// role ref "Name#3" whose role name frame renames, and a value "id3" whose
+// prefix frame renames, wherever they stand as words. That covers the
+// labels the checker emits today: "Worker#0.Work" for a role action, and
+// "Any:v=id1" or "Any:v=(id0, Worker#1)" for a choice, the chosen value's
+// String(). Temporary: a word in an action name that happens to spell a
+// renamed prefix and a number, such as an action "id1" next to a domain
+// "id", is renamed too. Structured action identities on links will replace
+// this.
+func renameLabel(name string, frame SymRenaming) string {
+	if frame == nil {
+		return name
+	}
+	return labelTokenRe.ReplaceAllStringFunc(name, func(tok string) string {
+		m := labelTokenRe.FindStringSubmatch(tok)
+		mp, ok := frame[m[1]]
+		if !ok {
+			return tok
+		}
+		id, err := strconv.ParseInt(m[3], 10, 64)
+		if err != nil {
+			return tok
+		}
+		if nid, ok := mp[id]; ok {
+			return m[1] + m[2] + strconv.FormatInt(nid, 10)
+		}
+		return tok
+	})
 }
