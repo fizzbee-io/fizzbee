@@ -40,11 +40,11 @@ always assertion AtomicIsOneStep:
     # An atomic action never pauses part way.
     return flow == "atomic" implies status != "running"
 
-always assertion PausesOnlyAfterWriteOrOneof:
+always assertion PausesOnlyAfterYield:
     # A step that paused part way ended on a write or a oneof, with statements left.
     return status == "running" implies (program[pc - 1] in YIELDS and pc < len(program))
 
-transition assertion WriteOrOneofEndsTheStep(before, after):
+transition assertion YieldEndsTheStep(before, after):
     # In a serial action, no write or oneof runs before the last statement of a step.
     ran = after.program[before.pc:after.pc]
     return after.flow == "serial" implies all([stmt not in YIELDS for stmt in ran[:-1]])
