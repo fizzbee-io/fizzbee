@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
+	"math"
 )
 
 var ItertoolsModule = &starlarkstruct.Module{
@@ -154,9 +155,17 @@ func itertoolsProduct(thread *starlark.Thread, fn *starlark.Builtin, args starla
 		}
 		iter.Done()
 	}
-	all := make([][]starlark.Value, 0, len(pools)*repeat)
-	for r := 0; r < repeat; r++ {
-		all = append(all, pools...)
+	// As in CPython, a tuple width that overflows is an error rather than a
+	// crash. With no iterables the width is 0 whatever repeat is.
+	if len(pools) > 0 && repeat > math.MaxInt/len(pools) {
+		return nil, fmt.Errorf("product: repeat argument too large")
+	}
+	var all [][]starlark.Value
+	if len(pools) > 0 {
+		all = make([][]starlark.Value, 0, len(pools)*repeat)
+		for r := 0; r < repeat; r++ {
+			all = append(all, pools...)
+		}
 	}
 	for _, pool := range all {
 		if len(pool) == 0 {

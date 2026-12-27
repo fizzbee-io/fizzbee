@@ -31,6 +31,8 @@ func TestItertoolsProductMatchesPython(t *testing.T) {
 		{`itertools.product([1, 2])`, `[(1,), (2,)]`},
 		{`itertools.product([1, 2], [3, 4], [5, 6], [7, 8])`, `[(1, 3, 5, 7), (1, 3, 5, 8), (1, 3, 6, 7), (1, 3, 6, 8), (1, 4, 5, 7), (1, 4, 5, 8), (1, 4, 6, 7), (1, 4, 6, 8), (2, 3, 5, 7), (2, 3, 5, 8), (2, 3, 6, 7), (2, 3, 6, 8), (2, 4, 5, 7), (2, 4, 5, 8), (2, 4, 6, 7), (2, 4, 6, 8)]`},
 		{`itertools.product([0, 1], repeat=4)`, `[(0, 0, 0, 0), (0, 0, 0, 1), (0, 0, 1, 0), (0, 0, 1, 1), (0, 1, 0, 0), (0, 1, 0, 1), (0, 1, 1, 0), (0, 1, 1, 1), (1, 0, 0, 0), (1, 0, 0, 1), (1, 0, 1, 0), (1, 0, 1, 1), (1, 1, 0, 0), (1, 1, 0, 1), (1, 1, 1, 0), (1, 1, 1, 1)]`},
+		// No iterables: width 0 for any repeat, and no work proportional to it.
+		{`itertools.product(repeat=4611686018427387904)`, `[()]`},
 		{`itertools.product([1, 2, 3], [4], repeat=2)`, `[(1, 4, 1, 4), (1, 4, 2, 4), (1, 4, 3, 4), (2, 4, 1, 4), (2, 4, 2, 4), (2, 4, 3, 4), (3, 4, 1, 4), (3, 4, 2, 4), (3, 4, 3, 4)]`},
 	}
 	for _, c := range cases {
@@ -51,6 +53,8 @@ func TestItertoolsProductErrors(t *testing.T) {
 		{`itertools.product([1, 2], repeat="2")`, "repeat"},
 		{`itertools.product([1, 2], times=2)`, "unexpected keyword argument"},
 		{`itertools.product(1)`, "not iterable"},
+		// Width overflows int64; CPython raises OverflowError here too.
+		{`itertools.product([1, 2], [3], repeat=4611686018427387904)`, "repeat argument too large"},
 	}
 	for _, c := range cases {
 		_, err := evalItertools(t, c.expr)
@@ -62,9 +66,10 @@ func TestItertoolsProductErrors(t *testing.T) {
 
 // Property test against an independent reference: the i-th tuple of a
 // product is the mixed-radix decoding of i over the (repeated) pools, with
-// the last pool as the least significant digit. Also checks that the
-// returned tuples don't share storage (an earlier implementation appended to
-// a shared accumulator, so later tuples could overwrite earlier ones).
+// the last pool as the least significant digit. Every tuple is checked after
+// the whole result is built, so a tuple overwritten later through shared
+// storage (an earlier implementation appended to a shared accumulator) shows
+// up as a wrong value.
 func TestItertoolsProductProperty(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	for iter := 0; iter < 500; iter++ {
