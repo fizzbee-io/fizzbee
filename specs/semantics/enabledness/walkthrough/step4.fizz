@@ -3,8 +3,8 @@ deadlock_detection: false
 ---
 # Step 4: make the pick matter. require_alt0 passes only if the last
 # oneof_nonempty picked 0, so the picks are fixed up front in Init.
-# In a real spec a require can depend on a choice only indirectly, and on
-# any earlier choice, even across yields. require_alt0 reads only the last
+# In a real spec a require can depend on a choice directly or indirectly,
+# and on any earlier choice, even across yields. require_alt0 reads only the last
 # choice, to keep the model simple and the state space small.
 
 STATEMENTS = ["write", "if_false", "require_fail",

@@ -30,8 +30,8 @@ THREADS = 2   # threads running the program, to check the carry is per thread
 #   require_fail    require c         c fails
 #   ret             return            ends the action early
 #
-# In a real spec a require can depend on a choice only indirectly, and on
-# any earlier choice, even across yields. require_alt0 reads only the last
+# In a real spec a require can depend on a choice directly or indirectly,
+# and on any earlier choice, even across yields. require_alt0 reads only the last
 # choice, to keep the model simple and the state space small.
 STATEMENTS = ["write", "pass", "oneof_nonempty", "oneof_empty", "if_false",
        "require_ok", "require_alt0", "require_fail", "ret"]
