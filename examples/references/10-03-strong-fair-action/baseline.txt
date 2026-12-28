@@ -2,13 +2,16 @@ Model checking examples/references/10-03-strong-fair-action/StrongFair.json
 configFileName: examples/references/10-03-strong-fair-action/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
-Nodes: 4, queued: 0, elapsed: 265.791µs
-Time taken for model checking: 276.083µs
-Writen graph dotfile: examples/references/10-03-strong-fair-action/out/run_2026-03-07_23-55-21/graph.dot
+Nodes: 4, queued: 0, elapsed: 381.491µs
+Peak (new): queue=2 pendingActionStarts=3
+Time taken for model checking: 444.947µs
+Writen graph dotfile: examples/references/10-03-strong-fair-action/out/run_2026-12-25_20-12-37/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/10-03-strong-fair-action/out/run_2026-03-07_23-55-21/graph.dot -o graph.svg && open graph.svg
+dot -Tsvg examples/references/10-03-strong-fair-action/out/run_2026-12-25_20-12-37/graph.dot -o graph.svg && open graph.svg
 Valid Nodes: 4 Unique states: 4
 IsLive: true
-Time taken to check liveness: 134.542µs
+Time taken to check liveness: 184.552µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/10-03-strong-fair-action/out/run_2026-03-07_23-55-21
+Writen 1 node files and 1 link files to dir examples/references/10-03-strong-fair-action/out/run_2026-12-25_20-12-37
+Migration warning: in action NoOp (StrongFair.fizz:29), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
+Migration warning: in action ProcessWhenEnabled (StrongFair.fizz:18), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)

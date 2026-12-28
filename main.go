@@ -45,6 +45,7 @@ var experimentalCollapseSteps bool
 var experimentalLazyFork bool
 var experimentalCappedThreads bool
 var noSymmetryReduction bool
+var noMigrationWarnings bool
 var experimentalIncrementalLiveness bool
 
 func main() {
@@ -1319,7 +1320,9 @@ func parseFlags() []string {
 	flag.BoolVar(&experimentalCappedThreads, "experimental_capped_threads", false, "EXPERIMENTAL: when max_concurrent_actions is not set in the options, make it MANY instead of 2: any number of threads can be in flight, and the threads of an action without a limit of its own are counted per program point as ONE or MANY identical copies. Actions with a fixed max_concurrent_actions keep ordinary threads and their limit. Caution: as with an action that can run forever, a MANY group can act again and again, so state that grows with each step, such as a counter, must be bounded by the spec. Default=false.")
 	flag.BoolVar(&experimentalLazyFork, "experimental_lazy_fork", false, "EXPERIMENTAL: fork the state for an action when the action start is dequeued instead of when it is scheduled, and reuse the clone of an action that was disabled without writing to the state for the next action of the same state. Same states and verdicts; less cloning and a smaller queue. Ignored in simulation and trace modes. Default=false.")
 	flag.BoolVar(&noSymmetryReduction, "no-symmetry-reduction", false, "Disable symmetry reduction: dedup uses only the plain state hash, so every persisted state keeps its concrete symmetric values/role identities (no canonical renaming). Larger state space. Required when generating state graphs for MBT replay from specs that use symmetric roles or symmetry values. Default=false.")
+	flag.BoolVar(&noMigrationWarnings, "no-migration-warnings", false, "Turn off the FizzBee 2.0 migration warnings, which point at steps that 0.x treated as disabled (an action guarded by if instead of require). The warnings never change a state count or verdict. Default=false.")
 	flag.Parse()
+	modelchecker.SetMigrationWarnings(!noMigrationWarnings)
 
 	// Validate that both file and string versions are not provided
 	if traceFile != "" && trace != "" {

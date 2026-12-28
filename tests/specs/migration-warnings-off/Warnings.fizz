@@ -1,0 +1,68 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+  max_concurrent_actions: 1
+---
+# Same as ../migration-warnings, run with --no-migration-warnings: the same
+# states and verdict, and no warnings.
+#
+# FizzBee 2.0 migration warnings: one per action, only where 0.x would have
+# treated a step as disabled. Each action runs at most once (done). Pinned by
+# specs/semantics/enabledness/Enabledness.fizz.
+#
+# Expected warnings: ChoiceThenFalseIf, ChoiceInFunc, RequireLast and
+# EarlyReturn, each with the line of the statement that ended its step.
+# Expected no warning: ChoiceThenAssign, FalseIfAfterYield.
+
+action Init:
+    done = set()
+    y = 0
+    b = 0
+
+serial func pick():
+    v = oneof [1, 2]
+    if v == 5:
+        y = v
+
+serial action ChoiceThenAssign:
+    # 0.x: one step, enabled by y = x. 2.0: the choice ends a step, and the
+    # 0.x flag is carried over that yield, so no warning.
+    require "a" not in done
+    done.add("a")
+    x = oneof [1, 2]
+    y = x
+
+serial action ChoiceThenFalseIf:
+    # 0.x dropped this step: the choice didn't enable and the if was false.
+    require "b" not in done
+    done.add("b")
+    x = oneof [1, 2]
+    if x == 5:
+        y = x
+
+serial action ChoiceInFunc:
+    # The same, with the choice and the if inside a called function.
+    require "c" not in done
+    done.add("c")
+    pick()
+
+serial action FalseIfAfterYield:
+    # A resumed step that runs only a false if: 0.x kept it, so no warning.
+    require "d" not in done
+    done.add("d")
+    if b == 5:
+        b = 1
+
+serial action RequireLast:
+    # 0.x left the thread stuck here forever: a resumed step that ran only a
+    # passing require was dropped. 2.0 lets the thread finish.
+    require "e" not in done
+    done.add("e")
+    require b == 0
+
+atomic action EarlyReturn:
+    # 0.x: disabled once done holds "f". 2.0: a step that changes nothing.
+    if "f" in done:
+        return
+    done.add("f")

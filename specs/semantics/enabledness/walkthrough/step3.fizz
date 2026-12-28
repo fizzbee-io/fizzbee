@@ -1,0 +1,57 @@
+---
+deadlock_detection: false
+---
+# Step 3: add oneof. In a serial action a non-empty oneof ends the step,
+# like a write. An empty oneof disables, like a failing require. Which
+# option a oneof picks doesn't matter yet (step 4).
+
+STATEMENTS = ["write", "if_false", "require_fail", "oneof_nonempty", "oneof_empty"]
+LEN = 3
+
+# Statements that end a step in a serial action, and that disable.
+YIELDS = ["write", "oneof_nonempty"]
+DISABLES = ["require_fail", "oneof_empty"]
+
+action Init:
+    # Every program of LEN statements. The same as:
+    #     program = ()
+    #     for i in range(LEN):
+    #         stmt = oneof STATEMENTS
+    #         program = program + (stmt,)
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
+    flow = oneof ["serial", "atomic"]
+    pc = 0
+    status = "not_started"  # "running" once a step has paused part way
+
+atomic func run_step():
+    for stmt in program[pc:]:
+        if stmt in DISABLES:
+            return "disabled"
+        pc += 1
+        if flow == "serial" and stmt in YIELDS and pc < len(program):
+            return "running"
+    return "done"
+
+atomic action Step:
+    require status in ["not_started", "running"]
+    status = run_step()
+
+always assertion AtomicIsOneStep:
+    # An atomic action never pauses part way.
+    return flow == "atomic" implies status != "running"
+
+always assertion PausesOnlyAfterYield:
+    # A step that paused part way ended on a write or a oneof, with statements left.
+    return status == "running" implies (program[pc - 1] in YIELDS and pc < len(program))
+
+transition assertion YieldEndsTheStep(before, after):
+    # In a serial action, no write or oneof runs before the last statement of a step.
+    ran = after.program[before.pc:after.pc]
+    return after.flow == "serial" implies all([stmt not in YIELDS for stmt in ran[:-1]])
+
+always assertion OnlyRequireOrEmptyOneofDisables:
+    if status == "disabled":
+        return any([stmt in DISABLES for stmt in program])
+    if status == "done":
+        return not any([stmt in DISABLES for stmt in program])
+    return True

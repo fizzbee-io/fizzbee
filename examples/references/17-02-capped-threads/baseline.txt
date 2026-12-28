@@ -1,13 +1,13 @@
 Model checking examples/references/17-02-capped-threads/Withdraw.json
 configFileName: examples/references/17-02-capped-threads/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:-1 crash_on_yield:false} deadlock_detection:false
-Nodes: 96, queued: 10, elapsed: 2.187118ms
-Peak (new): queue=16 pendingActionStarts=3
-Time taken for model checking: 2.245843ms
-Writen graph dotfile: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/graph.dot
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:-1  crash_on_yield:false}  deadlock_detection:false
+Nodes: 104, queued: 10, elapsed: 2.299778ms
+Peak (new): queue=18 pendingActionStarts=3
+Time taken for model checking: 2.366748ms
+Writen graph dotfile: examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/graph.dot -o graph.svg && open graph.svg
+dot -Tsvg examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/graph.dot -o graph.svg && open graph.svg
 FAILED: Model checker failed. Invariant:  NeverOverdrawn
 ------
 Init
@@ -76,10 +76,11 @@ thread-0
 --
 state: {"balance":-1}
 ------
-Writen graph json: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-graph.json
-Writen graph dotfile: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-graph.dot
+Writen graph json: examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/error-graph.json
+Writen graph dotfile: examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/error-graph.dot
 To generate an image file, run: 
-dot -Tsvg examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-graph.dot -o error-graph.svg && open error-graph.svg
-Writen error states as html: examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-states.html
+dot -Tsvg examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/error-states.html
 To open: 
-open examples/references/17-02-capped-threads/out/run_2026-12-16_03-04-39/error-states.html
+open examples/references/17-02-capped-threads/out/run_2026-12-25_20-13-08/error-states.html
+Migration warning: in action Withdraw (Withdraw.fizz:31), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)

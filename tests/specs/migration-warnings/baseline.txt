@@ -1,0 +1,17 @@
+Model checking tests/specs/migration-warnings/Warnings.json
+configFileName: tests/specs/migration-warnings/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:1  crash_on_yield:false}  deadlock_detection:false
+Nodes: 704, queued: 0, elapsed: 11.89393ms
+Peak (new): queue=94 pendingActionStarts=6
+Time taken for model checking: 12.101972ms
+Skipping dotfile generation. Too many Nodes: 704
+Valid Nodes: 704 Unique states: 576
+IsLive: true
+Time taken to check liveness: 1.110163ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/migration-warnings/out/run_2026-12-25_20-17-56
+Migration warning: in action RequireLast (Warnings.fizz:59), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
+Migration warning: in action EarlyReturn (Warnings.fizz:64), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
+Migration warning: in action ChoiceThenFalseIf (Warnings.fizz:38), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
+Migration warning: in action ChoiceInFunc (Warnings.fizz:22), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
