@@ -3,15 +3,23 @@
 # as a step that changes nothing; only a failing require disables it. So
 # there is no deadlock. Skip warns, because 0.x dropped its step. Write
 # doesn't: it ran a = 1 before the block, so 0.x kept its step too.
+# InBranches and Nested write only inside their branches, which 0.x also
+# kept, so they don't warn either.
 action_options:
   Skip:
     max_actions: 1
   Write:
     max_actions: 1
+  InBranches:
+    max_actions: 1
+  Nested:
+    max_actions: 1
 ---
 action Init:
     a = 0
     t = 0
+    x = 0
+    y = 0
 
 atomic action Skip:
     parallel:
@@ -27,3 +35,15 @@ atomic action Write:
             a = 2
         if t == 6:
             a = 3
+
+atomic action InBranches:
+    parallel:
+        x = 1
+        y = 1
+
+atomic action Nested:
+    parallel:
+        x = 2
+        parallel:
+            y = 2
+            y = 3
