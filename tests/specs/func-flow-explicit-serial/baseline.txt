@@ -1,0 +1,27 @@
+Model checking tests/specs/func-flow-explicit-serial/ExplicitSerial.json
+configFileName: tests/specs/func-flow-explicit-serial/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 2, queued: 0, elapsed: 347.858µs
+Peak (new): queue=1 pendingActionStarts=1
+Time taken for model checking: 389.975µs
+Writen graph dotfile: tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  NeverHalfSet
+------
+Init
+--
+state: {"x":0}
+------
+Set
+--
+state: {"x":1}
+------
+Writen graph json: tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/error-graph.json
+Writen graph dotfile: tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/error-states.html
+To open: 
+open tests/specs/func-flow-explicit-serial/out/run_2026-12-28_03-06-18/error-states.html

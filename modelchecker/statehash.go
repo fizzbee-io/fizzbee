@@ -64,11 +64,6 @@ func (c *CallFrame) writeFrame(e *lib.StateEncoder) {
 	// Function arguments live in vars, not in the scope chain. Without them,
 	// two states that differ only in a paused call's argument hash alike.
 	e.WriteStringDict(c.vars)
-	if c.atomicCall {
-		e.WriteByte(1)
-	} else {
-		e.WriteByte(0)
-	}
 	e.WriteString(c.pc)
 	if c.pc == "" && c.joinBlock != "" {
 		// Only parked parallel joins write this, so other frames hash as before.

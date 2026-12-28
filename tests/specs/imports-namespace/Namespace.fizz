@@ -9,7 +9,7 @@ from lib.consts import PAIR, LIMIT, inc
 
 BASE = consts.inc(0) + PAIR[0]       # top-level statement: 2
 
-func bump(math):                     # parameter shadows the import
+atomic func bump(math):                     # parameter shadows the import
     return math + 1
 
 role Counter:

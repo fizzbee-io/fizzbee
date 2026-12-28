@@ -6,12 +6,11 @@ action Init:
     value = 0
     is_valid = False
 
-# validate has no flow modifier, so it runs with its caller's flow. Called
-# from the atomic CheckValue, it runs atomically: no yield inside it, so each
-# CheckValue is one step and the only states are the 5 values below.
-# If that isn't what you want, mark it explicitly: `serial func` to yield
-# after each statement from every caller, `atomic func` to never yield.
-func validate(x):
+# atomic code can only call a func that states its flow. validate is an
+# `atomic func`, so it never yields: each CheckValue is one step and the only
+# states are the 5 values below. A `serial func` would yield after each
+# statement instead.
+atomic func validate(x):
     if x < 0:
         return False
     if x > 10:

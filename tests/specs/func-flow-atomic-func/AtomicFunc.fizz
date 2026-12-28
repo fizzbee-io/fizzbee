@@ -2,19 +2,19 @@
 deadlock_detection: false
 ---
 
-# A func with no flow modifier runs with its caller's flow. Called from atomic
-# code (directly, or through another unmarked func), it runs atomically, so no
-# other action can see the half-done x == 1.
+# An `atomic func` runs in one step from any caller, so no other action can see
+# the half-done x == 1. Calling an unmarked func from atomic code is an error
+# (see func-flow-atomic-caller-unmarked-error), so both funcs say atomic.
 
 action Init:
     x = 0
     y = 0
 
-func set_twice():
+atomic func set_twice():
     x = 1
     x = 2
 
-func outer():
+atomic func outer():
     set_twice()
 
 atomic action Set:

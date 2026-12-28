@@ -9,7 +9,7 @@ action Init:
     flag = False
     found = False
 
-func HasPositive(vals):
+atomic func HasPositive(vals):
     return any([v > 0 for v in vals])
 
 atomic action Check:

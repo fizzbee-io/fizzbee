@@ -6,7 +6,7 @@ action Init:
     result = 0
     counter = 0
 
-func add_one(x):
+atomic func add_one(x):
     return x + 1
 
 atomic action Calculate:

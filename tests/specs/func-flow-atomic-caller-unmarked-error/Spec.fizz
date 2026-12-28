@@ -1,0 +1,14 @@
+# An atomic action calling a func with no flow modifier is an error: the spec
+# must say whether the func runs in one step (`atomic func`) or yields after
+# each statement (`serial func`).
+
+action Init:
+    x = 0
+
+func set_twice():
+    x = 1
+    x = 2
+
+atomic action Set:
+    require x == 0
+    set_twice()

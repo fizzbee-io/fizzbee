@@ -18,10 +18,10 @@ action Init:
 action NoOp:
     pass
 
-func IncrA():
+atomic func IncrA():
     a = (a + 1) % MOD
 
-func IncrB():
+atomic func IncrB():
     b = (b + 1) % MOD
 
 parallel action Both:

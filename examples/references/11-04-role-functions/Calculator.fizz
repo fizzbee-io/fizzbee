@@ -6,18 +6,16 @@ role Calculator:
     action Init:
         self.total = 0
 
-    # Functions with no flow modifier run with their caller's flow. Called
-    # from the atomic Compute, add and accumulate run atomically, so Compute
-    # is one step: 3 states (total 0, 5, 10).
-    # If that isn't what you want, mark them explicitly: `serial func` to
-    # yield after each statement from every caller, `atomic func` to never yield.
+    # atomic code can only call a func that states its flow. add and
+    # accumulate are `atomic func`, so Compute is one step: 3 states (total 0,
+    # 5, 10). A `serial func` would yield after each statement instead.
 
     # Functions in roles - self is implicit
     # No self parameter needed (like Java/C++)
-    func add(x, y):
+    atomic func add(x, y):
         return x + y
 
-    func accumulate(value):
+    atomic func accumulate(value):
         self.total = self.total + value
         return self.total
 
