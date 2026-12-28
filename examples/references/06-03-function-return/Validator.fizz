@@ -9,6 +9,8 @@ action Init:
 # validate has no flow modifier, so it runs with its caller's flow. Called
 # from the atomic CheckValue, it runs atomically: no yield inside it, so each
 # CheckValue is one step and the only states are the 5 values below.
+# If that isn't what you want, mark it explicitly: `serial func` to yield
+# after each statement from every caller, `atomic func` to never yield.
 func validate(x):
     if x < 0:
         return False
