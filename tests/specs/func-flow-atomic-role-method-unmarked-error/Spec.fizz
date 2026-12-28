@@ -1,0 +1,17 @@
+# A role's atomic action calling one of the role's own funcs with no flow
+# modifier is the same error as a top-level call.
+
+role Counter:
+    action Init:
+        self.n = 0
+
+    func set_twice():
+        self.n = 1
+        self.n = 2
+
+    atomic action Set:
+        require self.n == 0
+        self.set_twice()
+
+action Init:
+    c = Counter()

@@ -1,0 +1,27 @@
+Model checking tests/specs/func-flow-unmarked-nested-blocks-serial/Spec.json
+configFileName: tests/specs/func-flow-unmarked-nested-blocks-serial/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
+Nodes: 2, queued: 0, elapsed: 424.951µs
+Peak (new): queue=1 pendingActionStarts=1
+Time taken for model checking: 539.844µs
+Writen graph dotfile: tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  NeverHalfSet
+------
+Init
+--
+state: {"x":0}
+------
+Set
+--
+state: {"x":1}
+------
+Writen graph json: tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/error-graph.json
+Writen graph dotfile: tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/error-states.html
+To open: 
+open tests/specs/func-flow-unmarked-nested-blocks-serial/out/run_2026-12-28_04-32-15/error-states.html

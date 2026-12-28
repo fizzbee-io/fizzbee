@@ -1,0 +1,15 @@
+# Unmarked blocks inside an atomic action (an if, a loop) are atomic code too,
+# so calling an unmarked func from them is the same error.
+
+action Init:
+    x = 0
+
+func set_twice():
+    x = 1
+    x = 2
+
+atomic action Set:
+    require x == 0
+    if x == 0:
+        for i in range(1):
+            set_twice()

@@ -1,0 +1,33 @@
+Model checking tests/specs/func-flow-atomic-role-method-unmarked-error/Spec.json
+configFileName: tests/specs/func-flow-atomic-role-method-unmarked-error/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+panic: Line 14: atomic code calls set_twice, which has no flow modifier. Mark it `atomic func set_twice` to run it in one step, or `serial func set_twice` to yield after each statement.
+
+goroutine 1 [running]:
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).checkCalleeHasFlow(0x1f2e4a0cc730, 0x1f2e49fe6700, 0x22?)
+	modelchecker/thread.go:1224 +0x19f
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).executeStatement(0x1f2e4a0cc730)
+	modelchecker/thread.go:1163 +0x5a6d
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).execute(0x1f2e4a0cc730)
+	modelchecker/thread.go:541 +0x453
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Execute(...)
+	modelchecker/thread.go:458
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).ExecuteStep(0x1f2e4a0cc730)
+	modelchecker/thread.go:446 +0x2c
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).processNode(0x1f2e4a0b4008, 0x1f2e4a0b6580)
+	modelchecker/processor.go:2820 +0x14b
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).expandToYield(0x1f2e4a0b4008, 0x0?, {0xba8500?, 0x1f2e4a0aa000?, 0xc0f660?}, 0x1f2e49f9af68)
+	modelchecker/processor.go:2045 +0x288
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).drainAndFlush(0x1f2e4a0b4008, {0x1f2e4a0b60b0?, 0x1f2e49eeed80?, 0xc0f660?}, 0x1f2e49f9af68, 0x0)
+	modelchecker/processor.go:2247 +0x133
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).startProcessedQueue(0x1f2e4a0b4008)
+	modelchecker/processor.go:2176 +0x385
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0x1f2e4a0b4008)
+	modelchecker/processor.go:1941 +0x112
+main.startModelChecker(0x1f2e4a0b4008)
+	main.go:1362 +0xc5
+main.modelCheckSingleSpec(0x1f2e49eeed80, 0x1f2e49fe0780, {0x7ffec9a78547, 0x37}, {0x1f2e49e22180, 0x53}, {0x1f2e49e2c370, 0x41}, {0x7ffec9a78547, 0x41}, ...)
+	main.go:792 +0xb2f
+main.main()
+	main.go:208 +0xcf7

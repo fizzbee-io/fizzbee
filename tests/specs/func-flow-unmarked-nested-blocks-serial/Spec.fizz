@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+---
+
+# An unmarked func runs serially, and unmarked blocks inside it (an if, a
+# loop) inherit serial: the func yields between the two writes, so the
+# invariant fails at x == 1.
+
+action Init:
+    x = 0
+
+func set_twice():
+    if True:
+        for i in range(1):
+            x = 1
+            x = 2
+
+serial action Set:
+    require x == 0
+    set_twice()
+
+always assertion NeverHalfSet:
+    return x != 1
