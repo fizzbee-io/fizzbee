@@ -15,6 +15,9 @@ role Counter:
     action Init:
         self.n = 0
 
+    # bump and shadow have no flow modifier, so they run with their caller's
+    # flow: atomic here, as both callers are atomic actions. Each action is one
+    # step, giving 9 states (count 0 to 2 times self.n 0 to 2).
     func bump(n):
         # The parameter n shadows the field self.n.
         self.n = self.n + n

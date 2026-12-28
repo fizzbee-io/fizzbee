@@ -2,17 +2,17 @@ Model checking examples/references/11-04-role-functions/Calculator.json
 configFileName: examples/references/11-04-role-functions/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
-Nodes: 3, queued: 0, elapsed: 824.503µs
+Nodes: 3, queued: 0, elapsed: 774.282µs
 Peak (new): queue=1 pendingActionStarts=2
-Time taken for model checking: 971.219µs
-Writen graph dotfile: examples/references/11-04-role-functions/out/run_2026-12-27_07-59-03/graph.dot
+Time taken for model checking: 897.251µs
+Writen graph dotfile: examples/references/11-04-role-functions/out/run_2026-12-28_02-06-28/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/11-04-role-functions/out/run_2026-12-27_07-59-03/graph.dot -o graph.svg && open graph.svg
-Writen communication diagram dotfile: examples/references/11-04-role-functions/out/run_2026-12-27_07-59-03/communication.dot
+dot -Tsvg examples/references/11-04-role-functions/out/run_2026-12-28_02-06-28/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: examples/references/11-04-role-functions/out/run_2026-12-28_02-06-28/communication.dot
 To generate svg, run: 
-dot -Tsvg examples/references/11-04-role-functions/out/run_2026-12-27_07-59-03/communication.dot -o communication.svg && open communication.svg
+dot -Tsvg examples/references/11-04-role-functions/out/run_2026-12-28_02-06-28/communication.dot -o communication.svg && open communication.svg
 Valid Nodes: 3 Unique states: 3
 IsLive: true
-Time taken to check liveness: 424.318µs
+Time taken to check liveness: 505.864µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/11-04-role-functions/out/run_2026-12-27_07-59-03
+Writen 1 node files and 1 link files to dir examples/references/11-04-role-functions/out/run_2026-12-28_02-06-28

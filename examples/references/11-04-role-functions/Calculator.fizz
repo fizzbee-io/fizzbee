@@ -6,6 +6,10 @@ role Calculator:
     action Init:
         self.total = 0
 
+    # Functions with no flow modifier run with their caller's flow. Called
+    # from the atomic Compute, add and accumulate run atomically, so Compute
+    # is one step: 3 states (total 0, 5, 10).
+
     # Functions in roles - self is implicit
     # No self parameter needed (like Java/C++)
     func add(x, y):

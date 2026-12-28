@@ -2,17 +2,17 @@ Model checking examples/references/06-11-name-resolution/NameResolution.json
 configFileName: examples/references/06-11-name-resolution/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
-Nodes: 9, queued: 0, elapsed: 1.868007ms
+Nodes: 9, queued: 0, elapsed: 2.185682ms
 Peak (new): queue=3 pendingActionStarts=3
-Time taken for model checking: 2.056139ms
-Writen graph dotfile: examples/references/06-11-name-resolution/out/run_2026-12-27_07-59-02/graph.dot
+Time taken for model checking: 2.406144ms
+Writen graph dotfile: examples/references/06-11-name-resolution/out/run_2026-12-28_02-06-28/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/06-11-name-resolution/out/run_2026-12-27_07-59-02/graph.dot -o graph.svg && open graph.svg
-Writen communication diagram dotfile: examples/references/06-11-name-resolution/out/run_2026-12-27_07-59-02/communication.dot
+dot -Tsvg examples/references/06-11-name-resolution/out/run_2026-12-28_02-06-28/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: examples/references/06-11-name-resolution/out/run_2026-12-28_02-06-28/communication.dot
 To generate svg, run: 
-dot -Tsvg examples/references/06-11-name-resolution/out/run_2026-12-27_07-59-02/communication.dot -o communication.svg && open communication.svg
+dot -Tsvg examples/references/06-11-name-resolution/out/run_2026-12-28_02-06-28/communication.dot -o communication.svg && open communication.svg
 Valid Nodes: 9 Unique states: 9
 IsLive: true
-Time taken to check liveness: 492.895µs
+Time taken to check liveness: 452.565µs
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/06-11-name-resolution/out/run_2026-12-27_07-59-02
+Writen 1 node files and 1 link files to dir examples/references/06-11-name-resolution/out/run_2026-12-28_02-06-28
