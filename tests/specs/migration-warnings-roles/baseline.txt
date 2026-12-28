@@ -1,0 +1,20 @@
+Model checking tests/specs/migration-warnings-roles/Spec.json
+configFileName: tests/specs/migration-warnings-roles/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2} action_options:{key:"Ready" value:{max_actions:1}} action_options:{key:"SendRequire" value:{max_actions:1}} action_options:{key:"SendSkip" value:{max_actions:1}} deadlock_detection:false
+Nodes: 16, queued: 0, elapsed: 1.679637ms
+Peak (new): queue=6 pendingActionStarts=4
+Time taken for model checking: 1.814718ms
+Writen graph dotfile: tests/specs/migration-warnings-roles/out/run_2026-12-28_01-55-58/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/migration-warnings-roles/out/run_2026-12-28_01-55-58/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/migration-warnings-roles/out/run_2026-12-28_01-55-58/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/migration-warnings-roles/out/run_2026-12-28_01-55-58/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 16 Unique states: 16
+IsLive: true
+Time taken to check liveness: 653.591µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/migration-warnings-roles/out/run_2026-12-28_01-55-58
+Migration warning: in action Server.Poll (Spec.fizz:23), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
+Migration warning: in action OnSkip (Spec.fizz:28), a step ran that FizzBee 0.x treated as disabled, because no statement other than if, for, while, require or return ran in it. In 2.0 only a failing require (or a oneof with nothing to pick) disables, so the step now runs and may change nothing. If this was a guard, write it as require. (Shown once per action; --no-migration-warnings turns these off.)
