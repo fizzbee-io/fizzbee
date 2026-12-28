@@ -131,7 +131,7 @@ always assertion OnlyRequireDisables:
     return True
 ```
 
-`run_step` mirrors `thread.go`, and each property is a sentence from the docs. I checked that each one catches its own bug: a pause after a false `if`, no pause after a write, a pause in an atomic action, a pause after the last write, and a false `if` that disables. PASSED, 123 states, with LEN 3.
+`run_step` mirrors `thread.go`, and each property is one rule. I checked that each one catches its own bug: a pause after a false `if`, no pause after a write, a pause in an atomic action, a pause after the last write, and a false `if` that disables. PASSED, 123 states, with LEN 3.
 
 ## Step 3: oneof
 
