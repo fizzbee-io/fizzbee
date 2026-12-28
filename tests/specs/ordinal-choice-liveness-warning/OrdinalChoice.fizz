@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+---
+# A fair choice over ordinal values: the liveness check doesn't follow
+# ordinal renamings, so it warns (issue #427). Advance drops the oldest
+# value and adds a newer one, and reduction stores every such state as one.
+# Concretely each value is present for a while only, so a run that always
+# picks the older value treats every value fairly and never finishes: Done
+# is violated. The reduced check sees the same two labels forever, judges
+# that run unfair to the newer one, and passes. This baseline records that
+# miss next to the warning.
+IDS = symmetry.ordinal(name="ts", limit=4)
+
+action Init:
+    ids = [IDS.fresh(), IDS.fresh()]
+    done = False
+
+atomic action Advance:
+    require not done
+    ids = [ids[1], IDS.fresh()]
+
+atomic fair<strong> action Step:
+    require not done
+    v = fair oneof ids
+    if v == ids[1]:
+        done = True
+
+eventually always assertion Done:
+    return done

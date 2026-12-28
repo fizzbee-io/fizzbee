@@ -1,0 +1,34 @@
+---
+deadlock_detection: false
+options:
+  max_concurrent_actions: 2
+  crash_on_yield: false
+---
+# Two symmetric workers, each running Spin in its own thread. The threads
+# hold the worker they run on, so a stored state may be the produced one
+# with the workers swapped and the threads listed in the other order. Each
+# Spin writes its worker's position into last; thread switches are fair,
+# so both writes happen infinitely often.
+symmetric role Worker:
+    action Init:
+        self.pos = 0
+        self.started = False
+
+    serial fair action Spin:
+        require not self.started
+        self.started = True
+        while True:
+            self.pos = 1 - self.pos
+            last = self.pos
+
+action Init:
+    last = 0
+    workers = bag()
+    workers.add(Worker())
+    workers.add(Worker())
+
+always eventually assertion SeesOne:
+    return last == 1
+
+always eventually assertion SeesZero:
+    return last == 0

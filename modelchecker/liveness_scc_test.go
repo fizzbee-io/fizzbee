@@ -85,21 +85,39 @@ func fileExists(name string) bool {
 	return err == nil
 }
 
-func TestSymmetricFairActions(t *testing.T) {
-	fair := &ast.Fairness{Level: ast.FairnessLevel_FAIRNESS_LEVEL_WEAK}
+func TestUnfollowedSymmetricChoices(t *testing.T) {
+	fair := &ast.Fairness{Level: ast.FairnessLevel_FAIRNESS_LEVEL_STRONG}
+	choice := &ast.Statement{AnyStmt: &ast.AnyStmt{Fairness: fair,
+		SourceInfo: &ast.SourceInfo{Start: &ast.Position{Line: 7}}}}
 	file := &ast.File{
-		Roles: []*ast.Role{
-			{Name: "Worker", Modifiers: []string{"symmetric"}, Actions: []*ast.Action{
-				{Name: "Init", Fairness: fair},
-				{Name: "Work", Fairness: fair},
-				{Name: "Idle"},
-			}},
-			{Name: "Leader", Actions: []*ast.Action{{Name: "Elect", Fairness: fair}}},
-		},
+		Actions: []*ast.Action{{Name: "Step", Block: &ast.Block{Stmts: []*ast.Statement{choice}}}},
 	}
-	assert.Empty(t, SymmetricFairActions(file), "no liveness assertion")
-	file.Invariants = []*ast.Invariant{{Name: "Done", Always: true, Eventually: true}}
-	assert.Equal(t, []string{"Worker.Work"}, SymmetricFairActions(file))
+	live := []*ast.Invariant{{Name: "Done", Always: true, Eventually: true}}
+	domain := func(kind string) []*ast.Statement {
+		return []*ast.Statement{{CallStmt: &ast.CallStmt{Name: kind, Vars: []string{"IDS"}}}}
+	}
+	for _, tc := range []struct {
+		kind    string
+		live    bool
+		choices []string
+		kinds   []string
+	}{
+		{"ordinal", true, []string{"line 7"}, []string{"ordinal"}},
+		{"interval", true, []string{"line 7"}, []string{"interval"}},
+		{"rotational", true, []string{"line 7"}, []string{"rotational"}},
+		{"ordinal", false, nil, nil},
+		// The check follows nominal renamings.
+		{"nominal", true, nil, nil},
+	} {
+		file.Invariants = nil
+		if tc.live {
+			file.Invariants = live
+		}
+		file.Stmts = domain(tc.kind)
+		choices, kinds := UnfollowedSymmetricChoices(file)
+		assert.Equal(t, tc.choices, choices, "%s live=%v", tc.kind, tc.live)
+		assert.Equal(t, tc.kinds, kinds, "%s live=%v", tc.kind, tc.live)
+	}
 }
 
 // Every fairness identity a role instance owns gets that instance as its

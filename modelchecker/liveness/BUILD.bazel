@@ -7,6 +7,7 @@ go_library(
         "graph.go",
         "lasso.go",
         "ltl.go",
+        "symmetry.go",
         "tarjan.go",
     ],
     importpath = "github.com/fizzbee-io/fizzbee/modelchecker/liveness",
@@ -20,6 +21,7 @@ go_test(
         "ltl_test.go",
         "oracle_test.go",
         "property_test.go",
+        "symmetry_test.go",
     ],
     embed = [":liveness"],
 )

@@ -1,5 +1,6 @@
-# Fairness assumed for a symmetric role's action joins the issue #427
-# warning, like a fair action declared on the role would.
+# Fairness assumed for a symmetric role's action. It used to join the
+# issue #427 warning; the liveness check now follows symmetric role
+# renamings, so no warning is printed.
 
 symmetric role Node:
     action Init:

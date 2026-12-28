@@ -2,8 +2,6 @@ package modelchecker
 
 import (
 	"fmt"
-	"slices"
-	"strings"
 
 	ast "fizz/proto"
 )
@@ -177,25 +175,4 @@ func ValidateAssumptions(file *ast.File) error {
 		}
 	}
 	return nil
-}
-
-// assumedFairSymmetricActions lists the actions of symmetric roles that an
-// assertion assumes fair, as Role.Action.
-func assumedFairSymmetricActions(file *ast.File) []string {
-	symmetric := map[string]bool{}
-	for _, role := range file.Roles {
-		if slices.Contains(role.Modifiers, "symmetric") {
-			symmetric[role.Name] = true
-		}
-	}
-	var actions []string
-	for _, named := range allAssertions(file) {
-		a := named.invariant.GetAssumption()
-		for _, name := range append(slices.Clone(a.GetWeakFair()), a.GetStrongFair()...) {
-			if roleName, _, ok := strings.Cut(name, "."); ok && symmetric[roleName] && !slices.Contains(actions, name) {
-				actions = append(actions, name)
-			}
-		}
-	}
-	return actions
 }

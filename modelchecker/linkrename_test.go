@@ -57,6 +57,7 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 		"ordinal_respace/ResolvedMemo.json": "already exists",
 	}
 	checked, renamed, crashChecked, runs, errored := 0, 0, 0, 0, 0
+	threadChecked, threadRenamed := 0, 0
 	for _, spec := range specs {
 		name, err := filepath.Rel(filepath.Join(base, "testdata"), spec)
 		require.NoError(t, err)
@@ -83,9 +84,29 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 					if n.Name == "crash" || n.Name == "yield" {
 						crashChecked++
 					}
-					if renamedHash(other.Process, link.SymRename) != renamedHash(n.Process, nil) && len(bad) < 3 {
+					stored, storedThreads := renamedHashes(other.Process, link.SymRename)
+					concrete, concreteThreads := renamedHashes(n.Process, nil)
+					if stored != concrete && len(bad) < 3 {
 						bad = append(bad, fmt.Sprintf("%s: stored %s renamed by %v, concrete %s",
 							link.Name, renderRenamed(other.Process, link.SymRename), link.SymRename, renderRenamed(n.Process, nil)))
+					}
+					// Stored thread i is the produced state's thread
+					// SymRename["thread-"][i] (i when unlisted).
+					for i, h := range storedThreads {
+						if h == "" {
+							continue
+						}
+						j := int64(i)
+						if to, ok := link.SymRename[threadPrefix][j]; ok {
+							j = to
+						}
+						threadChecked++
+						if j != int64(i) {
+							threadRenamed++
+						}
+						if (j >= int64(len(concreteThreads)) || concreteThreads[j] != h) && len(bad) < 3 {
+							bad = append(bad, fmt.Sprintf("%s: stored thread %d is not produced thread %d (renaming %v)", link.Name, i, j, link.SymRename))
+						}
 					}
 				}
 				defer func() { duplicateHook = nil }()
@@ -115,14 +136,22 @@ func TestLinkRenamingGivesConcreteSuccessor(t *testing.T) {
 			})
 		}
 	}
-	t.Logf("%d runs (%d stopped with an expected model error): %d deduplicated links checked, %d renamed, %d crash links",
-		runs, errored, checked, renamed, crashChecked)
+	t.Logf("%d runs (%d stopped with an expected model error): %d deduplicated links checked, %d renamed, %d crash links; %d threads checked, %d reordered",
+		runs, errored, checked, renamed, crashChecked, threadChecked, threadRenamed)
 	require.Greater(t, renamed, 0)
+	require.Greater(t, threadRenamed, 0)
 	require.Greater(t, crashChecked, 0)
 }
 
 // renamedHash is p's dedup hash with its symmetric values renamed by r.
 func renamedHash(p *Process, r SymRenaming) string {
+	h, _ := renamedHashes(p, r)
+	return h
+}
+
+// renamedHashes is renamedHash and p's thread hashes, by thread index, with
+// its symmetric values renamed by r.
+func renamedHashes(p *Process, r SymRenaming) (string, []string) {
 	p2, refs, used := p.getUsedSymmetricValuesFromClone()
 	// As getSymmetryTranslationsWithPerm does: the hash covers it.
 	p2.RotationalLastAllocated = p.RotationalLastAllocated
@@ -136,7 +165,8 @@ func renamedHash(p *Process, r SymRenaming) string {
 			perm[sv] = []*lib.SymmetricValue{lib.NewSymmetricValueWithKind(sv.GetPrefix(), id, sv.GetKind())}
 		}
 	}
-	return p2.symmetricHashWithoutClone(refs, perm, 0)
+	h := p2.symmetricHashWithoutClone(refs, perm, 0)
+	return h, p2.CachedThreadHashes
 }
 
 // renderRenamed prints p's state and role fields with its nominal values
@@ -276,8 +306,10 @@ func TestDuplicateRenamingFromCanonicalMaps(t *testing.T) {
 // TestFailureTraceThroughCheckerAndFold runs the checker on a spec whose
 // liveness loop is a self loop that swaps two ids through a choice link,
 // then prints the counterexample as the console does: canonicalization,
-// deduplication, the choice link, folding and printing together. The
-// printed Pass must hand the token to the id it chose, folded or not.
+// deduplication, the choice link, folding and printing together. Each
+// printed Pass must hand the token to the id it chose, folded or not, and
+// the loop must be the concrete one: two Passes, back to the first holder,
+// as --no-symmetry-reduction prints it, not the reduced self loop.
 func TestFailureTraceThroughCheckerAndFold(t *testing.T) {
 	base := "."
 	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
@@ -314,6 +346,11 @@ Pass
 --
 state: {"done":false,"holder":"id1","ids":["id0","id1"]}
 ------
+Pass
+    v=id0
+--
+state: {"done":false,"holder":"id0","ids":["id0","id1"]}
+------
 `, folded.String())
 
 	// Unfolded, the same states print, with the choice as its own link.
@@ -325,4 +362,5 @@ state: {"done":false,"holder":"id1","ids":["id0","id1"]}
 	}
 	assert.Equal(t, lastState(folded.String()), lastState(unfolded.String()))
 	assert.Contains(t, unfolded.String(), "Any:v=id1")
+	assert.Contains(t, unfolded.String(), "Any:v=id0")
 }

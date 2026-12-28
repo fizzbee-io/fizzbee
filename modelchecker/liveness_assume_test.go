@@ -121,7 +121,4 @@ func TestRoleAssertionAssumptions(t *testing.T) {
 		`assertion User.Restored: @assume(weak_fair=...) names "User.Stop", which is not an action`)
 	assert.ErrorContains(t, ValidateAssumptions(file(&ast.Assumption{WeakFair: []string{"Delete"}, Unfair: []string{"Delete"}})), "in both")
 
-	sym := file(&ast.Assumption{StrongFair: []string{"Node.Ping"}})
-	sym.Roles = append(sym.Roles, &ast.Role{Name: "Node", Modifiers: []string{"symmetric"}, Actions: []*ast.Action{{Name: "Ping"}}})
-	assert.Equal(t, []string{"Node.Ping"}, assumedFairSymmetricActions(sym))
 }

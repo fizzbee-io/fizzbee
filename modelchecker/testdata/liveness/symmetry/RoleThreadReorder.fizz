@@ -1,0 +1,37 @@
+---
+deadlock_detection: false
+options:
+  max_concurrent_actions: 2
+  crash_on_yield: false
+---
+# ThreadReorder with its assertions in a role, checked per instance.
+# No symmetry declared. Two runs of Spin, ids 2 and 1, loop forever writing
+# their id to last. Thread switches are strongly fair, so every fair run
+# writes 2 and 1 infinitely often: both assertions hold. Dedup sorts threads
+# by hash and can store a state with the two threads in the other order, so
+# "thread-0" names a different run on different nodes. The liveness check
+# must follow that reordering; without it, it reports a loop that only runs
+# one id as fair (a spurious FAIL).
+action Init:
+    last = 0
+    started = set([])
+    watcher = Watcher()
+
+serial fair action Spin:
+    require len(started) < 2
+    me = oneof [2, 1]
+    require me not in started
+    started.add(me)
+    k = len(started) % 2
+    while True:
+        k, last = 1 - k, me
+
+role Watcher:
+    action Init:
+        self.on = True
+
+    assertion SeesTwo:
+        return always eventually last == 2
+
+    assertion SeesOne:
+        return always eventually last == 1
