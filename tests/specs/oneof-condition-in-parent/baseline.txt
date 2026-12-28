@@ -1,17 +1,18 @@
-Model checking OneofConditionInParent.json
-configFileName: fizz.yaml
+Model checking tests/specs/oneof-condition-in-parent/OneofConditionInParent.json
+configFileName: tests/specs/oneof-condition-in-parent/fizz.yaml
 fizz.yaml not found. Using default options
 StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}  deadlock_detection:false
-Nodes: 20000, queued: 1111, elapsed: 1.696253372s
-Nodes: 21870, queued: 0, elapsed: 1.985822575s
-Peak (new): queue=1894 pendingActionStarts=9
-Time taken for model checking: 1.985863134s
-Skipping dotfile generation. Too many Nodes: 21870
-Writen communication diagram dotfile: out/run_2026-11-05_09-49-34/communication.dot
+Nodes: 20000, queued: 3833, elapsed: 1.338061559s
+Nodes: 40000, queued: 3293, elapsed: 2.939548284s
+Nodes: 48438, queued: 0, elapsed: 3.842799593s
+Peak (new): queue=4153 pendingActionStarts=10
+Time taken for model checking: 3.842968694s
+Skipping dotfile generation. Too many Nodes: 48438
+Writen communication diagram dotfile: tests/specs/oneof-condition-in-parent/out/run_2026-12-25_20-13-08/communication.dot
 To generate svg, run: 
-dot -Tsvg out/run_2026-11-05_09-49-34/communication.dot -o communication.svg && open communication.svg
-Valid Nodes: 21870 Unique states: 5832
+dot -Tsvg tests/specs/oneof-condition-in-parent/out/run_2026-12-25_20-13-08/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 48438 Unique states: 13606
 IsLive: true
-Time taken to check liveness: 70.0467ms
+Time taken to check liveness: 194.238568ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir out/run_2026-11-05_09-49-34
+Writen 1 node files and 1 link files to dir tests/specs/oneof-condition-in-parent/out/run_2026-12-25_20-13-08

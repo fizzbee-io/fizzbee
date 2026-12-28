@@ -1,0 +1,57 @@
+Model checking tests/specs/choice-ends-step/LostUpdate.json
+configFileName: tests/specs/choice-ends-step/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2  crash_on_yield:false}  deadlock_detection:false
+Nodes: 30, queued: 1, elapsed: 695.152µs
+Peak (new): queue=5 pendingActionStarts=2
+Time taken for model checking: 744.952µs
+Writen graph dotfile: tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/graph.dot -o graph.svg && open graph.svg
+FAILED: Model checker failed. Invariant:  NoLostUpdate
+------
+Init
+--
+state: {"counter":0,"finished":0,"started":0}
+------
+Increment
+--
+state: {"counter":0,"finished":0,"started":1}
+------
+thread-0
+    x=0
+--
+state: {"counter":0,"finished":0,"started":1}
+------
+Increment
+--
+state: {"counter":0,"finished":0,"started":2}
+------
+thread-1
+    x=0
+--
+state: {"counter":0,"finished":0,"started":2}
+------
+thread-0
+--
+state: {"counter":1,"finished":0,"started":2}
+------
+thread-0
+--
+state: {"counter":1,"finished":1,"started":2}
+------
+thread-1
+--
+state: {"counter":1,"finished":1,"started":2}
+------
+thread-1
+--
+state: {"counter":1,"finished":2,"started":2}
+------
+Writen graph json: tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/error-graph.json
+Writen graph dotfile: tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/error-graph.dot
+To generate an image file, run: 
+dot -Tsvg tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/error-graph.dot -o error-graph.svg && open error-graph.svg
+Writen error states as html: tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/error-states.html
+To open: 
+open tests/specs/choice-ends-step/out/run_2026-12-25_20-17-57/error-states.html

@@ -45,6 +45,7 @@ KEEP_PREFIXES = (
     "WARNING: Trace execution incomplete",
     "Skipping dotfile",    # "Skipping dotfile generation. Too many Nodes: N"
     "TIMEOUT:",            # synthesized by run_spec; cannot appear in real output
+    "Migration warning:",  # 2.0: a step 0.x treated as disabled (once per action)
 )
 
 # Patterns to explicitly SKIP (before the keep check)
@@ -133,9 +134,9 @@ def read_env(d: Path) -> dict[str, str]:
     return env
 
 
-def run_spec(fizz_file: Path) -> tuple[str, str, float]:
+def run_spec(fizz_file: Path, extra_flags: list[str] = []) -> tuple[str, str, float]:
     t0 = time.monotonic()
-    cmd = [FIZZ] + read_flags(fizz_file.parent) + [str(fizz_file)]
+    cmd = [FIZZ] + read_flags(fizz_file.parent) + extra_flags + [str(fizz_file)]
     env = {**os.environ, **read_env(fizz_file.parent)}
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, env=env)
@@ -210,13 +211,33 @@ def main() -> int:
             status = "FAIL"
             failed += 1
 
+        # The migration warning only reports: turning it off must change
+        # nothing but the warning itself.
+        warning_check = None
+        if status == "PASS" and any(l.startswith("Migration warning:") for l in actual):
+            q_stdout, q_stderr, q_wall = run_spec(fizz_file, ["--no-migration-warnings"])
+            total_wall += q_wall
+            quiet = normalize(q_stdout + "\n" + q_stderr)
+            loud = [l for l in actual if not l.startswith("Migration warning:")]
+            if quiet != loud:
+                status = "FAIL"
+                passed -= 1
+                failed += 1
+                warning_check = diff_lines(loud, quiet)
+
         print(f"  {status}  [{wall:.2f}s]  {name}")
+
+        if warning_check is not None:
+            print("       --no-migration-warnings changed the result:")
+            for line in warning_check:
+                print(f"       {line}")
+            print()
 
         if status == "FAIL" and syntax_errors:
             for line in syntax_errors:
                 print(f"       syntax error: {line}")
             print()
-        elif status == "FAIL":
+        elif status == "FAIL" and warning_check is None:
             for line in diff_lines(expected, actual):
                 print(f"       {line}")
             print()

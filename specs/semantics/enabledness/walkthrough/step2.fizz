@@ -1,0 +1,54 @@
+---
+deadlock_detection: false
+---
+# Step 2: run the action one step at a time. In a serial action a simple
+# statement ends the step; a false if doesn't. An atomic action is one step.
+
+STATEMENTS = ["write", "if_false", "require_fail"]
+LEN = 3
+
+action Init:
+    # Every program of LEN statements. The same as:
+    #     program = ()
+    #     for i in range(LEN):
+    #         stmt = oneof STATEMENTS
+    #         program = program + (stmt,)
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
+    flow = oneof ["serial", "atomic"]
+    pc = 0               # index of the next statement to run
+    status = "not_started"  # "running" once a step has paused part way
+
+atomic func run_step():
+    # Runs one step from pc, moving pc past each statement that runs.
+    # Returns the outcome: "running" if the step paused part way.
+    for stmt in program[pc:]:
+        if stmt == "require_fail":
+            return "disabled"
+        pc += 1
+        if flow == "serial" and stmt == "write" and pc < len(program):
+            return "running"
+    return "done"
+
+atomic action Step:
+    require status in ["not_started", "running"]
+    status = run_step()
+
+always assertion AtomicIsOneStep:
+    # An atomic action never pauses part way.
+    return flow == "atomic" implies status != "running"
+
+always assertion PausesOnlyAfterWrite:
+    # A step that paused part way ended on a write, with statements left.
+    return status == "running" implies (program[pc - 1] == "write" and pc < len(program))
+
+transition assertion WriteEndsTheStep(before, after):
+    # In a serial action, no write runs before the last statement of a step.
+    ran = after.program[before.pc:after.pc]
+    return after.flow == "serial" implies ("write" not in ran[:-1])
+
+always assertion OnlyRequireDisables:
+    if status == "disabled":
+        return "require_fail" in program
+    if status == "done":
+        return "require_fail" not in program
+    return True

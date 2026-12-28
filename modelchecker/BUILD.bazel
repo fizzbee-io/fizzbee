@@ -20,6 +20,7 @@ go_library(
         "liveness_incremental.go",
         "liveness_scc.go",
         "markovchain.go",
+        "migration.go",
         "options.go",
         "ordinal_respace.go",
         "perf_checker.go",

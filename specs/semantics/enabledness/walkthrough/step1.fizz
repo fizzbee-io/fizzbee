@@ -1,0 +1,31 @@
+---
+deadlock_detection: false
+---
+# Step 1: one action, run as a whole. Only require disables (2.0).
+
+STATEMENTS = ["write", "if_false", "require_fail"]
+LEN = 2
+
+action Init:
+    # Every program of LEN statements. The same as:
+    #     program = ()
+    #     for i in range(LEN):
+    #         stmt = oneof STATEMENTS
+    #         program = program + (stmt,)
+    program = oneof itertools.product(STATEMENTS, repeat=LEN)
+    status = "not_started"
+
+atomic action Run:
+    require status == "not_started"
+    status = "done"
+    for stmt in program:
+        if stmt == "require_fail":
+            status = "disabled"
+            break
+
+always assertion OnlyRequireDisables:
+    if status == "disabled":
+        return "require_fail" in program
+    if status == "done":
+        return "require_fail" not in program
+    return True

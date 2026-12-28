@@ -1,0 +1,26 @@
+---
+deadlock_detection: false
+options:
+  crash_on_yield: false
+---
+# FizzBee 2.0: in a serial block a oneof choice ends a step, like any other
+# statement. Reading the counter through a choice and writing it in the next
+# statement leaves a gap where the other thread runs, so an update can be
+# lost, exactly as with x = counter. (In 0.x the choice joined the next
+# statement and the lost update was unreachable.)
+# Expected: FAILED, NoLostUpdate.
+
+action Init:
+    counter = 0
+    started = 0
+    finished = 0
+
+serial action Increment:
+    require started < 2
+    started = started + 1
+    x = oneof [counter]
+    counter = x + 1
+    finished = finished + 1
+
+always assertion NoLostUpdate:
+    return finished < 2 or counter == 2

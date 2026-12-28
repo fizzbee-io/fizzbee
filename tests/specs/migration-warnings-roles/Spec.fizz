@@ -1,0 +1,53 @@
+---
+deadlock_detection: false
+action_options:
+  SendSkip:
+    max_actions: 1
+  SendRequire:
+    max_actions: 1
+  Ready:
+    max_actions: 1
+---
+# 2.0 migration warnings on role paths. A role action guarded by a false
+# if runs as a step that changes nothing, and warns. A message handler
+# guarded by a false if consumes the message and warns; one guarded by
+# require keeps the message queued until ready is set, and doesn't warn.
+
+role Server:
+    action Init:
+        self.ready = False
+        self.skipped = 0
+        self.handled = 0
+
+    atomic action Poll:
+        if self.ready:
+            self.handled += 0
+
+    atomic func OnSkip():
+        if not self.ready:
+            return
+        self.skipped += 1
+
+    atomic func OnRequire():
+        require self.ready
+        self.handled += 1
+
+action Init:
+    srv = Server()
+    ch = Channel(ordering="unordered", delivery="exactly_once", blocking="fire_and_forget")
+    stub = ch.stub(srv)
+
+atomic action SendSkip:
+    stub.OnSkip()
+
+atomic action SendRequire:
+    stub.OnRequire()
+
+atomic action Ready:
+    srv.ready = True
+
+always assertion HandledOnlyWhenReady:
+    return srv.handled == 0 or srv.ready
+
+always assertion SkippedOnlyWhenReady:
+    return srv.skipped == 0 or srv.ready
