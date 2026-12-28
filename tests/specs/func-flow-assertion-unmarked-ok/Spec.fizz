@@ -1,0 +1,29 @@
+---
+deadlock_detection: false
+---
+
+# An assertion is evaluated in one step and never interleaves with actions, so
+# it may call a func with no flow modifier, both as a statement and in an
+# expression, including a role's func.
+
+role Counter:
+    action Init:
+        self.n = 0
+
+    atomic action Inc:
+        require self.n < 2
+        self.n = self.n + 1
+
+    func small():
+        return self.n <= 2
+
+func bounded(v):
+    return v <= 2
+
+action Init:
+    c = Counter()
+
+always assertion Bounded:
+    ok = bounded(c.n)
+    small = c.small()
+    return ok and small and bounded(c.n) and c.small()

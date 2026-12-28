@@ -1220,10 +1220,37 @@ func (t *Thread) checkCalleeHasFlow(call *ast.CallStmt, def *Definition) {
 	if !ok || function.Flow != ast.Flow_FLOW_UNKNOWN {
 		return
 	}
+	if t.inAssertion() {
+		// An assertion is evaluated in one step and never interleaves with
+		// actions, so an unmarked func it calls can't expose a half-done
+		// state; expression calls in assertions aren't checked either.
+		return
+	}
 	name := function.Name
 	panic(t.Process.NewModelError(call.GetSourceInfo(), fmt.Sprintf(
 		"atomic code calls %s, which has no flow modifier. Mark it `atomic func %s` to run it in one step, or `serial func %s` to yield after each statement.",
 		name, name, name), nil))
+}
+
+// inAssertion reports whether the thread evaluates an assertion (a
+// top-level one or a role's) rather than running an action.
+func (t *Thread) inAssertion() bool {
+	root, ok := t.Stack.Head()
+	if !ok || root == nil {
+		return false
+	}
+	pathComp := strings.Split(root.pc, ".")
+	fileAst := t.Files[root.FileIndex]
+	switch GetProtoFieldByPath(fileAst, pathComp[0]).(type) {
+	case *ast.Invariant:
+		return true
+	case *ast.Role:
+		if len(pathComp) > 1 {
+			_, ok := GetProtoFieldByPath(fileAst, pathComp[0]+"."+pathComp[1]).(*ast.Invariant)
+			return ok
+		}
+	}
+	return false
 }
 
 func (t *Thread) getDefinition(stmt *ast.Statement) (*lib.Role, *lib.RoleStub, *Definition) {
