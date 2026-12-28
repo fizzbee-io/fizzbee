@@ -579,6 +579,16 @@ func (t *Thread) forkContinuation() *Process {
 	return fork
 }
 
+// forkParallelBranch forks a branch of a parallel block or parallel for.
+// The branch goes on with this step, so it keeps the 0.x flag for the
+// migration warning. Enabled starts afresh: in a parallel block a branch
+// yields at its end only if a statement ran in it.
+func (t *Thread) forkParallelBranch() *Process {
+	fork := t.Process.Fork()
+	fork.oldEnabled = t.Process.oldEnabled
+	return fork
+}
+
 // atEndOfBlock reports whether the thread is parked on an end-of-block
 // marker (".Block.$") or at a parallel join (pc ""), rather than at a
 // statement it will run next.
@@ -641,7 +651,7 @@ func (t *Thread) executeBlock() []*Process {
 	case ast.Flow_FLOW_PARALLEL:
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
-			forks[i] = t.Process.Fork()
+			forks[i] = t.forkParallelBranch()
 			forks[i].Name = fmt.Sprintf("Stmt:%d", i)
 			forks[i].currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i)
 			forks[i].currentThread().currentFrame().scope.skipstmts = append(forks[i].currentThread().currentFrame().scope.skipstmts, i)
@@ -1281,7 +1291,7 @@ func (t *Thread) executeForStatement() ([]*Process, bool) {
 		// should take only 1 second. Technically max time taken for each iteration.
 		// This is a subtle difference, but it will be important in the future for performance analysis. After all,
 		// if anyone uses parallel flow, it is to speed up.
-		fork := t.Process.Fork()
+		fork := t.forkParallelBranch()
 		if r, ok := x.(*lib.Role); ok {
 			for _, role := range fork.Roles {
 				if r.RefString() == role.RefString() {
@@ -1431,6 +1441,10 @@ func (t *Thread) executeEndOfStatement() ([]*Process, bool) {
 				continue
 			}
 			fork := t.Process.Fork()
+			if !enabled {
+				// No yield here: the branches go on with this step.
+				fork.oldEnabled = t.Process.oldEnabled
+			}
 			fork.Name = fmt.Sprintf("Stmt:%d", i)
 			fork.currentThread().currentFrame().pc = fmt.Sprintf("%s.Stmts[%d]", blockPath, i)
 			fork.currentThread().currentFrame().scope.skipstmts = append(fork.currentThread().currentFrame().scope.skipstmts, i)

@@ -540,12 +540,12 @@ func MapRoleValuesInOrder(m map[starlark.Value]starlark.Value, oldList []*lib.Ro
 	return r
 }
 
+// Enable marks the step enabled, and with it every unfinished ancestor
+// process that forked it (a parallel branch completes its parent's step).
 func (p *Process) Enable() {
-	if !p.Enabled {
-		p.propagateEnabled()
-	}
 	p.Enabled = true
 	p.oldEnabled = true
+	p.propagateEnabled()
 }
 
 func (p *Process) propagateEnabled() {

@@ -1,0 +1,29 @@
+---
+# 2.0: a parallel block whose branches run no simple statement still runs
+# as a step that changes nothing; only a failing require disables it. So
+# there is no deadlock. Skip warns, because 0.x dropped its step. Write
+# doesn't: it ran a = 1 before the block, so 0.x kept its step too.
+action_options:
+  Skip:
+    max_actions: 1
+  Write:
+    max_actions: 1
+---
+action Init:
+    a = 0
+    t = 0
+
+atomic action Skip:
+    parallel:
+        if t == 5:
+            a = 2
+        if t == 6:
+            a = 3
+
+atomic action Write:
+    a = 1
+    parallel:
+        if t == 5:
+            a = 2
+        if t == 6:
+            a = 3
