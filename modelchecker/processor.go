@@ -2798,6 +2798,7 @@ func processPreInit(init *Node, stmts []*ast.Statement, preinitHookContent strin
 				globals[name] = v
 			}
 		}
+		syncDefModuleGlobals(globals)
 	}
 
 	globals.Freeze()

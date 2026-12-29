@@ -3,8 +3,10 @@ package modelchecker
 import (
 	ast "fizz/proto"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/fizzbee-io/fizzbee/lib"
 	"github.com/golang/glog"
@@ -563,4 +565,68 @@ func (e *Evaluator) compiledExprFunc(filename string, src string, line int32, co
 	stmtCache.m[key] = c
 	stmtCache.mu.Unlock()
 	return c
+}
+
+// syncDefModuleGlobals copies final top-level globals into each Starlark def's
+// module environment. During preinit, defs compile against a per-statement env;
+// a later --preinit-hook replaces constants in the heap globals dict, so defs
+// must be rebound to see the overrides (action bodies already read heap globals).
+func syncDefModuleGlobals(globals starlark.StringDict) {
+	seen := map[uintptr]bool{}
+	var walk func(starlark.Value)
+	walk = func(v starlark.Value) {
+		fn, ok := v.(*starlark.Function)
+		if !ok {
+			return
+		}
+		mod := fn.Module()
+		id := reflect.ValueOf(mod).Pointer()
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		rebindModuleGlobals(mod, globals)
+		for _, gv := range moduleGlobalValues(mod) {
+			walk(gv)
+		}
+	}
+	for _, v := range globals {
+		walk(v)
+	}
+}
+
+func rebindModuleGlobals(mod *starlark.Module, globals starlark.StringDict) {
+	slots := settableModuleField(mod, "globals")
+	compiled := settableProgramField(mod.Program(), "compiled")
+	if compiled.Kind() == reflect.Pointer {
+		compiled = compiled.Elem()
+	}
+	names := compiled.FieldByName("Globals")
+	for i := 0; i < names.Len(); i++ {
+		name := names.Index(i).FieldByName("Name").String()
+		if v, ok := globals[name]; ok {
+			slots.Index(i).Set(reflect.ValueOf(v))
+		}
+	}
+}
+
+func moduleGlobalValues(mod *starlark.Module) []starlark.Value {
+	slots := settableModuleField(mod, "globals")
+	out := make([]starlark.Value, 0, slots.Len())
+	for i := 0; i < slots.Len(); i++ {
+		if v, ok := slots.Index(i).Interface().(starlark.Value); ok && v != nil {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func settableModuleField(mod *starlark.Module, name string) reflect.Value {
+	f := reflect.ValueOf(mod).Elem().FieldByName(name)
+	return reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
+}
+
+func settableProgramField(prog *starlark.Program, name string) reflect.Value {
+	f := reflect.ValueOf(prog).Elem().FieldByName(name)
+	return reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
 }

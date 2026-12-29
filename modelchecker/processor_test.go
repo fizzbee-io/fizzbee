@@ -691,3 +691,29 @@ func TestProcessorInitialState(t *testing.T) {
 		}
 	}
 }
+
+// Top-level Starlark defs must read constants as overridden by --preinit-hook.
+func TestPreInitHookDefSeesOverriddenConstant(t *testing.T) {
+	base := "."
+	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
+		base = filepath.Join(dir, "_main", "modelchecker")
+	}
+	file, err := readAstFromFile(filepath.Join(base, "testdata", "preinit_hook_def", "repro.json"))
+	require.NoError(t, err)
+	detectDeadlock := true
+	opts := &ast.StateSpaceOptions{
+		Options:           &ast.Options{MaxActions: 10, MaxConcurrentActions: 1},
+		DeadlockDetection: &detectDeadlock,
+	}
+
+	t.Run("without hook", func(t *testing.T) {
+		_, failed, err := NewProcessor([]*ast.File{file}, opts, false, 0, "", "", true, nil, nil, "").Start()
+		require.NoError(t, err)
+		require.Nil(t, failed)
+	})
+	t.Run("with hook", func(t *testing.T) {
+		_, failed, err := NewProcessor([]*ast.File{file}, opts, false, 0, "", "", true, nil, nil, "N = 5").Start()
+		require.NoError(t, err)
+		require.Nil(t, failed, "def get_n() should see N overridden by preinit hook")
+	})
+}

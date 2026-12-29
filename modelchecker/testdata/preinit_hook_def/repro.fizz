@@ -1,0 +1,14 @@
+N = 2
+
+def get_n():
+    return N
+
+action Init:
+    direct = N
+    via_def = get_n()
+
+atomic action Noop:
+    pass
+
+always assertion Same:
+    return direct == via_def
