@@ -29,13 +29,13 @@ role Coordinator:
           atomic:
             self.Commit()
 
-    func Abort():
+    serial func Abort():
         self.state = 'aborted'
         parallel for rm in self.PARTICIPANTS:
           atomic:
             rm.Abort()
 
-    func Commit():
+    serial func Commit():
         self.state = 'committed'
         parallel for rm in self.PARTICIPANTS:
           atomic:
@@ -53,10 +53,10 @@ role Participant:
           self.state = 'abort'
         return self.state
 
-    func Abort():
+    serial func Abort():
           self.state = 'aborted'
 
-    func Commit():
+    serial func Commit():
           self.state = 'committed'
 
 

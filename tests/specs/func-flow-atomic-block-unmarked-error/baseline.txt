@@ -1,0 +1,29 @@
+Model checking tests/specs/func-flow-atomic-block-unmarked-error/Spec.json
+configFileName: tests/specs/func-flow-atomic-block-unmarked-error/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+panic: Line 14: atomic code calls set_twice, which has no flow modifier. Mark it `atomic func set_twice` to run it in one step, or `serial func set_twice` to yield after each statement.
+
+goroutine 1 [running]:
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).checkCalleeHasFlow(0x201ff63b27c0, 0x201ff6467780, 0x28?)
+	modelchecker/thread.go:1147 +0x19f
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).executeStatement(0x201ff63b27c0)
+	modelchecker/thread.go:1089 +0x52fb
+github.com/fizzbee-io/fizzbee/modelchecker.(*Thread).Execute(0x201ff63b27c0)
+	modelchecker/thread.go:487 +0x413
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).processNode(0x201ff63b4008, 0x201ff63b6420)
+	modelchecker/processor.go:2810 +0x14b
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).expandToYield(0x201ff63b4008, 0x0?, {0xba2f00?, 0x201ff63aa000?, 0xc09700?}, 0x201ff641cf68)
+	modelchecker/processor.go:2035 +0x288
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).drainAndFlush(0x201ff63b4008, {0x201ff63b6160?, 0x201ff6372d80?, 0xc09700?}, 0x201ff641cf68, 0x0)
+	modelchecker/processor.go:2237 +0x133
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).startProcessedQueue(0x201ff63b4008)
+	modelchecker/processor.go:2166 +0x385
+github.com/fizzbee-io/fizzbee/modelchecker.(*Processor).Start(0x201ff63b4008)
+	modelchecker/processor.go:1931 +0x112
+main.startModelChecker(0x201ff63b4008)
+	main.go:1359 +0xc5
+main.modelCheckSingleSpec(0x201ff6372d80, 0x201ff646a600, {0x7ffd3381e54b, 0x31}, {0x201ff62b0320, 0x4d}, {0x201ff629e5c0, 0x3b}, {0x7ffd3381e54b, 0x3b}, ...)
+	main.go:791 +0xb2f
+main.main()
+	main.go:207 +0xcf7

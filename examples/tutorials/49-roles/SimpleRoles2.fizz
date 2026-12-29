@@ -30,7 +30,7 @@ role Coordinator:
     if self.state != "committed":
       self.Abort()
 
-  func Abort():
+  serial func Abort():
       self.state = "aborted"
       for rm in self.PARTICIPANTS:
         atomic:

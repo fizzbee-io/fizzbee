@@ -1,0 +1,19 @@
+# A oneof branch inside an atomic action is atomic code too, so calling an
+# unmarked func from it is the same error. (The oneof follows another
+# statement here: an action whose whole body is one oneof block loses its
+# atomic modifier in the parser, a separate bug.)
+
+action Init:
+    x = 0
+    y = 0
+
+func set_twice():
+    x = 1
+    x = 2
+
+atomic action Set:
+    require x == 0
+    y = 1
+    oneof:
+        set_twice()
+        x = 5

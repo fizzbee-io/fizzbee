@@ -1,0 +1,34 @@
+---
+deadlock_detection: false
+---
+
+# An `atomic func` runs in one step from any caller, so no other action can see
+# the half-done x == 1. Calling an unmarked func from atomic code is an error
+# (see func-flow-atomic-caller-unmarked-error), so both funcs say atomic.
+
+action Init:
+    x = 0
+    y = 0
+
+atomic func set_twice():
+    x = 1
+    x = 2
+
+atomic func outer():
+    set_twice()
+
+atomic action Set:
+    require x == 0
+    set_twice()
+
+atomic action Nested:
+    require x == 2 and y == 0
+    x = 0
+    y = 1
+    outer()
+
+atomic action Observe:
+    pass
+
+always assertion NeverHalfSet:
+    return x != 1

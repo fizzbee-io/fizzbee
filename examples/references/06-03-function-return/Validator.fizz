@@ -6,7 +6,11 @@ action Init:
     value = 0
     is_valid = False
 
-func validate(x):
+# atomic code can only call a func that states its flow. validate is an
+# `atomic func`, so it never yields: each CheckValue is one step and the only
+# states are the 5 values below. A `serial func` would yield after each
+# statement instead.
+atomic func validate(x):
     if x < 0:
         return False
     if x > 10:

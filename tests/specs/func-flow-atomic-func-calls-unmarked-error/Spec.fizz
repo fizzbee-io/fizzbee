@@ -1,0 +1,16 @@
+# The body of an `atomic func` is atomic code too, so calling an unmarked func
+# from it is the same error.
+
+action Init:
+    x = 0
+
+func set_twice():
+    x = 1
+    x = 2
+
+atomic func outer():
+    set_twice()
+
+atomic action Set:
+    require x == 0
+    outer()

@@ -633,6 +633,12 @@ func (t *Thread) executeBlock() []*Process {
 	protobuf := GetProtoFieldByPath(t.currentFileAst(), t.currentPc())
 	b := convertToBlock(protobuf)
 	newScope.SetFlow(b.Flow)
+	if newScope.parent == nil && newScope.flow == ast.Flow_FLOW_UNKNOWN {
+		// The body of a function with no flow modifier runs serially. A
+		// call to one from atomic code is an error (see the CallStmt case
+		// in executeStatement), so this is only reached from other callers.
+		newScope.flow = ast.Flow_FLOW_SERIAL
+	}
 	switch newScope.flow {
 	case ast.Flow_FLOW_ATOMIC:
 		t.currentFrame().pc = t.currentPc() + ".Stmts[0]"
@@ -1149,6 +1155,13 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 
 			if stub == nil /*|| (stub.Channel.IsSynchronous() && stub.Channel.IsOrdered())*/ {
 				// TODO: Handle args
+				// A direct call from atomic code must name the callee's flow:
+				// an unmarked func would run serially and expose its half-done
+				// state inside the atomic step. A message over a channel runs
+				// later in the receiver's own thread, so it is not checked.
+				if parentScope.flow == ast.Flow_FLOW_ATOMIC {
+					t.checkCalleeHasFlow(stmt.CallStmt, def)
+				}
 				t.pushFrame(newFrame)
 				return nil, false
 			} else {
@@ -1196,6 +1209,48 @@ func (t *Thread) getFileName() string {
 		panic("Only single file execution is supported")
 	}
 	return t.Process.Files[0].GetSourceInfo().GetFileName()
+}
+
+// checkCalleeHasFlow stops the model with an error when atomic code calls a
+// func with no flow modifier. Run serially, the func would yield inside the
+// atomic step; run atomically, the same func would step differently under
+// atomic and serial callers. So the spec must say which it means.
+func (t *Thread) checkCalleeHasFlow(call *ast.CallStmt, def *Definition) {
+	function, ok := GetProtoFieldByPath(t.Files[def.fileIndex], def.path).(*ast.Function)
+	if !ok || function.Flow != ast.Flow_FLOW_UNKNOWN {
+		return
+	}
+	if t.inAssertion() {
+		// An assertion is evaluated in one step and never interleaves with
+		// actions, so an unmarked func it calls can't expose a half-done
+		// state; expression calls in assertions aren't checked either.
+		return
+	}
+	name := function.Name
+	panic(t.Process.NewModelError(call.GetSourceInfo(), fmt.Sprintf(
+		"atomic code calls %s, which has no flow modifier. Mark it `atomic func %s` to run it in one step, or `serial func %s` to yield after each statement.",
+		name, name, name), nil))
+}
+
+// inAssertion reports whether the thread evaluates an assertion (a
+// top-level one or a role's) rather than running an action.
+func (t *Thread) inAssertion() bool {
+	root, ok := t.Stack.Head()
+	if !ok || root == nil {
+		return false
+	}
+	pathComp := strings.Split(root.pc, ".")
+	fileAst := t.Files[root.FileIndex]
+	switch GetProtoFieldByPath(fileAst, pathComp[0]).(type) {
+	case *ast.Invariant:
+		return true
+	case *ast.Role:
+		if len(pathComp) > 1 {
+			_, ok := GetProtoFieldByPath(fileAst, pathComp[0]+"."+pathComp[1]).(*ast.Invariant)
+			return ok
+		}
+	}
+	return false
 }
 
 func (t *Thread) getDefinition(stmt *ast.Statement) (*lib.Role, *lib.RoleStub, *Definition) {

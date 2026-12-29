@@ -15,7 +15,11 @@ role Counter:
     action Init:
         self.n = 0
 
-    func bump(n):
+    # atomic code can only call a func that states its flow. bump and shadow
+    # are `atomic func`, so each action is one step, giving 9 states (count 0
+    # to 2 times self.n 0 to 2). A `serial func` would yield after each
+    # statement instead.
+    atomic func bump(n):
         # The parameter n shadows the field self.n.
         self.n = self.n + n
         return n
@@ -33,7 +37,7 @@ action Init:
     counter = Counter()
 
 
-func shadow(x):
+atomic func shadow(x):
     # The parameter x shadows the state variable x.
     return x * 2
 

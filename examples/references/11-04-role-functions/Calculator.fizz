@@ -6,12 +6,16 @@ role Calculator:
     action Init:
         self.total = 0
 
+    # atomic code can only call a func that states its flow. add and
+    # accumulate are `atomic func`, so Compute is one step: 3 states (total 0,
+    # 5, 10). A `serial func` would yield after each statement instead.
+
     # Functions in roles - self is implicit
     # No self parameter needed (like Java/C++)
-    func add(x, y):
+    atomic func add(x, y):
         return x + y
 
-    func accumulate(value):
+    atomic func accumulate(value):
         self.total = self.total + value
         return self.total
 
