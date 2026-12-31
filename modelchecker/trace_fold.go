@@ -3,6 +3,7 @@ package modelchecker
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.starlark.net/starlark"
@@ -100,6 +101,7 @@ func foldLink(step, choice *Link, name string) *Link {
 	merged.SymRename = choice.SymRename.then(step.SymRename)
 	merged.ChoiceFairness = choice.ChoiceFairness
 	merged.ThreadsMap = choice.ThreadsMap
+	merged.Prints = slices.Concat(step.Prints, choice.Prints)
 	merged.Labels = append(append([]string(nil), step.Labels...), choice.Labels...)
 	merged.Messages = append(append(step.Messages[:0:0], step.Messages...), choice.Messages...)
 	merged.Choices = append(append([]string(nil), step.Choices...), choice.Choices...)

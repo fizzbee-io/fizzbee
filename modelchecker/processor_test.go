@@ -7,6 +7,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,60 @@ func TestProcessor_Start(t *testing.T) {
 	root, _, _ := p1.Start()
 	assert.NotNil(t, root)
 	assert.Equal(t, 91, len(p1.visited))
+}
+
+func TestProcessorInitialStateAndStepPrints(t *testing.T) {
+	file, err := parseAstFromString(`{
+		"actions": [
+			{"name":"Init","block":{"flow":"FLOW_ATOMIC","stmts":[
+				{"pyStmt":{"code":"n = 0\nprint('start')"}}
+			]}},
+			{"name":"Inc","block":{"flow":"FLOW_ATOMIC","stmts":[
+				{"pyStmt":{"code":"n += 1\nprint('inc', n)"}}
+			]}},
+			{"name":"Other","block":{"flow":"FLOW_ATOMIC","stmts":[
+				{"pyStmt":{"code":"n += 1\nprint('other', n)"}}
+			]}}
+		],
+		"invariants": [
+			{"name":"Step","temporalOperators":["transition"],"params":[{"name":"before"},{"name":"after"}],
+			 "block":{"flow":"FLOW_ATOMIC","stmts":[
+				{"pyStmt":{"code":"print('step', before.n, after.n)"}},
+				{"returnStmt":{"pyExpr":"True","expr":{"pyExpr":"True"}}}
+			]}},
+			{"name":"Bound","temporalOperators":["always"],"block":{"flow":"FLOW_ATOMIC","stmts":[
+				{"pyStmt":{"code":"next_states()\nprint('safety', n)"}},
+				{"returnStmt":{"pyExpr":"n < 2","expr":{"pyExpr":"n < 2"}}}
+			]}},
+			{"name":"Live","temporalOperators":["always","eventually"],"block":{"flow":"FLOW_ATOMIC","stmts":[
+				{"pyStmt":{"code":"print('liveness', n)"}},
+				{"returnStmt":{"pyExpr":"n == 1","expr":{"pyExpr":"n == 1"}}}
+			]}}
+		]
+	}`)
+	require.NoError(t, err)
+	opts := &ast.StateSpaceOptions{Options: &ast.Options{MaxActions: 3, MaxConcurrentActions: 1}}
+	p := NewProcessor([]*ast.File{file}, opts, false, 0, "", "", false, nil, nil, "")
+	root, failed, err := p.Start()
+	require.NoError(t, err)
+	require.NotNil(t, failed)
+	path := ExtractFailurePath(failed, root)
+	require.Len(t, path, 3)
+	assert.Equal(t, []string{"start"}, path[0].Prints)
+	assert.Equal(t, []string{"safety 0", "liveness 0"}, root.Prints)
+
+	// Both actions reach the same state. Each keeps its own output.
+	// Re-running the actions for next_states() must not add their prints to the state.
+	require.Len(t, root.Outbound, 2)
+	require.Same(t, root.Outbound[0].Node, root.Outbound[1].Node)
+	for _, step := range root.Outbound {
+		assert.Equal(t, []string{strings.ToLower(step.Name) + " 1", "step 0 1"}, step.Prints)
+		assert.Equal(t, []string{"safety 1", "liveness 1"}, step.Node.Prints)
+	}
+	want := "print: " + strings.ToLower(path[2].Name) + " 2\nprint: step 1 2\n--\nstate: {\"n\":2}\nprint: safety 2\nprint: liveness 2\n"
+	trace := printTrace(path)
+	assert.Contains(t, trace, want)
+	assert.Equal(t, 11, strings.Count(trace, "\nprint: ")) // Init, two actions, two transitions and six state checks
 }
 
 func printFileNames(rootDir string) error {

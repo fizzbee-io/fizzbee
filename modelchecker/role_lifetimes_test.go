@@ -13,10 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// lifetimeLinks runs spec with role lifetimes recorded and returns every
-// link of the graph, as "parent -Name-> child: born [...] died [...]",
-// with each died role's fields.
-func lifetimeLinks(t *testing.T, spec string, collapse bool) []string {
+func lifetimeSpec(t *testing.T, spec string) *ast.File {
 	t.Helper()
 	base := "."
 	if dir := os.Getenv("RUNFILES_DIR"); dir != "" {
@@ -24,6 +21,15 @@ func lifetimeLinks(t *testing.T, spec string, collapse bool) []string {
 	}
 	file, err := readAstFromFile(filepath.Join(base, "testdata", "role_lifetimes", spec+".json"))
 	require.Nil(t, err)
+	return file
+}
+
+// lifetimeLinks runs spec with role lifetimes recorded and returns every
+// link of the graph, as "parent -Name-> child: born [...] died [...]",
+// with each died role's fields.
+func lifetimeLinks(t *testing.T, spec string, collapse bool) []string {
+	t.Helper()
+	file := lifetimeSpec(t, spec)
 	noDeadlock := false
 	stateConfig := &ast.StateSpaceOptions{
 		Options:           &ast.Options{MaxActions: 10, MaxConcurrentActions: 1},
@@ -74,6 +80,32 @@ func lifetimeLinks(t *testing.T, spec string, collapse bool) []string {
 	}
 	sort.Strings(links)
 	return links
+}
+
+func TestRoleLifetimesFailureTracePrints(t *testing.T) {
+	file := lifetimeSpec(t, "MergedDeletion")
+	assertion, err := parseAstFromString(`{"invariants":[
+		{"name":"Finishes","temporalOperators":["always","eventually"],"block":{"flow":"FLOW_ATOMIC","stmts":[
+			{"pyStmt":{"code":"print(self.status)"}},
+			{"returnStmt":{"pyExpr":"self.status == 'done'","expr":{"pyExpr":"self.status == 'done'"}}}
+		]}}
+	]}`)
+	require.NoError(t, err)
+	file.Roles[0].Invariants = assertion.Invariants
+	opts := &ast.StateSpaceOptions{Options: &ast.Options{MaxActions: 10, MaxConcurrentActions: 1}}
+	p := NewProcessor([]*ast.File{file}, opts, false, 0, "", "", false, nil, nil, "")
+	root, failed, err := p.Start()
+	require.NoError(t, err)
+	require.Nil(t, failed)
+	nodes, _, _, _ := GetAllNodes(root, opts.Options.MaxActions)
+	path, _, err := CheckRoleAssertions(root, nodes)
+	require.NoError(t, err)
+	require.NotEmpty(t, path)
+	// FinishAndRemove and Kill reach the same state. Only the instance
+	// deleted by Kill fails, even if a new runner later reuses its id.
+	for _, step := range path {
+		require.Equal(t, []string{"running"}, step.Node.Prints)
+	}
 }
 
 // TestRoleLifetimesMergedDeletion: FinishAndRemove and Kill reach the same

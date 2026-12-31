@@ -565,7 +565,8 @@ func (p *Process) getUsedSymmetricValuesFromClone() (*Process, map[starlark.Valu
 }
 
 // WriteFailurePathStates prints each step of a failure path: the step name,
-// the state, the returns and each role's fields.
+// action and transition prints, the state, assertion prints, returns and
+// each role's fields.
 //
 // Ordinal values print as their ranks (ts0, ts1, ...) instead of the sparse
 // internal IDs (ts2305843009213693951). Ranks are computed over every ordinal
@@ -610,6 +611,9 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 		}
 		node := link.Node
 		fmt.Fprintf(w, "------\n%s\n", label)
+		for _, msg := range link.Prints {
+			fmt.Fprintf(w, "print: %s\n", msg)
+		}
 		perm := framePermutation(node.Process, frame, ordinalDisplayPermutation(node.Process, ranks))
 		refs := make(map[starlark.Value]starlark.Value)
 		state := node.Heap.state
@@ -617,6 +621,9 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 			state = CloneDict(state, refs, perm, 0)
 		}
 		fmt.Fprintf(w, "--\nstate: %s\n", strip(StringDictToJsonString(state)))
+		for _, msg := range node.Prints {
+			fmt.Fprintf(w, "print: %s\n", msg)
+		}
 		if len(returns) > 0 {
 			fmt.Fprintf(w, "returns: %s\n", strip(returns.String()))
 		}
