@@ -1,0 +1,19 @@
+# An action whose whole body is one `oneof:` keeps its own flow: the oneof
+# runs inside the action's atomic block, the same as when another statement
+# comes first. This used to crash on the call in the first branch. The atomic
+# func runs in one step, so x is never 1.
+
+always assertion NeverOne:
+    return x != 1
+
+action Init:
+    x = 0
+
+atomic action Set:
+    oneof:
+        set_two()
+        x = 5
+
+atomic func set_two():
+    x = 1
+    x = 2
