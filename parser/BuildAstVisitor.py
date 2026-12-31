@@ -12,48 +12,6 @@ from parser import removed_syntax
 from parser.errors import FizzSyntaxError
 
 
-def nest_oneof_body(owner, unmarked_flow, suite_ctx=None):
-    """Keep a lone `oneof:` body nested inside its owner's own block.
-
-    visitSuite unwraps a body whose only statement is a block, so an action
-    or func whose whole body is one `oneof:` got the oneof block as its own
-    body. That dropped an `atomic` or `serial` modifier, and left a call in a
-    branch with no enclosing scope to take its flow from (a nil crash in the
-    model checker). Wrap the oneof in a block with the owner's flow instead,
-    so it runs exactly as it does when another statement comes first. An
-    unmarked owner gets unmarked_flow; with None it is left as is, and so is
-    an explicit `oneof` owner.
-    """
-    if owner.flow == ast.Flow.FLOW_ONEOF or owner.block.flow != ast.Flow.FLOW_ONEOF:
-        return
-    if owner.flow == ast.Flow.FLOW_UNKNOWN:
-        if unmarked_flow is None:
-            return
-        owner.flow = unmarked_flow
-    inner = ast.Block()
-    inner.CopyFrom(owner.block)
-    owner.block.Clear()
-    owner.block.source_info.CopyFrom(inner.source_info)
-    owner.block.flow = owner.flow
-    stmt = owner.block.stmts.add()
-    # Point the statement at the `oneof:` line, as when it isn't alone; the
-    # oneof block's own source info starts at its first branch.
-    stmt_ctx = _first_stmt_ctx(suite_ctx)
-    stmt.source_info.CopyFrom(get_source_info(stmt_ctx) if stmt_ctx is not None else inner.source_info)
-    stmt.block.CopyFrom(inner)
-
-
-def _first_stmt_ctx(suite_ctx):
-    if suite_ctx is None:
-        return None
-    if isinstance(suite_ctx, FizzParser.SuiteContext) and suite_ctx.indented_block() is not None:
-        suite_ctx = suite_ctx.indented_block()
-    for child in suite_ctx.getChildren():
-        if isinstance(child, FizzParser.StmtContext):
-            return child
-    return None
-
-
 class BuildAstVisitor(FizzParserVisitor):
     def __init__(self, input_stream, file_path=""):
         super().__init__()
@@ -291,7 +249,6 @@ class BuildAstVisitor(FizzParserVisitor):
     # Visit a parse tree produced by FizzParser#visitActiondef.
     def visitActiondef(self, ctx:FizzParser.ActiondefContext):
         print("\n\nvisitActiondef",ctx.__class__.__name__)
-        body_ctx = None
         print("visitActiondef",ctx.getText())
         print("visitActiondef",dir(ctx))
         print("visitActiondef children count",ctx.getChildCount())
@@ -310,7 +267,6 @@ class BuildAstVisitor(FizzParserVisitor):
                 childProto = self.visit(child)
                 if isinstance(childProto, ast.Block):
                     action.block.CopyFrom(childProto)
-                    body_ctx = child
                 if isinstance(childProto, ast.Fairness):
                     action.fairness.CopyFrom(childProto)
 
@@ -343,7 +299,6 @@ class BuildAstVisitor(FizzParserVisitor):
         if action.name == "Init":
             action.fairness.level = ast.FairnessLevel.FAIRNESS_LEVEL_STRONG
             action.flow = ast.Flow.FLOW_ATOMIC
-        nest_oneof_body(action, ast.Flow.FLOW_SERIAL, body_ctx)
         if action.flow == ast.Flow.FLOW_UNKNOWN and action.block.flow != ast.Flow.FLOW_UNKNOWN:
             action.flow = action.block.flow
         elif action.flow != ast.Flow.FLOW_UNKNOWN and action.block.flow == ast.Flow.FLOW_UNKNOWN:
@@ -609,7 +564,6 @@ class BuildAstVisitor(FizzParserVisitor):
     # Visit a parse tree produced by FizzParser#functiondef.
     def visitFunctiondef(self, ctx:FizzParser.FunctiondefContext):
         print("\n\nvisitFunctiondef",ctx.__class__.__name__)
-        body_ctx = None
         print("visitFunctiondef",ctx.getText())
         print("visitFunctiondef",dir(ctx))
         print("visitFunctiondef children count",ctx.getChildCount())
@@ -629,7 +583,6 @@ class BuildAstVisitor(FizzParserVisitor):
                 childProto = self.visit(child)
                 if isinstance(childProto, ast.Block):
                     function.block.CopyFrom(childProto)
-                    body_ctx = child
                 elif BuildAstVisitor.is_list_of_type(childProto, ast.Parameter):
                     function.params.extend(childProto)
                 print("visitFunctiondef childProto",childProto)
@@ -658,9 +611,6 @@ class BuildAstVisitor(FizzParserVisitor):
                 print("visitFunctiondef child (unknown) type",child.__class__.__name__, dir(child))
                 raise Exception("visitFunctiondef child (unknown) type")
 
-        # An unmarked func whose whole body is `oneof:` has always been a
-        # oneof func, callable from atomic code; keep that for now.
-        nest_oneof_body(function, None, body_ctx)
         if function.flow == ast.Flow.FLOW_UNKNOWN and function.block.flow != ast.Flow.FLOW_UNKNOWN:
             function.flow = function.block.flow
         elif function.flow != ast.Flow.FLOW_UNKNOWN and function.block.flow == ast.Flow.FLOW_UNKNOWN:
@@ -1023,7 +973,12 @@ class BuildAstVisitor(FizzParserVisitor):
                 print("visitSuite child (unknown) type",child.__class__.__name__, dir(child))
                 raise Exception("visitSuite child (unknown) type")
         print("visitSuite block", block)
-        if unwrap and len(block.stmts) == 1 and block.stmts[0].block is not None and block.stmts[0].block.ByteSize() > 0:
+        # A lone `oneof:` stays nested: unwrapped, it would replace the
+        # owner's block, dropping an action's atomic or serial modifier and
+        # leaving a call in a branch with no enclosing scope.
+        if (unwrap and len(block.stmts) == 1 and block.stmts[0].block is not None
+                and block.stmts[0].block.ByteSize() > 0
+                and block.stmts[0].block.flow != ast.Flow.FLOW_ONEOF):
             print("visitSuite block.stmts[0].block", block.stmts[0].block, block.stmts[0].block.__class__.__name__)
             return block.stmts[0].block
         return block
