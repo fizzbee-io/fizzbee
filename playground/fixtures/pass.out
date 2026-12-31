@@ -1,0 +1,14 @@
+Model checking pass.json
+configFileName: fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+Nodes: 3, queued: 0, elapsed: 283.792µs
+Time taken for model checking: 305.959µs
+Writen graph dotfile: /tmp/fz/out-pass/graph.dot
+To generate svg, run: 
+dot -Tsvg /tmp/fz/out-pass/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 3 Unique states: 3
+IsLive: true
+Time taken to check liveness: 388.541µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir /tmp/fz/out-pass

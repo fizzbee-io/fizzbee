@@ -1,0 +1,13 @@
+{
+  "name": "fizzbee-playground",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "codemirror": "5.65.21"
+  }
+}

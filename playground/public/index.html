@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>FizzBee playground</title>
+  <link rel="stylesheet" href="/codemirror/lib/codemirror.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <strong>FizzBee playground</strong>
+    <form id="open-form">
+      <input id="path" aria-label="Absolute path of a .fizz file" placeholder="/absolute/path/to/model.fizz" spellcheck="false" autocomplete="off">
+      <button>Open</button>
+    </form>
+    <span id="save-state"></span>
+    <button id="theme" title="Switch between VS Code dark and light theme"></button>
+    <button id="run" title="Save and run (Cmd+S / Ctrl+S)">Save &amp; Run</button>
+  </header>
+  <main>
+    <section id="editor" aria-label="Editor"></section>
+    <aside id="results" aria-label="Validation results">
+      <div id="summary">
+        <span id="badge" class="badge" role="status"></span>
+        <span id="duration"></span>
+      </div>
+      <ul id="message"></ul>
+      <ol id="trace"></ol>
+      <details id="raw-details">
+        <summary>Raw output</summary>
+        <pre id="raw"></pre>
+      </details>
+    </aside>
+  </main>
+  <script src="/codemirror/lib/codemirror.js"></script>
+  <script src="/codemirror/mode/python/python.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
