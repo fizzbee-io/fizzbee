@@ -1,0 +1,17 @@
+# Same shape as oneof-only-body-atomic-func, with a serial func: it yields
+# after `x = 1`, so NeverOne fails, as expected.
+
+always assertion NeverOne:
+    return x != 1
+
+action Init:
+    x = 0
+
+atomic action Set:
+    oneof:
+        set_two()
+        x = 5
+
+serial func set_two():
+    x = 1
+    x = 2

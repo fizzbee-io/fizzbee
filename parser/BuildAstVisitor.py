@@ -973,7 +973,12 @@ class BuildAstVisitor(FizzParserVisitor):
                 print("visitSuite child (unknown) type",child.__class__.__name__, dir(child))
                 raise Exception("visitSuite child (unknown) type")
         print("visitSuite block", block)
-        if unwrap and len(block.stmts) == 1 and block.stmts[0].block is not None and block.stmts[0].block.ByteSize() > 0:
+        # A lone `oneof:` stays nested: unwrapped, it would replace the
+        # owner's block, dropping an action's atomic or serial modifier and
+        # leaving a call in a branch with no enclosing scope.
+        if (unwrap and len(block.stmts) == 1 and block.stmts[0].block is not None
+                and block.stmts[0].block.ByteSize() > 0
+                and block.stmts[0].block.flow != ast.Flow.FLOW_ONEOF):
             print("visitSuite block.stmts[0].block", block.stmts[0].block, block.stmts[0].block.__class__.__name__)
             return block.stmts[0].block
         return block

@@ -126,7 +126,19 @@ class BlockChoiceTest(unittest.TestCase):
 
     def test_plain_oneof_block_still_parses(self):
         file = parse_action("    oneof:\n        x = 1\n        x = 2\n")
-        self.assertEqual(file.actions[1].block.flow, ast.Flow.FLOW_ONEOF)
+        # A lone oneof stays nested in the atomic action's own block.
+        body = file.actions[1].block
+        self.assertEqual(body.flow, ast.Flow.FLOW_ATOMIC)
+        self.assertEqual(len(body.stmts), 1)
+        self.assertEqual(body.stmts[0].block.flow, ast.Flow.FLOW_ONEOF)
+
+    def test_lone_oneof_keeps_serial_modifier(self):
+        file = parse(HEADER + "serial action A:\n    oneof:\n        x = 1\n        x = 2\n")
+        action = file.actions[1]
+        self.assertEqual(action.flow, ast.Flow.FLOW_SERIAL)
+        self.assertEqual(action.block.flow, ast.Flow.FLOW_SERIAL)
+        self.assertEqual(len(action.block.stmts), 1)
+        self.assertEqual(action.block.stmts[0].block.flow, ast.Flow.FLOW_ONEOF)
 
 
 if __name__ == "__main__":

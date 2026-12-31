@@ -1,0 +1,14 @@
+# An unmarked action whose whole body is one `oneof:` is a serial action
+# with the oneof inside it, the same as when another statement comes first.
+# This used to crash on the call in the first branch.
+
+action Init:
+    x = 0
+
+action Set:
+    oneof:
+        set_two()
+        x = 5
+
+atomic func set_two():
+    x = 2

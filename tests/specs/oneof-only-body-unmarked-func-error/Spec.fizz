@@ -1,0 +1,14 @@
+# Same shape, with an unmarked func: the branch is still atomic code, so the
+# call is the atomic-call error, not a crash.
+
+action Init:
+    x = 0
+
+atomic action Set:
+    oneof:
+        set_two()
+        x = 5
+
+func set_two():
+    x = 1
+    x = 2

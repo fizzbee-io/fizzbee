@@ -1,0 +1,15 @@
+Model checking tests/specs/oneof-only-body-atomic-func/Spec.json
+configFileName: tests/specs/oneof-only-body-atomic-func/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+Nodes: 6, queued: 0, elapsed: 434.81µs
+Peak (new): queue=2 pendingActionStarts=1
+Time taken for model checking: 513.587µs
+Writen graph dotfile: tests/specs/oneof-only-body-atomic-func/out/run_2026-12-31_22-36-16/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/oneof-only-body-atomic-func/out/run_2026-12-31_22-36-16/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 6 Unique states: 3
+IsLive: true
+Time taken to check liveness: 185.575µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/oneof-only-body-atomic-func/out/run_2026-12-31_22-36-16

@@ -99,6 +99,8 @@ class Rejected(unittest.TestCase):
 
     def test_oneof_block(self):
         # JP's example: the if body inherits oneof, so only one statement ran.
+        # A lone oneof stays nested in the action's block, so the error names
+        # the oneof's own line.
         msg = self.error(action(
             "    oneof:\n"
             "        if a == 0:\n"
@@ -106,7 +108,7 @@ class Rejected(unittest.TestCase):
             "            b = 1\n"
             "        a = 2\n"))
         self.assertIn(f"Line {FIRST + 1}: the body of this if has 2 statements", msg)
-        self.assertIn("inherits the oneof body of action A (line 5)", msg)
+        self.assertIn(f"inherits the oneof at line {FIRST}", msg)
         self.assertIn("only one of the statements would run", msg)
 
     def test_oneof_action(self):
