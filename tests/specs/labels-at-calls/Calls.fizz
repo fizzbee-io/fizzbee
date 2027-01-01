@@ -18,7 +18,9 @@ options:
 #   oneof branch (also as the last statement of a block inside the branch),
 #   or a parallel branch, and the label follows that construct. After the
 #   if and the oneof the thread is at the label as soon as the callee is
-#   done; after the parallel block only once the other branch is done too.
+#   done. Parallel doesn't wait, so after the parallel block the thread is
+#   at the label from the fork on; the label's first statement, a require,
+#   waits for the branches.
 
 import threads
 
@@ -147,11 +149,13 @@ serial func ParWork():
         par_call = "w2"
 
 serial action InPar:
-    parallel:
-        ParWork()
-        atomic:
-            par_other = True
+    fork:
+        parallel:
+            ParWork()
+            atomic:
+                par_other = True
     gate:
+        require not threads.children()
         atomic:
             par_call = "in"
             par_other = False
@@ -173,7 +177,7 @@ always assertion Expected:
         return False
     if bool(threads.at("InOneof.gate")) != (one_step == "w2"):
         return False
-    if bool(threads.at("InPar.gate")) != (par_call == "w2" and par_other):
+    if bool(threads.at("InPar.gate")) != (bool(threads.inside("InPar")) and not threads.at("InPar.fork")):
         return False
     return True
 

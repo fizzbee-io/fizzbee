@@ -6,9 +6,10 @@ options:
 ---
 # A call that ends one branch of a parallel block. Run's left branch calls
 # Work, whose last step is an atomic block; the right branch has two steps.
-# Once a branch finishes and the other hasn't started, the thread waits at
-# the parallel join (its pc is "" and it remembers the parallel block), so
-# it is still inside region and Run, but no longer inside left or Work.
+# A branch is inside the labels within its own branch (left, right) and in
+# the functions it calls (Work). Parallel doesn't wait: the thread that
+# forked the branches waits in region, at its require, until both have
+# ended, and then runs after in the same step.
 # Labeled blocks inherit the enclosing flow, so right nests a serial block
 # to keep b = 1 before b = 2.
 
@@ -36,6 +37,7 @@ serial action Run:
                         b = 1
                     atomic:
                         b = 2
+        require not threads.children()
     after:
         atomic:
             c = 1
@@ -43,17 +45,18 @@ serial action Run:
 always assertion Boundaries:
     started = a > 0 or b > 0
     joined = a == 2 and b == 2
-    return (bool(threads.inside("Run.region")) == (started and not joined) and
-            bool(threads.inside("Run.left")) == (a == 1) and
+    return (bool(threads.inside("Run.left")) == (a == 1) and
             bool(threads.inside("Work")) == (a == 1) and
             bool(threads.inside("Run.right")) == (b == 1) and
-            bool(threads.at("Run.after")) == (joined and c == 0) and
-            bool(threads.inside("Run")) == (started and c == 0))
+            (not started or c == 1 or bool(threads.inside("Run.region"))) and
+            (c == 0 or joined) and
+            not threads.at("Run.after"))
 
-# Every order of the two branches is explored, and the join is reached.
+# Every order of the two branches is explored, and the forking thread waits
+# after both are done until its own step.
 exists assertion LeftDoneRightPending:
     return a == 2 and b == 0
 exists assertion RightDoneLeftPending:
     return b == 2 and a == 0
 exists assertion Joined:
-    return a == 2 and b == 2 and c == 0
+    return a == 2 and b == 2 and c == 0 and bool(threads.inside("Run.region"))

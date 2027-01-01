@@ -28,8 +28,10 @@ action_options:
 # marker, whether the thread must be at the gate label. Covers: the step
 # before the label, inside it, after it, a label right after another
 # labeled block (the thread is parked at that block's end), after an if,
-# after a oneof, after a parallel block (only once all its branches are
-# done, also when a branch is a block of its own),
+# after a oneof, after a parallel block (from the fork on, since parallel
+# doesn't wait: the wait is the gate's first statement, a require, and a
+# thread blocked on it is at the gate; also when a branch is a block of its
+# own),
 # after a loop (never, since the loop may run again), a label first in its
 # action (never, since no thread exists before the action starts), and the
 # count(), cardinality(), role filter and handle forms of the group.
@@ -98,29 +100,32 @@ serial action One:
             one_step = "in"
 
 serial action Par:
-    parallel:
-        atomic:
-            par_a = True
-        atomic:
-            par_b = True
+    fork:
+        parallel:
+            atomic:
+                par_a = True
+            atomic:
+                par_b = True
     gate:
+        require not threads.children()
         atomic:
             par_a = False  # reset, so a rerun of Par starts clean
             par_b = False
 
-# A parallel branch that is itself a block: once its last step ran, the
-# thread is parked at that branch's end, and is at gate only if the other
-# branch is done too.
+# A parallel branch that is itself a block. The thread that forked it is at
+# gate from the fork on, whichever branches are done.
 serial action Par2:
-    parallel:
-        serial:
+    fork:
+        parallel:
+            serial:
+                atomic:
+                    p2_a = 1
+                atomic:
+                    p2_a = 2
             atomic:
-                p2_a = 1
-            atomic:
-                p2_a = 2
-        atomic:
-            p2_b = True
+                p2_b = True
     gate:
+        require not threads.children()
         atomic:
             p2_a = 0
             p2_b = False
@@ -153,9 +158,9 @@ always assertion Expected:
         return False
     if bool(threads.at("One.gate")) != (one_step in ["a", "b"]):
         return False
-    if bool(threads.at("Par.gate")) != (par_a and par_b):
+    if bool(threads.at("Par.gate")) != (bool(threads.inside("Par")) and not threads.at("Par.fork")):
         return False
-    if bool(threads.at("Par2.gate")) != (p2_a == 2 and p2_b):
+    if bool(threads.at("Par2.gate")) != (bool(threads.inside("Par2")) and not threads.at("Par2.fork")):
         return False
     if threads.at("Loop.gate"):
         return False
