@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 from test_oneof_vs_constant import read_node_jsons  # noqa: E402
 
 ROOT = HERE.parent
-FIZZ = os.environ.get("FIZZ", str(ROOT / "fizz"))
+FIZZ = os.path.abspath(os.environ.get("FIZZ", str(ROOT / "fizz")))
 WALKTHROUGH = ROOT / "specs" / "semantics" / "parallel" / "walkthrough"
 
 # step: (spec, crash on yield, a second action Other)
