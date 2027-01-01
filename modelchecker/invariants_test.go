@@ -159,3 +159,40 @@ func TestRejectReturnsInAssertions(t *testing.T) {
 	assert.NotContains(t, err.Error(), "'Ok'")
 	assert.NotContains(t, err.Error(), "'Other'")
 }
+
+func TestAssertionFailureMessage(t *testing.T) {
+	assertion := func(name, kind, expr string) *ast.Invariant {
+		return &ast.Invariant{
+			Name: name, TemporalOperators: []string{kind},
+			Block: &ast.Block{Flow: ast.Flow_FLOW_ATOMIC, Stmts: []*ast.Statement{
+				{ReturnStmt: &ast.ReturnStmt{PyExpr: expr, Expr: &ast.Expr{PyExpr: expr}}},
+			}},
+		}
+	}
+	file := &ast.File{Invariants: []*ast.Invariant{
+		assertion("Nonnegative", "always", `(x >= 0, "negative")`),
+		assertion("Empty", "always", `(x == 0, "x is " + str(x))`),
+		assertion("Unchanged", "transition", `(before.x == after.x, "was " + str(before.x))`),
+		assertion("Plain", "always", "False"),
+		assertion("Reach", "exists", `(x == 0, "not reached yet")`),
+	}}
+	before := NewProcess("yield", []*ast.File{file}, nil)
+	before.Heap.state["x"] = starlark.MakeInt(0)
+	after := before.CloneForAssert(nil, 0)
+	after.Heap.state["x"] = starlark.MakeInt(1)
+
+	assert.Equal(t, []int{1, 3}, CheckInvariants(after)[0])
+	assert.Equal(t, []int{2}, CheckTransitionInvariants(after)[0])
+	assert.Empty(t, after.AssertionMessage(0))
+	assert.Equal(t, "x is 1", after.AssertionMessage(1))
+	assert.Equal(t, "was 0", after.AssertionMessage(2))
+	assert.Empty(t, after.AssertionMessage(3))
+	assert.False(t, after.Witness[0][4])
+	assert.Empty(t, after.AssertionMessage(4))
+	assert.Empty(t, after.CloneForAssert(nil, 0).AssertionMessage(1))
+
+	after.Heap.state["x"] = starlark.MakeInt(0)
+	assert.Equal(t, []int{3}, CheckInvariants(after)[0])
+	assert.True(t, after.Witness[0][4])
+	assert.Empty(t, after.AssertionMessage(1))
+}

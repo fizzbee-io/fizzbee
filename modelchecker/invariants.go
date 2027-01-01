@@ -150,6 +150,7 @@ func CheckTransitionInvariants(process *Process) map[int][]int {
 	}
 	return results
 }
+
 // NextStatesProber lazily computes the successor yield-states of the process
 // being checked, for the next_states() assertion builtin. nil means the
 // builtin is unavailable in this evaluation context (composition joins,
@@ -238,7 +239,7 @@ func CheckAssertion(process *Process, invariant *ast.Invariant, index int, probe
 	if !slices.Contains(invariant.TemporalOperators, "always") && !slices.Contains(invariant.TemporalOperators, "exists") {
 		panic("Invariant checking supported only for always/always-eventually/eventually-always/exists invariants" + strings.Join(invariant.TemporalOperators, ","))
 	}
-	return execAssertionFunction(assertionClone(process, prober), index, invariant)
+	return execAssertionFunction(process, assertionClone(process, prober), index, invariant)
 }
 
 // assertionClone is the process an assertion body runs on: a clone of
@@ -296,9 +297,38 @@ func assertionCloneWithRefs(process *Process, prober NextStatesProber, refs map[
 	return cloned
 }
 
-func execAssertionFunction(cloned *Process, index int, invariant *ast.Invariant) bool {
-	returnVal := execFunctionBlock(cloned, invariant.Name, fmt.Sprintf("Invariants[%d]", index), cloned.assertionBindings[invariant.Name])
-	return bool(returnVal.Truth())
+// AssertionMessage returns the diagnostic for a failed safety assertion.
+func (p *Process) AssertionMessage(index int) string {
+	return p.assertionMessages[index]
+}
+
+// A nonempty tuple is truthy even when its first element is False. Recognize
+// exactly (bool, string), preserving normal truth testing for other returns.
+func assertionResult(value starlark.Value) (bool, string) {
+	if pair, ok := value.(starlark.Tuple); ok && len(pair) == 2 {
+		passed, isBool := pair[0].(starlark.Bool)
+		message, isString := starlark.AsString(pair[1])
+		if isBool && isString {
+			return bool(passed), message
+		}
+	}
+	return bool(value.Truth()), ""
+}
+
+func execAssertionFunction(process, cloned *Process, index int, invariant *ast.Invariant) bool {
+	value := execFunctionBlock(cloned, invariant.Name, fmt.Sprintf("Invariants[%d]", index), cloned.assertionBindings[invariant.Name])
+	passed, message := assertionResult(value)
+	delete(process.assertionMessages, index)
+	// Only a safety violation is a failure of this particular evaluation.
+	// A false reachability or liveness predicate may still be satisfied later.
+	ops := invariant.TemporalOperators
+	if !passed && message != "" && len(ops) == 1 && (ops[0] == "always" || ops[0] == "transition") {
+		if process.assertionMessages == nil {
+			process.assertionMessages = make(map[int]string)
+		}
+		process.assertionMessages[index] = message
+	}
+	return passed
 }
 
 func ExecFunction(process *Process, name string) starlark.Value {
@@ -358,7 +388,7 @@ func CheckTransitionAssertion(process, before *Process, invariant *ast.Invariant
 	cloned.Heap.state[beforeParam] = beforeStruct
 	cloned.stateSides = map[starlark.Value]*Process{afterStruct: cloned, beforeStruct: before}
 
-	return execAssertionFunction(cloned, index, invariant)
+	return execAssertionFunction(process, cloned, index, invariant)
 }
 
 func CheckSimpleExistsWitness(nodes []*Node) []*InvariantPosition {

@@ -238,6 +238,9 @@ type Process struct {
 	// may have written to the state; a clean disabled clone is reused.
 	dirty bool
 
+	// Diagnostics belong to this evaluation, not to the state or its clones.
+	assertionMessages map[int]string
+
 	// assertionBindings holds, for each assertion instance a `for` header
 	// expanded to, the values its clause names are bound to.
 	assertionBindings map[string]starlark.StringDict
