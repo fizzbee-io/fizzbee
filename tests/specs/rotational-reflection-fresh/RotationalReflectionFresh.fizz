@@ -1,0 +1,26 @@
+---
+deadlock_detection: false
+---
+
+# With {0, 4} and 4 allocated last, fresh() fills the gap at 5.
+# Its mirror {0, 2} with 2 last gets 3 instead. Merging those states
+# can hide the counterexample, even though the assertion is symmetric.
+RING = symmetry.rotational(name="pos", limit=6, reflection=True)
+
+action Init:
+    occupied = set()
+    last = None
+
+atomic action Allocate:
+    require len(occupied) < 3
+    last = RING.fresh()
+    occupied.add(last)
+
+atomic action Free:
+    p = oneof occupied
+    occupied.remove(p)
+
+always assertion LastHasFreeNeighbour:
+    if last not in occupied:
+        return True
+    return last + 1 not in occupied or last - 1 not in occupied

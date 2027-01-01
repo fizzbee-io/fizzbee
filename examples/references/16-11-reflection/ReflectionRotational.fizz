@@ -2,33 +2,28 @@
 # Clockwise and counterclockwise orientations collapse to one state with reflection=True
 # Demonstrates: reflection=True, rotational symmetry, undirected rings
 
-# Reflection Symmetry (Rotational): Clockwise = counterclockwise.
+# On a ring of size 6, {0, 1, 3} and {0, 3, 5} are mirror images.
+# No rotation alone takes one to the other. Reflection identifies
+# them because this model treats both directions alike.
 #
-# With reflection=True on a rotational domain, the model checker
-# treats clockwise and counterclockwise orientations as equivalent.
-# On a ring of size 6: {0,1} (gap=1) and {0,5} (gap=5, i.e. -1)
-# are equivalent because one is the mirror of the other.
-#
-# Without reflection: {0,1} and {0,5} are distinct states.
-# With reflection: they collapse to one canonical state.
-#
-# Use case: undirected ring networks where message direction
-# doesn't matter, or symmetric physical arrangements.
-
-RING = symmetry.rotational(name="pos", limit=6, reflection=True)
+# Materialize the ring before choosing positions. On a dynamic ring
+# fresh() scans in a fixed direction, so only rotations are safe.
+RING = symmetry.rotational(name="pos", limit=6, materialize=True, reflection=True)
 
 action Init:
     positions = set()
 
 atomic action Place:
     require len(positions) < 3
-    p = RING.fresh()
+    p = oneof RING.values()
+    require p not in positions
     positions.add(p)
 
 atomic action Step:
     require len(positions) > 0
     p = oneof positions
-    next_p = p + 1
+    direction = oneof [-1, 1]
+    next_p = p + direction
     if next_p not in positions:
         positions.remove(p)
         positions.add(next_p)
