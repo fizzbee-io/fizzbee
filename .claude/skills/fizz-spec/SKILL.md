@@ -140,9 +140,10 @@ action SerialSteps:             # yields between statements (default)
     y = 2                       # yield point here
 
 action Concurrent:
-    parallel:                   # explores all interleavings
+    parallel:                   # each branch is a thread; doesn't wait
         x = x + 1
         y = y + 1
+    require not threads.children()  # wait for the branches (import threads)
 
 action Choose:
     oneof:                      # nondeterministically pick one branch
