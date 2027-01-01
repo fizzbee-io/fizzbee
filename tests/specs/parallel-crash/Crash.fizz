@@ -1,0 +1,64 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: true
+---
+# Crash rules for parallel under detach by default
+# (specs/semantics/parallel/walkthrough/06-thread-crash.fizz).
+# One branch works locally; the other calls Server.Handle, a two-step RPC,
+# then finishes locally. The parent waits for both, then sets after.
+#   - A crashed branch counts as ended: the parent's wait passes.
+#   - A branch can crash before its first statement: Handle never runs.
+#   - When the parent crashes, only it stops: its branches run on, even
+#     one mid-RPC, and applied effects stay.
+
+import threads
+
+role Server:
+    action Init:
+        self.r1 = False
+        self.r2 = False
+
+    func Handle():
+        self.r1 = True
+        self.r2 = True
+
+action Init:
+    a1 = False
+    a2 = False
+    b2 = False
+    after = False
+    server = Server()
+
+action Coordinator:
+    parallel:
+        serial:
+            a1 = True
+            a2 = True
+        serial:
+            server.Handle()
+            b2 = True
+    require not threads.children()
+    after = True
+
+# The statement after the wait runs only once both branches ended: each
+# finished or crashed, so neither is still inside its body.
+always assertion JoinWaitsForBoth:
+    return not after or not threads.inside("Server.Handle")
+
+exists assertion CrashedBranchCountsAsEnded:
+    return server.r1 and not b2 and after
+
+exists assertion CrashBeforeFirstStep:
+    return not server.r1 and a2 and after
+
+# The parent crashed (no thread is left in Coordinator, and after never
+# ran) while the RPC branch is still in Handle.
+exists assertion BranchRunsOnAfterParentCrash:
+    return (not after and server.r1 and not server.r2 and
+            bool(threads.inside("Server.Handle")) and not threads.inside("Coordinator"))
+
+# ... and that branch then finishes.
+exists assertion BranchFinishesAfterParentCrash:
+    return not after and b2 and len(threads.all()) == 0

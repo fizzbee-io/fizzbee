@@ -1,0 +1,33 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: false
+---
+# A require inside a branch's own body blocks that branch only; its sibling
+# runs, and the parent waits for both with require not threads.children().
+
+import threads
+
+action Init:
+    ready = False
+    consumed = False
+    done = False
+
+action Pipeline:
+    parallel:
+        serial:
+            require ready
+            consumed = True
+        ready = True
+    require not threads.children()
+    done = True
+
+always assertion ConsumedOnlyWhenReady:
+    return not consumed or ready
+
+exists assertion ConsumerWaits:
+    return not ready and not consumed
+
+always assertion JoinAfterBoth:
+    return not done or (consumed and ready)

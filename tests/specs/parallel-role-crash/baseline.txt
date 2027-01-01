@@ -1,0 +1,19 @@
+Model checking tests/specs/parallel-role-crash/RoleCrash.json
+configFileName: tests/specs/parallel-role-crash/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:1  max_concurrent_actions:2  crash_on_yield:true}  action_options:{key:"Client.Main"  value:{crash_on_yield:false}}  deadlock_detection:false
+Nodes: 237, queued: 0, elapsed: 14.586538ms
+Peak (new): queue=83 pendingActionStarts=3
+Time taken for model checking: 14.679759ms
+Writen graph dotfile: tests/specs/parallel-role-crash/out/run_2027-01-01_03-05-13/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/parallel-role-crash/out/run_2027-01-01_03-05-13/graph.dot -o graph.svg && open graph.svg
+Writen communication diagram dotfile: tests/specs/parallel-role-crash/out/run_2027-01-01_03-05-13/communication.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/parallel-role-crash/out/run_2027-01-01_03-05-13/communication.dot -o communication.svg && open communication.svg
+Valid Nodes: 237 Unique states: 73
+IsLive: true
+Time taken to check liveness: 13.970797ms
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/parallel-role-crash/out/run_2027-01-01_03-05-13
+

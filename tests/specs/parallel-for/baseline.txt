@@ -1,0 +1,16 @@
+Model checking tests/specs/parallel-for/For.json
+configFileName: tests/specs/parallel-for/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:1  max_concurrent_actions:2  crash_on_yield:false}  deadlock_detection:false
+Nodes: 10, queued: 0, elapsed: 1.019507ms
+Peak (new): queue=4 pendingActionStarts=4
+Time taken for model checking: 1.088321ms
+Writen graph dotfile: tests/specs/parallel-for/out/run_2027-01-01_03-05-12/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/parallel-for/out/run_2027-01-01_03-05-12/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 10 Unique states: 10
+IsLive: true
+Time taken to check liveness: 285.778µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/parallel-for/out/run_2027-01-01_03-05-12
+

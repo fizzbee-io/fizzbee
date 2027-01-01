@@ -121,6 +121,22 @@ func (t *Thread) hashCode(roles map[*lib.Role]bool) string {
 	e := lib.NewStateEncoder()
 	e.CollectRoles(roles)
 	t.Stack.writeFrames(e)
+	if t.isBranch() {
+		// Only parallel branches carry this, so other threads hash as
+		// before. Where the branch was forked, and which frame's locals
+		// it shares; its place in the fork forest is hashed by
+		// treeThreadHashes.
+		e.WriteString("branch")
+		e.WriteString(t.ForkPath)
+		e.WriteUvarint(uint64(t.ForkDepth))
+		e.WriteString(t.Action)
+		if t.SlotRole != nil {
+			e.NoteRole(t.SlotRole)
+			e.WriteString(t.SlotRole.RefString())
+		} else {
+			e.WriteString("")
+		}
+	}
 	if t.Copies != nil {
 		// Only grouped threads carry this, so ordinary threads hash as
 		// before. The marker keeps a group of ONE apart from a plain thread.
@@ -193,6 +209,12 @@ func (p *Process) HashCode() string {
 		// Having a second copy of the thread hashes as the first one
 		// will be sorted to create the process hash
 		p.CachedThreadHashes[i] = threadHashes[i]
+	}
+	if p.hasBranches() {
+		// Parallel branches: hash the ownership forest, so that which
+		// parent waits for which branches is part of the state.
+		threadHashes = p.treeThreadHashes(threadHashes, referenced)
+		copy(p.CachedThreadHashes, threadHashes)
 	}
 
 	e := lib.NewStateEncoder()
@@ -283,6 +305,113 @@ func (p *Process) HashCode() string {
 	}
 	p.CachedHashCode = hashHex(e.Bytes())
 	return p.CachedHashCode
+}
+
+// treeThreadHashes turns the per-thread hashes of a process with parallel
+// branches into hashes of the fork forest. Its nodes are the live threads
+// and the ended threads some live branch descends from (ghosts: an ended
+// thread's branches still run, and children, descendants and the action's
+// slot go by that lineage). A node's subtree hash covers its own hash and
+// the sorted multiset of its children's subtree hashes; its context hash adds
+// its parent's context hash, which tells a branch of one thread from the
+// same branch of another. Each slot gets its context hash, so the sorted
+// multiset of them is independent of slot order and ids, and the current
+// thread is still named by its own entry.
+func (p *Process) treeThreadHashes(own []string, roles map[*lib.Role]bool) []string {
+	type node struct {
+		own    string
+		parent int // Id, 0 for a root
+		kids   []int
+	}
+	nodes := make(map[int]*node)
+	for i, t := range p.Threads {
+		if t != nil {
+			nodes[t.Id] = &node{own: own[i], parent: t.parentId()}
+		}
+	}
+	for _, t := range p.Threads {
+		if t == nil {
+			continue
+		}
+		for k, a := range t.Lineage {
+			if _, ok := nodes[a.Id]; ok {
+				continue
+			}
+			// A ghost: it has ended, but t descends from it.
+			e := lib.NewStateEncoder()
+			e.CollectRoles(roles)
+			e.WriteString("ghost")
+			e.WriteString(a.ForkPath)
+			e.WriteUvarint(uint64(a.ForkDepth))
+			parent := 0
+			if k > 0 {
+				parent = t.Lineage[k-1].Id
+			} else {
+				// The root thread of the run: it holds the slot.
+				e.WriteString(t.Action)
+				if t.SlotRole != nil {
+					e.NoteRole(t.SlotRole)
+					e.WriteString(t.SlotRole.RefString())
+				} else {
+					e.WriteString("")
+				}
+			}
+			nodes[a.Id] = &node{own: hashHex(e.Bytes()), parent: parent}
+			e.Release()
+		}
+	}
+	for id, n := range nodes {
+		if n.parent != 0 {
+			nodes[n.parent].kids = append(nodes[n.parent].kids, id)
+		}
+	}
+	subtree := make(map[int]string, len(nodes))
+	var sub func(id int) string
+	sub = func(id int) string {
+		if h, ok := subtree[id]; ok {
+			return h
+		}
+		n := nodes[id]
+		kids := make([]string, 0, len(n.kids))
+		for _, c := range n.kids {
+			kids = append(kids, sub(c))
+		}
+		sort.Strings(kids)
+		e := lib.NewStateEncoder()
+		e.WriteString(n.own)
+		e.WriteUvarint(uint64(len(kids)))
+		for _, k := range kids {
+			e.WriteString(k)
+		}
+		subtree[id] = hashHex(e.Bytes())
+		e.Release()
+		return subtree[id]
+	}
+	context := make(map[int]string, len(nodes))
+	var ctx func(id int) string
+	ctx = func(id int) string {
+		if h, ok := context[id]; ok {
+			return h
+		}
+		n := nodes[id]
+		parent := ""
+		if n.parent != 0 {
+			parent = ctx(n.parent)
+		}
+		e := lib.NewStateEncoder()
+		e.WriteString(sub(id))
+		e.WriteString(parent)
+		context[id] = hashHex(e.Bytes())
+		e.Release()
+		return context[id]
+	}
+	out := make([]string, len(p.Threads))
+	for i, t := range p.Threads {
+		if t != nil {
+			out[i] = ctx(t.Id)
+		}
+	}
+	return out
 }
 
 // writeReachableRoles writes the roles of p.Roles that the state refers to,

@@ -1,0 +1,16 @@
+Model checking tests/specs/parallel-require-in-branch/RequireInBranch.json
+configFileName: tests/specs/parallel-require-in-branch/fizz.yaml
+fizz.yaml not found. Using default options
+StateSpaceOptions: options:{max_actions:1  max_concurrent_actions:2  crash_on_yield:false}  deadlock_detection:false
+Nodes: 5, queued: 0, elapsed: 492.437µs
+Peak (new): queue=1 pendingActionStarts=3
+Time taken for model checking: 586.255µs
+Writen graph dotfile: tests/specs/parallel-require-in-branch/out/run_2027-01-01_03-05-13/graph.dot
+To generate svg, run: 
+dot -Tsvg tests/specs/parallel-require-in-branch/out/run_2027-01-01_03-05-13/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 5 Unique states: 5
+IsLive: true
+Time taken to check liveness: 157.531µs
+PASSED: Model checker completed successfully
+Writen 1 node files and 1 link files to dir tests/specs/parallel-require-in-branch/out/run_2027-01-01_03-05-13
+

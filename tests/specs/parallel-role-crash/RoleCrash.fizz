@@ -1,0 +1,83 @@
+---
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: true
+action_options:
+  "Client.Main":
+    crash_on_yield: false
+---
+# Role crash with parallel branches, as in
+# specs/semantics/parallel/walkthrough/07-role-crash.fizz. A role crash stops
+# the threads whose current frame is on that role: a branch in the middle of
+# a call to Server is on Server. Client doesn't crash while one of its
+# threads is in a call to Server (the safe-role rule). A crash resets the
+# role's ephemeral state to its Init value: the assertions see a crash as
+# calls or started going back to its Init value. Thread crashes
+# are off, so every stopped thread was stopped by a role crash.
+import threads
+
+@state(ephemeral=["calls"])
+role Server:
+    action Init:
+        self.calls = 0
+
+    func Call(name):
+        self.calls += 1
+        ran.append(name + ":r0")
+        ran.append(name + ":r1")
+
+@state(ephemeral=["started"])
+role Client:
+    action Init:
+        self.started = False
+
+    action Main:
+        self.started = True
+        parallel:
+            ran.append("main/0:s0")
+            serial:
+                server.Call("main/1")
+                ran.append("main/1:s1")
+        ran.append("main:s1")
+
+action Init:
+    ran = []
+    server = Server()
+    client = Client()
+
+def server_crashed(server, ran):
+    return "main/1:r0" in ran and server.calls == 0
+
+def in_call(ran):
+    return "main/1:r0" in ran and "main/1:r1" not in ran
+
+transition assertion SafeRoleRule(before, after):
+    # Client never crashes while a thread is in the middle of a call to Server.
+    if before.client.started and not after.client.started and bool(threads.of(before).inside("Server.Call")):
+        return False
+    return True
+
+transition assertion ServerCrashStopsTheCall(before, after):
+    # After a Server crash, no thread is in a call to Server.
+    if before.server.calls > 0 and after.server.calls == 0:
+        return not bool(threads.inside("Server.Call"))
+    return True
+
+transition assertion ClientCrashStopsItsThreads(before, after):
+    # After a Client crash, no thread is left: each was on Client.
+    if before.client.started and not after.client.started:
+        return len(threads.all()) == 0
+    return True
+
+exists assertion ServerCrashLeavesOtherBranchesRunning:
+    # The branch in the call is stopped, and main and the other branch finish.
+    return server_crashed(server, ran) and in_call(ran) and "main/0:s0" in ran and "main:s1" in ran and len(threads.all()) == 0
+
+exists assertion ClientCrashStopsEveryThread:
+    # A Client crash after main ran on past the fork, before either branch
+    # ran: every thread was on Client, so none is left.
+    return (not client.started) and len(threads.all()) == 0 and ran == ["main:s1"]
+
+always assertion NothingRunsAfterAStoppedCall:
+    return not (in_call(ran) and "main/1:s1" in ran)

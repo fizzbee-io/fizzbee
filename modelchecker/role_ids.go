@@ -44,6 +44,10 @@ func (p *Process) visitStateRootsFrom(visitor StateVisitor, visited map[starlark
 		for _, frame := range thread.Stack.RawArray() {
 			visitFrame(frame)
 		}
+		if thread.SlotRole != nil {
+			// A branch holds its run's slot on this role.
+			visitStarlarkValue(thread.SlotRole, visitor, visited)
+		}
 	}
 	for _, messages := range p.ChannelMessages {
 		for _, msg := range messages {
