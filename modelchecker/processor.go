@@ -3769,8 +3769,10 @@ func getSymmetryPermutations(process *Process) (*Process, map[starlark.Value]sta
 				lim := int64(limit)
 
 				domain := domainMap[prefix]
-				if domain != nil && domain.Reflection {
-					// Rotational with reflection
+				// fresh() scans forward from the last allocation. A reflection
+				// reverses that direction, so only a materialized ring (which
+				// never allocates) can safely identify mirror images.
+				if domain != nil && domain.Reflection && domain.Materialize {
 					candidates := lib.GetCanonicalRotationsWithReflection(usedIDs, limit)
 					// First candidate is the base mapping
 					first := candidates[0]
