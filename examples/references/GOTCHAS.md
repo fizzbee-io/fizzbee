@@ -272,36 +272,48 @@ Assertions are the exception: inside an assertion, a fizz func can be
 called anywhere in an expression, such as `all([c.done() for c in consumers])`.
 Each call runs on a copy of the state and must be deterministic.
 
-## 12b. `require` Cannot Be a Direct Statement of a Parallel Block
+## 12b. `parallel` Doesn't Wait for Its Branches
 
-**Symptom**: `require cannot be a direct statement of a parallel block` error.
+**Symptom**: code after a `parallel` block sees the branches' work
+half-done, or not started; or a loop that forks each round runs out of
+memory.
 
-**Cause**: Parallel statements are unordered, so there is no defined
-point at which the condition would be checked relative to the other
-statements' effects.
+**Cause**: in FizzBee 2.0 a `parallel` block (outside atomic) starts its
+branches as threads and moves on. Nothing waits for them unless the spec
+says so.
 
 ```python
-# FAILS: require as one of the unordered parallel statements
-parallel action Both:
-    require ready
-    a = a + 1
-    b = b + 1
+import threads
 
-# WORKS: guard the whole action - place it before the parallel block
+# BUG: done can be set before either increment ran
 action Both:
-    require ready
     parallel:
         a = a + 1
         b = b + 1
+    done = True
 
-# WORKS: guard one branch - wrap it with its dependent statements
-parallel action Both:
-    atomic:
-        require ready
+# WORKS: wait for the branches first
+action Both:
+    parallel:
         a = a + 1
-    serial:
         b = b + 1
+    require not threads.children()
+    done = True
+
+# BUG: each round forks again while the last round's branches still run
+action Loop:
+    while True:
+        parallel:
+            a = a + 1
+            b = b + 1
+        require not threads.children()   # add this
 ```
+
+`threads.children()` is the branches this thread forked;
+`threads.descendants()` also counts the branches they forked. A `require`
+inside a branch guards only that branch. Inside an atomic context, a
+`require` can't be a direct statement of a parallel block: wrap it with its
+dependent statements in an `atomic:` or `serial:` block.
 
 ## 13. `max_actions` Can Mask Unbounded Specs
 

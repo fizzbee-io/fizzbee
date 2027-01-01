@@ -11,6 +11,8 @@ options:
 # Demonstrates: fair<fault> through function calls, role calls,
 # nested blocks, parallel blocks and fair choices
 
+import threads
+
 role Node:
     action Init:
         self.healthy = True
@@ -48,6 +50,9 @@ serial fair<fault> action ViaParallel:
         parallel:
             healthy = False
             healthy = True
+        # Parallel doesn't wait: without this, each round would fork
+        # again while the last round's branches still run.
+        require not threads.children()
 
 serial fair<fault> action ViaFairChoice:
     while True:

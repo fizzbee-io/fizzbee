@@ -91,7 +91,7 @@ action B:                      # serial (default): yields between statements
     y = 2                      # yield point
 
 action C:
-    parallel:                  # explores all interleavings
+    parallel:                  # each branch is a thread; doesn't wait
         x = x + 1
         y = y + 1
 

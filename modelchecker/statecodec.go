@@ -52,7 +52,61 @@ const (
 	pfChoiceFairness
 	pfTopLevelVars
 	pfAction
+	pfBranches
+	pfSharedScopes
 )
+
+// codecShare keeps the sharing between threads in an encoded process with
+// parallel branches: a branch shares the scopes and vars of the frame that
+// forked it. Each scope and vars map is written once; a later use writes
+// its number instead. Numbers are given in the order things are written, so
+// the encoding stays canonical. nil (no branches) writes the plain format.
+type codecShare struct {
+	scopes     map[*Scope]int
+	dicts      map[uintptr]int
+	nextDict   int
+	readScopes []*Scope
+	readDicts  []starlark.StringDict
+}
+
+func newCodecShare() *codecShare {
+	return &codecShare{scopes: map[*Scope]int{}, dicts: map[uintptr]int{}}
+}
+
+// writeDict writes d, or the number of the same map written before.
+func (cs *codecShare) writeDict(w *lib.StateWriter, d starlark.StringDict) error {
+	if cs == nil {
+		return w.WriteStringDict(d)
+	}
+	if d != nil {
+		if id, ok := cs.dicts[reflect.ValueOf(d).Pointer()]; ok {
+			w.WriteUvarint(uint64(id) + 1)
+			return nil
+		}
+		cs.dicts[reflect.ValueOf(d).Pointer()] = cs.nextDict
+	}
+	cs.nextDict++
+	w.WriteUvarint(0)
+	return w.WriteStringDict(d)
+}
+
+func (cs *codecShare) readDict(r *lib.StateReader) (starlark.StringDict, error) {
+	if cs == nil {
+		return r.ReadStringDict()
+	}
+	if id := r.ReadUvarint(); id > 0 {
+		if int(id) > len(cs.readDicts) {
+			return nil, fmt.Errorf("%w: vars reference %d of %d", lib.ErrCorruptState, id, len(cs.readDicts))
+		}
+		return cs.readDicts[id-1], r.Err()
+	}
+	d, err := r.ReadStringDict()
+	if err != nil {
+		return nil, err
+	}
+	cs.readDicts = append(cs.readDicts, d)
+	return d, nil
+}
 
 // Bits of pfFlags.
 const (
@@ -249,12 +303,47 @@ func writeProcess(w *lib.StateWriter, p *Process) error {
 			}
 		}
 	}
+	var share *codecShare
+	if p.hasBranches() {
+		// Before the threads: they are written with their sharing kept.
+		w.WriteUvarint(pfSharedScopes)
+		share = newCodecShare()
+	}
 	if len(p.Threads) > 0 {
 		w.WriteUvarint(pfThreads)
 		w.WriteUvarint(uint64(len(p.Threads)))
 		for _, t := range p.Threads {
-			if err := writeThread(w, t); err != nil {
+			if err := writeThread(w, t, share); err != nil {
 				return fmt.Errorf("thread: %w", err)
+			}
+		}
+	}
+	if p.hasBranches() {
+		// Parallel branches: per slot, the lineage, the fork path and
+		// depth, the run's action and role, and the trace name.
+		w.WriteUvarint(pfBranches)
+		w.WriteUvarint(uint64(len(p.Threads)))
+		for _, t := range p.Threads {
+			if t == nil {
+				w.WriteUvarint(0)
+				continue
+			}
+			w.WriteUvarint(uint64(len(t.Lineage)) + 1)
+			for _, a := range t.Lineage {
+				w.WriteVarint(int64(a.Id))
+				w.WriteString(a.ForkPath)
+				w.WriteUvarint(uint64(a.ForkDepth))
+			}
+			w.WriteString(t.ForkPath)
+			w.WriteUvarint(uint64(t.ForkDepth))
+			w.WriteString(t.Action)
+			w.WriteString(t.BranchName)
+			var role starlark.Value = starlark.None
+			if t.SlotRole != nil {
+				role = t.SlotRole
+			}
+			if err := w.WriteValue(role); err != nil {
+				return fmt.Errorf("branch: %w", err)
 			}
 		}
 	}
@@ -269,7 +358,7 @@ func writeProcess(w *lib.StateWriter, p *Process) error {
 			for _, m := range msgs {
 				w.WriteString(m.receiver)
 				w.WriteString(m.function)
-				if err := writeFrame(w, m.frame); err != nil {
+				if err := writeFrame(w, m.frame, nil); err != nil {
 					return fmt.Errorf("channel message: %w", err)
 				}
 				if err := w.WriteStringDict(m.params); err != nil {
@@ -386,7 +475,7 @@ func writeProcess(w *lib.StateWriter, p *Process) error {
 	return nil
 }
 
-func writeThread(w *lib.StateWriter, t *Thread) error {
+func writeThread(w *lib.StateWriter, t *Thread, share *codecShare) error {
 	if t == nil {
 		w.WriteBool(false)
 		return nil
@@ -403,22 +492,22 @@ func writeThread(w *lib.StateWriter, t *Thread) error {
 	frames := t.Stack.RawArray()
 	w.WriteUvarint(uint64(len(frames)))
 	for _, f := range frames {
-		if err := writeFrame(w, f); err != nil {
+		if err := writeFrame(w, f, share); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeFrame(w *lib.StateWriter, f *CallFrame) error {
+func writeFrame(w *lib.StateWriter, f *CallFrame, share *codecShare) error {
 	w.WriteUvarint(uint64(f.FileIndex))
 	w.WriteString(f.pc)
 	w.WriteString(f.Name)
 	w.WriteString(f.joinBlock)
-	if err := writeScopeChain(w, f.scope); err != nil {
+	if err := writeScopeChain(w, f.scope, share); err != nil {
 		return err
 	}
-	if err := w.WriteStringDict(f.vars); err != nil {
+	if err := share.writeDict(w, f.vars); err != nil {
 		return err
 	}
 	w.WriteStrings(f.callerAssignVarNames)
@@ -429,15 +518,31 @@ func writeFrame(w *lib.StateWriter, f *CallFrame) error {
 }
 
 // writeScopeChain writes the scopes root-first. As in Scope.Clone, only
-// the root has vars of its own; the others share the root's.
-func writeScopeChain(w *lib.StateWriter, s *Scope) error {
+// the root (and a branch root) has vars of its own; the others share the
+// root's. With share, the part of the chain written before (by the thread
+// that forked this one) is written as the number of its last scope.
+func writeScopeChain(w *lib.StateWriter, s *Scope, share *codecShare) error {
 	var chain []*Scope
 	for ; s != nil; s = s.parent {
 		chain = append(chain, s)
 	}
+	slices.Reverse(chain)
+	if share != nil {
+		known := -1
+		for i, c := range chain {
+			if _, ok := share.scopes[c]; ok {
+				known = i
+			}
+		}
+		if known >= 0 {
+			w.WriteUvarint(uint64(share.scopes[chain[known]]) + 1)
+		} else {
+			w.WriteUvarint(0)
+		}
+		chain = chain[known+1:]
+	}
 	w.WriteUvarint(uint64(len(chain)))
-	for i := len(chain) - 1; i >= 0; i-- {
-		s := chain[i]
+	for _, s := range chain {
 		w.WriteUvarint(uint64(s.flow))
 		writeInts(w, s.skipstmts)
 		w.WriteStrings(s.loopVars)
@@ -452,8 +557,15 @@ func writeScopeChain(w *lib.StateWriter, s *Scope) error {
 				}
 			}
 		}
-		if s.parent == nil {
-			if err := w.WriteStringDict(s.vars); err != nil {
+		if share != nil {
+			w.WriteBool(s.branchRoot)
+			if s.branchRoot {
+				w.WriteString(s.branchFork)
+			}
+			share.scopes[s] = len(share.scopes)
+		}
+		if s.parent == nil || s.branchRoot {
+			if err := share.writeDict(w, s.vars); err != nil {
 				return err
 			}
 		}
@@ -541,6 +653,7 @@ func decodeProcess(data []byte, template *Process, ctx *lib.CodecContext) (p *Pr
 	if err := r.Done(); err != nil {
 		return nil, err
 	}
+	p.restoreBranchScopes()
 	if p.Stats == nil {
 		p.Stats = NewStats()
 	}
@@ -549,6 +662,7 @@ func decodeProcess(data []byte, template *Process, ctx *lib.CodecContext) (p *Pr
 
 func readProcessFields(r *lib.StateReader, p *Process) error {
 	var seen uint64
+	var share *codecShare
 	for {
 		field := r.ReadUvarint()
 		if r.Err() != nil {
@@ -584,12 +698,48 @@ func readProcessFields(r *lib.StateReader, p *Process) error {
 				}
 				p.Roles[i] = role
 			}
+		case pfSharedScopes:
+			share = newCodecShare()
 		case pfThreads:
 			n := r.ReadCount()
 			p.Threads = make([]*Thread, n)
 			for i := range p.Threads {
-				if p.Threads[i], err = readThread(r, p); err != nil {
+				if p.Threads[i], err = readThread(r, p, share); err != nil {
 					return err
+				}
+			}
+		case pfBranches:
+			n := r.ReadCount()
+			if n != len(p.Threads) {
+				return fmt.Errorf("%w: %d branch entries for %d threads", lib.ErrCorruptState, n, len(p.Threads))
+			}
+			for _, t := range p.Threads {
+				k := r.ReadCount()
+				if k == 0 {
+					if t != nil {
+						return fmt.Errorf("%w: no branch entry for a thread", lib.ErrCorruptState)
+					}
+					continue
+				}
+				var lineage []forkRecord
+				for j := 0; j < k-1; j++ {
+					lineage = append(lineage, forkRecord{Id: int(r.ReadVarint()), ForkPath: r.ReadString(), ForkDepth: int(r.ReadUvarint())})
+				}
+				forkPath, forkDepth, action, name := r.ReadString(), int(r.ReadUvarint()), r.ReadString(), r.ReadString()
+				role, err := r.ReadValue()
+				if err != nil {
+					return err
+				}
+				if t == nil {
+					return fmt.Errorf("%w: a branch entry for an empty slot", lib.ErrCorruptState)
+				}
+				t.Lineage, t.ForkPath, t.ForkDepth, t.Action, t.BranchName = lineage, forkPath, forkDepth, action, name
+				if role != starlark.None {
+					rr, ok := role.(*lib.Role)
+					if !ok {
+						return fmt.Errorf("%w: branch role is %s", lib.ErrCorruptState, role.Type())
+					}
+					t.SlotRole = rr
 				}
 			}
 		case pfChannelMessages:
@@ -602,7 +752,7 @@ func readProcessFields(r *lib.StateReader, p *Process) error {
 						return r.Err()
 					}
 					m := &ChannelMessage{receiver: r.ReadString(), function: r.ReadString()}
-					if m.frame, err = readFrame(r); err != nil {
+					if m.frame, err = readFrame(r, nil); err != nil {
 						return err
 					}
 					if m.params, err = r.ReadStringDict(); err != nil {
@@ -708,7 +858,7 @@ func readProcessFields(r *lib.StateReader, p *Process) error {
 	}
 }
 
-func readThread(r *lib.StateReader, p *Process) (*Thread, error) {
+func readThread(r *lib.StateReader, p *Process, share *codecShare) (*Thread, error) {
 	if !r.ReadBool() {
 		return nil, r.Err()
 	}
@@ -732,7 +882,7 @@ func readThread(r *lib.StateReader, p *Process) (*Thread, error) {
 		if r.Err() != nil {
 			return nil, r.Err()
 		}
-		f, err := readFrame(r)
+		f, err := readFrame(r, share)
 		if err != nil {
 			return nil, err
 		}
@@ -741,16 +891,16 @@ func readThread(r *lib.StateReader, p *Process) (*Thread, error) {
 	return t, r.Err()
 }
 
-func readFrame(r *lib.StateReader) (*CallFrame, error) {
+func readFrame(r *lib.StateReader, share *codecShare) (*CallFrame, error) {
 	f := &CallFrame{FileIndex: int(r.ReadUvarint()), pc: r.ReadString(), Name: r.ReadString(), joinBlock: r.ReadString()}
 	if r.Err() != nil {
 		return nil, r.Err()
 	}
 	var err error
-	if f.scope, err = readScopeChain(r); err != nil {
+	if f.scope, err = readScopeChain(r, share); err != nil {
 		return nil, err
 	}
-	if f.vars, err = r.ReadStringDict(); err != nil {
+	if f.vars, err = share.readDict(r); err != nil {
 		return nil, err
 	}
 	f.callerAssignVarNames = r.ReadStrings()
@@ -768,9 +918,17 @@ func readFrame(r *lib.StateReader) (*CallFrame, error) {
 	return f, r.Err()
 }
 
-func readScopeChain(r *lib.StateReader) (*Scope, error) {
-	n := r.ReadCount()
+func readScopeChain(r *lib.StateReader, share *codecShare) (*Scope, error) {
 	var s *Scope
+	if share != nil {
+		if id := r.ReadUvarint(); id > 0 {
+			if int(id) > len(share.readScopes) {
+				return nil, fmt.Errorf("%w: scope reference %d of %d", lib.ErrCorruptState, id, len(share.readScopes))
+			}
+			s = share.readScopes[id-1]
+		}
+	}
+	n := r.ReadCount()
 	for i := 0; i < n; i++ {
 		if r.Err() != nil {
 			return nil, r.Err()
@@ -791,8 +949,15 @@ func readScopeChain(r *lib.StateReader) (*Scope, error) {
 				child.loopRange[j] = v
 			}
 		}
-		if s == nil {
-			vars, err := r.ReadStringDict()
+		if share != nil {
+			child.branchRoot = r.ReadBool()
+			if child.branchRoot {
+				child.branchFork = r.ReadString()
+			}
+			share.readScopes = append(share.readScopes, child)
+		}
+		if s == nil || child.branchRoot {
+			vars, err := share.readDict(r)
 			if err != nil {
 				return nil, err
 			}
@@ -803,6 +968,23 @@ func readScopeChain(r *lib.StateReader) (*Scope, error) {
 		s = child
 	}
 	return s, r.Err()
+}
+
+// restoreBranchScopes sets, after a decode, the shared names of each branch
+// root scope, which come from the AST rather than the state.
+func (p *Process) restoreBranchScopes() {
+	for _, t := range p.Threads {
+		if t == nil {
+			continue
+		}
+		for _, f := range t.Stack.RawArray() {
+			for s := f.scope; s != nil; s = s.parent {
+				if s.branchRoot && s.shared == nil {
+					s.shared = sharedNamesAt(p.Files[f.FileIndex], s.branchFork)
+				}
+			}
+		}
+	}
 }
 
 func readInts(r *lib.StateReader) []int {
@@ -865,5 +1047,7 @@ func roundTripProcess(p *Process) *Process {
 		panic("state codec: decoded process encodes differently")
 	}
 	p2.Parent = p.Parent
+	// Not state: which threads may crash at the coming yield.
+	p2.forkedNow = p.forkedNow
 	return p2
 }

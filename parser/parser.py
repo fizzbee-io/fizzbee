@@ -6,6 +6,7 @@ from parser.FizzParser import FizzParser
 from parser.BuildAstVisitor import BuildAstVisitor
 from parser.ErrorListener import MyErrorListener
 from parser import block_modifier
+from parser import parallel_scope
 
 
 class EmptySpecError(ValueError):
@@ -60,7 +61,9 @@ def parse_file(filename, content):
 
     print('calling BuildAstVisitor() dir', dir(BuildAstVisitor(stream, file_path=filename)))
     answer = BuildAstVisitor(stream, file_path=filename).visit(tree)
+    parallel_scope.strip_nonlocals(answer)
     block_modifier.check_file(answer)
+    parallel_scope.annotate(answer)
     print("proto:\n", answer)
     # answer.front_matter = ast.FrontMatter(yaml=yaml_frontmatter)
     answer.front_matter.yaml = yaml_frontmatter

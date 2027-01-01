@@ -274,7 +274,13 @@ func (lt *labelTarget) threadAt(files []*ast.File, t *Thread, role *lib.Role) bo
 
 // threadMatches reports whether some frame of t matches lt.
 func (lt *labelTarget) threadMatches(files []*ast.File, t *Thread, role *lib.Role) bool {
-	for _, f := range t.Stack.RawArray() {
+	for i, f := range t.Stack.RawArray() {
+		if i == 0 && t.ForkPath != "" && !strings.HasPrefix(lt.prefix, t.ForkPath+".") {
+			// A parallel branch's root frame is inside the labels within
+			// its construct only: the regions around the construct count
+			// the parked parent, not its branches.
+			continue
+		}
 		if lt.frameMatches(files, f, role) {
 			return true
 		}
@@ -343,6 +349,9 @@ var threadsModule = &starlarkstruct.Module{
 		"current": starlark.NewBuiltin("threads.current", threadsCurrent),
 		"all":     starlark.NewBuiltin("threads.all", threadsAll),
 		"of":      starlark.NewBuiltin("threads.of", threadsOf),
+		// The joins of parallel: see parallel.go.
+		"children":    starlark.NewBuiltin("threads.children", threadsForked),
+		"descendants": starlark.NewBuiltin("threads.descendants", threadsForked),
 	},
 }
 
@@ -583,6 +592,38 @@ func threadsCurrent(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple
 		return nil, fmt.Errorf("threads.current: no thread is running")
 	}
 	return &threadHandle{p: p, t: th}, nil
+}
+
+// threadsForked is threads.children() and threads.descendants(): the live
+// threads the current thread forked with parallel, directly or at any depth.
+// They are how a thread waits for its branches, as in
+// require not threads.descendants(). A branch that ended or crashed is no
+// longer in the group. There is no current thread in an assertion.
+func threadsForked(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
+		return nil, err
+	}
+	p, err := processOf(t, b.Name())
+	if err != nil {
+		return nil, err
+	}
+	if p.fizzCall != nil {
+		return nil, fmt.Errorf("%s: there is no current thread in an assertion", b.Name())
+	}
+	if p.Current < 0 || p.Current >= len(p.Threads) {
+		return nil, fmt.Errorf("%s: no thread is running", b.Name())
+	}
+	th := p.currentThread()
+	if th == nil || th.Stack == nil || th.Stack.Len() == 0 {
+		return nil, fmt.Errorf("%s: no thread is running", b.Name())
+	}
+	var forked []*Thread
+	if b.Name() == "threads.children" {
+		forked = p.children(th)
+	} else {
+		forked = p.descendants(th)
+	}
+	return &threadGroup{query: b.Name() + "()", n: len(forked), card: lib.NewCardinalityCounter(int64(len(forked)))}, nil
 }
 
 func threadsAll(t *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {

@@ -242,6 +242,11 @@ type Process struct {
 	// expanded to, the values its clause names are bound to.
 	assertionBindings map[string]starlark.StringDict
 
+	// forkedNow holds the Ids of the parallel branches forked in the
+	// current step: each may crash at its yield before its first statement
+	// (crashCandidates). Not state.
+	forkedNow []int
+
 	// stateSides maps a transition assertion's before and after structs to
 	// the process each one describes, for threads.of. It is set only on the
 	// clone a transition assertion runs on.
@@ -402,6 +407,8 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 		Stats:       p.Stats.Clone(),
 
 		assertionBindings: p.assertionBindings,
+
+		forkedNow: p.forkedNow,
 	}
 
 	if p.Stats.TotalActions <= 1 {
@@ -417,11 +424,12 @@ func (p *Process) forkWithRefs() (*Process, map[starlark.Value]starlark.Value) {
 	// back-reference would keep every fork (dedup'd ones included) alive
 	// for as long as its parent is.
 	clonedThreads := make([]*Thread, len(p.Threads))
+	memo := newCloneMemo()
 	for i, thread := range p.Threads {
 		if thread == nil {
 			continue
 		}
-		clonedThreads[i] = thread.Clone(refs, nil, 0)
+		clonedThreads[i] = thread.cloneWith(refs, nil, 0, memo)
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
@@ -477,11 +485,12 @@ func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.Symm
 	}
 
 	clonedThreads := make([]*Thread, len(p.Threads))
+	memo := newCloneMemo()
 	for i, thread := range p.Threads {
 		if thread == nil {
 			continue
 		}
-		clonedThreads[i] = thread.Clone(refs, permutations, alt)
+		clonedThreads[i] = thread.cloneWith(refs, permutations, alt, memo)
 		clonedThreads[i].Process = p2
 	}
 	p2.Threads = clonedThreads
@@ -848,6 +857,10 @@ func (p *Process) updateVariable(key string, val starlark.Value) {
 }
 
 func (p *Process) updateVariableInternal(key string, val starlark.Value, frame *CallFrame) {
+	if vars := p.branchAssignTarget(frame, key); vars != nil {
+		vars[key] = val
+		return
+	}
 	if p.updateScopedVariable(frame.scope, key, val) {
 		// Check local variables in the scope, starting from
 		// deepest to its parent. If present, update that
@@ -903,6 +916,56 @@ func sameValue(a, b starlark.Value) bool {
 	}
 	eq, err := starlark.Equal(a, b)
 	return err == nil && eq
+}
+
+// branchAssignTarget returns where an assignment to key goes when frame
+// runs in a parallel branch: the scope that already has it, else the branch
+// root's own vars for a name the branch does not share (see
+// parser/parallel_scope.py), else, for a shared name no scope has yet (a
+// nonlocal assigned first in a branch), the vars of the outermost scope
+// outside the branches. It returns nil outside a branch, and for a name
+// that is not a local (parameters in frame.vars, state, globals, self), so
+// the usual rules apply.
+func (p *Process) branchAssignTarget(frame *CallFrame, key string) starlark.StringDict {
+	var top *Scope
+	inBranch := false
+	for s := frame.scope; s != nil; s = s.parent {
+		if _, ok := s.vars[key]; ok {
+			if !inBranch && !s.branchRoot {
+				return nil
+			}
+			return s.vars
+		}
+		if s.branchRoot {
+			inBranch = true
+			if !s.shared[key] {
+				if p.isOuterName(frame, key) {
+					return nil
+				}
+				return s.vars
+			}
+		}
+		top = s
+	}
+	if !inBranch || p.isOuterName(frame, key) {
+		return nil
+	}
+	return top.vars
+}
+
+// isOuterName reports whether key names something other than a local of
+// the scope chain: a parameter or frame variable, state, a global, or self.
+func (p *Process) isOuterName(frame *CallFrame, key string) bool {
+	if key == "self" {
+		return true
+	}
+	if _, ok := frame.vars[key]; ok {
+		return true
+	}
+	if _, ok := p.Heap.state[key]; ok {
+		return true
+	}
+	return p.Heap.globals.Has(key)
 }
 
 func (p *Process) updateScopedVariable(scope *Scope, key string, val starlark.Value) bool {
@@ -3219,9 +3282,27 @@ func (p *Processor) crashThread(node *Node) {
 		}
 		return
 	}
-	crashFork := node.Process.Fork()
-	crashFork.removeCurrentThread()
-	p.attachCrashFork(node, crashFork)
+	if !node.Process.hasBranches() {
+		crashFork := node.Process.Fork()
+		crashFork.removeCurrentThread()
+		p.attachCrashFork(node, crashFork)
+		return
+	}
+	// With parallel branches, a crash stops one thread. Besides the
+	// current thread, each branch forked in this step can crash before its
+	// first statement (parallel.go, specs/semantics/parallel/walkthrough/
+	// 06-thread-crash.fizz).
+	victims := []int{node.Process.Current}
+	for _, i := range node.Process.crashCandidates() {
+		if i != node.Process.Current {
+			victims = append(victims, i)
+		}
+	}
+	for _, i := range victims {
+		crashFork := node.Process.Fork()
+		crashFork.crashThreadAt(i)
+		p.attachCrashFork(node, crashFork)
+	}
 }
 
 // normalizeRoleGroups merges interchangeable MANY role group instances
@@ -3280,6 +3361,15 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	crashNode.Attach()
 	p.visited[canonicalHash] = crashNode
 	p.publishYieldPoint(crashNode, nil)
+	if crashFork.hasBranches() {
+		// Another branch forked in this step can crash at the same yield,
+		// before its first statement.
+		for _, i := range crashFork.crashCandidates() {
+			next := crashFork.Fork()
+			next.crashThreadAt(i)
+			p.attachCrashFork(crashNode, next)
+		}
+	}
 }
 
 // getSymmetryTranslationsWithPerm returns p's hash under each symmetry
@@ -4207,15 +4297,22 @@ func (p *Processor) ExceedsActionCountLimits(action *ast.Action, statProcess *Pr
 	}
 	concurrentStats := make(map[string]int)
 
+	// An action run holds its slot until every thread it forked has
+	// ended, even after its root thread has: count each run once, by its
+	// root thread's Id (specs/semantics/parallel/walkthrough/08-action-slot.fizz).
+	counted := make(map[int]bool)
 	for _, thread := range statProcess.GetThreads() {
-		frames := thread.Stack.RawArray()
-		rootFrame := frames[0]
-		name := rootFrame.Name
+		if counted[thread.instanceId()] {
+			continue
+		}
+		counted[thread.instanceId()] = true
+		name := thread.actionName()
+		obj := thread.slotRole()
 		concurrentStats[name]++
 		nameParts := strings.Split(name, ".")
-		if len(nameParts) > 1 && rootFrame.obj != nil {
+		if len(nameParts) > 1 && obj != nil {
 			concurrentStats[nameParts[0]+"#."+nameParts[1]]++
-			concurrentStats[rootFrame.obj.RefStringShort()+"."+nameParts[1]]++
+			concurrentStats[obj.RefStringShort()+"."+nameParts[1]]++
 		}
 	}
 	//fmt.Println("Concurrent stats", concurrentStats, actionName, concurrentStats[actionName], p.config.ActionOptions[actionName])

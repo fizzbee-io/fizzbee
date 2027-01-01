@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	ast "fizz/proto"
 	"fmt"
+	"reflect"
 
 	"github.com/fizzbee-io/fizzbee/lib"
 	"github.com/golang/glog"
@@ -141,6 +142,21 @@ type Scope struct {
 	loopVars []string
 	// loopRange contains the range of values for the loop variables (probably a tuple when multiple loopVars).
 	loopRange []starlark.Value
+
+	// branchRoot marks the root scope of a parallel branch thread (see
+	// parallel.go). It has vars of its own, for the branch's private names,
+	// and its parent is the forking frame's scope, which lives on the
+	// parent thread: the branch shares the enclosing function's locals.
+	// A process clone keeps the link: see cloneMemo.
+	branchRoot bool
+	// shared, on a branch root, holds the locals the branch shares with the
+	// enclosing function when it assigns them (Block.shared_names, set by
+	// the parser). Any other local the branch assigns is private to it. It
+	// comes from the AST, so it is not state.
+	shared map[string]bool
+	// branchFork, on a branch root, is the path of the construct that
+	// forked the branch: the state codec restores shared from it.
+	branchFork string
 }
 
 func (s *Scope) MarshalJSON() ([]byte, error) {
@@ -152,18 +168,55 @@ func (s *Scope) MarshalJSON() ([]byte, error) {
 	})
 }
 
+// cloneMemo makes a process clone keep the sharing between threads: a
+// parallel branch shares the scopes and vars of the frame that forked it, so
+// each scope and each vars map is cloned once, and every thread that refers
+// to it gets the same copy.
+type cloneMemo struct {
+	scopes map[*Scope]*Scope
+	dicts  map[uintptr]starlark.StringDict
+}
+
+func newCloneMemo() *cloneMemo {
+	return &cloneMemo{scopes: map[*Scope]*Scope{}, dicts: map[uintptr]starlark.StringDict{}}
+}
+
+// dict clones d once per memo. A nil map has no identity to keep.
+func (m *cloneMemo) dict(d starlark.StringDict, refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) starlark.StringDict {
+	if d == nil {
+		return CloneDict(d, refs, permutations, alt)
+	}
+	key := reflect.ValueOf(d).Pointer()
+	if c, ok := m.dicts[key]; ok {
+		return c
+	}
+	c := CloneDict(d, refs, permutations, alt)
+	m.dicts[key] = c
+	return c
+}
+
 func (s *Scope) Clone(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) *Scope {
+	return s.cloneWith(refs, permutations, alt, newCloneMemo())
+}
+
+func (s *Scope) cloneWith(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, memo *cloneMemo) *Scope {
 	if s == nil {
 		return nil
 	}
-	newScope := &Scope{
-		parent:    s.parent.Clone(refs, permutations, alt),
-		flow:      s.flow,
-		skipstmts: slices.Clone(s.skipstmts),
-		loopVars:  slices.Clone(s.loopVars),
+	if c, ok := memo.scopes[s]; ok {
+		return c
 	}
-	if s.parent == nil {
-		newScope.vars = CloneDict(s.vars, refs, permutations, alt)
+	newScope := &Scope{
+		parent:     s.parent.cloneWith(refs, permutations, alt, memo),
+		flow:       s.flow,
+		skipstmts:  slices.Clone(s.skipstmts),
+		loopVars:   slices.Clone(s.loopVars),
+		branchRoot: s.branchRoot,
+		shared:     s.shared,
+		branchFork: s.branchFork,
+	}
+	if s.parent == nil || s.branchRoot {
+		newScope.vars = memo.dict(s.vars, refs, permutations, alt)
 	} else {
 		// Child scopes share the same vars map as their parent (not a copy).
 		// So we reuse the already-cloned parent's vars here.
@@ -177,6 +230,7 @@ func (s *Scope) Clone(refs map[starlark.Value]starlark.Value, permutations map[*
 			newScope.loopRange[i] = cloned
 		}
 	}
+	memo.scopes[s] = newScope
 	return newScope
 }
 
@@ -285,6 +339,10 @@ func (c *CallFrame) MarshalJSON() ([]byte, error) {
 }
 
 func (c *CallFrame) Clone(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) (*CallFrame, error) {
+	return c.cloneWith(refs, permutations, alt, newCloneMemo())
+}
+
+func (c *CallFrame) cloneWith(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, memo *cloneMemo) (*CallFrame, error) {
 	obj := c.obj
 	if c.obj != nil {
 		cloned, err := deepCloneStarlarkValueWithPermutations(c.obj, refs, permutations, alt)
@@ -293,8 +351,8 @@ func (c *CallFrame) Clone(refs map[starlark.Value]starlark.Value, permutations m
 		}
 		obj = cloned.(*lib.Role)
 	}
-	newVars := CloneDict(c.vars, refs, permutations, alt)
-	newScope := c.scope.Clone(refs, permutations, alt)
+	newVars := memo.dict(c.vars, refs, permutations, alt)
+	newScope := c.scope.cloneWith(refs, permutations, alt, memo)
 	newFrame := &CallFrame{
 		FileIndex:            c.FileIndex,
 		pc:                   c.pc,
@@ -317,10 +375,14 @@ func NewCallStack() *CallStack {
 }
 
 func (s *CallStack) CloneFrames(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) []*CallFrame {
+	return s.cloneFramesWith(refs, permutations, alt, newCloneMemo())
+}
+
+func (s *CallStack) cloneFramesWith(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, memo *cloneMemo) []*CallFrame {
 	frames := s.RawArray()
 	cloned := make([]*CallFrame, len(frames))
 	for i, frame := range frames {
-		clonedFrame, err := frame.Clone(refs, permutations, alt)
+		clonedFrame, err := frame.cloneWith(refs, permutations, alt, memo)
 		PanicOnError(err)
 		cloned[i] = clonedFrame
 	}
@@ -328,8 +390,12 @@ func (s *CallStack) CloneFrames(refs map[starlark.Value]starlark.Value, permutat
 }
 
 func (s *CallStack) Clone(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) *CallStack {
+	return s.cloneWith(refs, permutations, alt, newCloneMemo())
+}
+
+func (s *CallStack) cloneWith(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, memo *cloneMemo) *CallStack {
 	newStack := NewCallStack()
-	for _, frame := range s.CloneFrames(refs, permutations, alt) {
+	for _, frame := range s.cloneFramesWith(refs, permutations, alt, memo) {
 		newStack.Push(frame)
 	}
 	return newStack
@@ -359,11 +425,34 @@ type Thread struct {
 	newOnlyYield bool
 	// lastStmt is the source of the last statement run, for warnings.
 	lastStmt *ast.SourceInfo
+
+	// Lineage is, for a parallel branch, the thread that forked it and that
+	// thread's ancestors, root first; empty for an action's root thread.
+	// The threads in it may have ended. See parallel.go.
+	Lineage []forkRecord `json:"lineage,omitempty"`
+	// ForkPath is the path of the parallel block or parallel for that forked
+	// this branch; empty on a root thread. Labels around it don't count the
+	// branch (labels.go).
+	ForkPath string `json:"-"`
+	// ForkDepth is the index of the frame, in the forking thread's stack,
+	// whose locals this branch shares.
+	ForkDepth int `json:"-"`
+	// Action is the name of the action the branch's root thread runs, as
+	// actionName returns it; empty on a root thread.
+	Action string `json:"action,omitempty"`
+	// SlotRole is, for a branch, the role whose action the run is (nil for
+	// a top-level action): the run holds that role's slot.
+	SlotRole *lib.Role `json:"-"`
+	// BranchName names a branch in traces, such as "Send#1.n=2". Not state.
+	BranchName string `json:"-"`
 }
 
 // actionName is the name of the action that started t, as set on its
 // bottom frame: "Action" or "Role.Action".
 func (t *Thread) actionName() string {
+	if t.Action != "" {
+		return t.Action
+	}
 	if frame, ok := t.Stack.Head(); ok && frame != nil {
 		return frame.Name
 	}
@@ -433,9 +522,23 @@ func (t *Thread) popFrame() *CallFrame {
 }
 
 func (t *Thread) Clone(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int) *Thread {
+	return t.cloneWith(refs, permutations, alt, newCloneMemo())
+}
+
+// cloneWith is Clone as part of a process clone: memo is shared by all of
+// the process's threads, so the locals that branches share stay shared.
+func (t *Thread) cloneWith(refs map[starlark.Value]starlark.Value, permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, memo *cloneMemo) *Thread {
+	var slotRole *lib.Role
+	if t.SlotRole != nil {
+		cloned, err := deepCloneStarlarkValueWithPermutations(t.SlotRole, refs, permutations, alt)
+		PanicOnError(err)
+		slotRole = cloned.(*lib.Role)
+	}
 	// TODO: handle symmetry in stack.Clone()
-	return &Thread{Id: t.Id, Process: t.Process, Files: t.Files, Stack: t.Stack.Clone(refs, permutations, alt), Fairness: t.Fairness, Copies: t.Copies,
-		legacyCarry: t.legacyCarry, lastStmt: t.lastStmt}
+	return &Thread{Id: t.Id, Process: t.Process, Files: t.Files, Stack: t.Stack.cloneWith(refs, permutations, alt, memo), Fairness: t.Fairness, Copies: t.Copies,
+		legacyCarry: t.legacyCarry, lastStmt: t.lastStmt,
+		Lineage: t.Lineage, ForkPath: t.ForkPath, ForkDepth: t.ForkDepth, Action: t.Action,
+		SlotRole: slotRole, BranchName: t.BranchName}
 }
 
 // ExecuteStep runs one step of an action, a thread or a message delivery
@@ -466,6 +569,7 @@ func (t *Thread) execute() ([]*Process, bool) {
 		return t.splitCopies(), false
 	}
 	initialThreads := t.Process.GetThreadsCount()
+	t.Process.forkedNow = nil
 	defer t.Process.propagateEnabled()
 	for t.Stack.Len() > 0 {
 		for t.atEndOfBlock() {
@@ -554,7 +658,7 @@ func (t *Thread) execute() ([]*Process, bool) {
 		}
 		if yield {
 			if t.Stack.Len() == 0 {
-				t.Process.removeCurrentThread()
+				t.Process.finishThread(t)
 				return forks, true
 			}
 			return t.drainEndOfBlocks(forks), true
@@ -678,6 +782,28 @@ func (t *Thread) executeBlock() []*Process {
 		}
 		return forks
 	case ast.Flow_FLOW_PARALLEL:
+		if !t.inAtomicContext() {
+			if b.Flow == ast.Flow_FLOW_UNKNOWN && newScope.parent != nil && newScope.parent.flow == ast.Flow_FLOW_PARALLEL {
+				// A block that took parallel from its enclosing block, such
+				// as a branch's if body or a parallel for body, without a
+				// modifier of its own.
+				t.Process.PanicIfFalse(len(b.Stmts) <= 1, b.GetSourceInfo(),
+					"a block with more than one statement inside parallel must state its modifier: "+
+						"serial:, atomic:, oneof: or parallel:")
+				newScope.flow = ast.Flow_FLOW_SERIAL
+				t.currentFrame().pc = t.currentPc() + ".Stmts[0]"
+				return nil
+			}
+			specs := make([]branchSpec, len(b.Stmts))
+			for i := range b.Stmts {
+				specs[i] = branchSpec{pc: fmt.Sprintf("%s.Stmts[%d]", t.currentPc(), i), name: fmt.Sprint(i)}
+			}
+			t.forkBranches(t.currentPc(), specs)
+			// The fork runs no statement: the thread moves past the block,
+			// and its end ends the step.
+			t.currentFrame().pc = EndOfBlock(t.currentPc() + ".Stmts[0]")
+			return nil
+		}
 		forks := make([]*Process, len(b.Stmts))
 		for i := range b.Stmts {
 			forks[i] = t.forkParallelBranch()
@@ -935,6 +1061,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		currentFrame.pc = fmt.Sprintf("%s.WhileStmt", currentFrame.pc)
 		return nil, false
 	} else if stmt.BreakStmt != nil {
+		t.checkLoopExitStaysInBranch(stmt.BreakStmt.GetSourceInfo(), "break")
 		for !(strings.HasSuffix(currentFrame.pc, ".ForStmt") || strings.HasSuffix(currentFrame.pc, ".WhileStmt")) {
 			currentFrame.pc = RemoveLastBlock(currentFrame.pc)
 			currentFrame.scope = currentFrame.scope.parent
@@ -944,6 +1071,7 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		return t.executeEndOfLoop()
 
 	} else if stmt.ContinueStmt != nil {
+		t.checkLoopExitStaysInBranch(stmt.ContinueStmt.GetSourceInfo(), "continue")
 		for {
 			currentFrame.pc = RemoveLastBlock(currentFrame.pc)
 			if strings.HasSuffix(currentFrame.pc, ".ForStmt") || strings.HasSuffix(currentFrame.pc, ".WhileStmt") {
@@ -954,8 +1082,8 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		currentFrame.pc = currentFrame.pc + ".Block.$"
 		return nil, false
 	} else if stmt.RequireStmt != nil {
-		if currentFrame.scope.flow == ast.Flow_FLOW_PARALLEL {
-			// Parallel statements are unordered, so there is no defined point
+		if currentFrame.scope.flow == ast.Flow_FLOW_PARALLEL && !t.isBranch() {
+			// Inside atomic, parallel statements are unordered, so there is no defined point
 			// at which a require as a direct parallel statement would be
 			// checked - it could be scheduled before, between, or after the
 			// other statements' effects.
@@ -993,6 +1121,12 @@ func (t *Thread) executeStatement() ([]*Process, bool) {
 		actionPath := pathComp[0]
 		fileAst := t.currentFileAst()
 		action := GetProtoFieldByPath(fileAst, actionPath)
+		if t.isBranch() && t.Stack.Len() == 1 {
+			panic(t.Process.NewModelError(stmt.ReturnStmt.GetSourceInfo(),
+				"return cannot leave a parallel branch in FizzBee 2.0. "+
+					"Set a variable and test it after the parallel block, or move the return into a function the branch calls.", nil))
+		}
+		t.checkFrameReturnKeepsNoBranch(stmt.ReturnStmt.GetSourceInfo())
 		oldFrame := t.popFrame()
 		if t.Stack.Len() == 0 {
 			//t.Process.removeCurrentThread()
@@ -1357,6 +1491,16 @@ func (t *Thread) executeForStatement() ([]*Process, bool) {
 		scope.loopRange = scope.loopRange[1:]
 		return nil, false
 	}
+	if !t.inAtomicContext() {
+		specs := make([]branchSpec, len(scope.loopRange))
+		for i, x := range scope.loopRange {
+			specs[i] = branchSpec{pc: currentFrame.pc, loopVar: scope.loopVars[0], value: x}
+		}
+		scope.loopRange = nil
+		currentFrame.pc = RemoveLastBlock(currentFrame.pc)
+		t.forkBranches(currentFrame.pc, specs)
+		return nil, false
+	}
 	forks := make([]*Process, 0)
 	for i, x := range scope.loopRange {
 		// TODO(jp): This is a hack. We should not be forking for each iteration,
@@ -1498,6 +1642,11 @@ func (t *Thread) executeEndOfStatement() ([]*Process, bool) {
 		currentFrame.pc = EndOfBlock(t.currentPc())
 		return nil, false
 	case ast.Flow_FLOW_PARALLEL:
+		if currentFrame.scope.branchRoot {
+			// The branch's root statement finished: the branch ends.
+			t.endBranch()
+			return nil, true
+		}
 		// if currentPc ends with .ForStmt do not execute end of statement.
 		if strings.HasSuffix(t.currentPc(), ".ForStmt") {
 			return nil, enabled
@@ -1580,10 +1729,11 @@ func (t *Thread) executeEndOfBlock() ([]*Process, bool) {
 				protobuf = GetProtoFieldByPath(t.currentFileAst(), actionPath)
 				isRole = true
 			}
+			t.checkFrameReturnKeepsNoBranch(t.CurrentPcSourceInfo())
 			oldFrame := t.popFrame()
 
 			if t.Stack.Len() == 0 {
-				t.Process.removeCurrentThread()
+				t.Process.finishThread(t)
 				return nil, true
 			} else {
 				frame = t.currentFrame()

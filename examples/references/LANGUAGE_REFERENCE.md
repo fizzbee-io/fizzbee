@@ -673,19 +673,77 @@ action MixedExample:
 
 ### Parallel
 
-Executes statements concurrently:
+Starts each statement of the block as a branch of its own, and moves on:
 
 ```python
-atomic action UpdateConcurrently:
+import threads
+
+action Replicate:
     parallel:
         x = x + 1
         y = y + 1
-    # Explores all interleavings of the two updates
+    # Runs at once: the branches may not have run yet.
+    require not threads.children()
+    # Runs after both branches have ended.
+    done = True
 ```
 
+**How it runs** (FizzBee 2.0, detach by default):
+- Each branch, and each element of a `parallel for`, is a thread. Branches
+  interleave with each other, with the thread that forked them and with
+  other actions at every yield.
+- The fork is a step of its own: it starts every branch and runs no
+  statement. The forking thread then runs on. Nothing waits for the
+  branches unless the spec says so.
+- To wait, write a `require`: `require not threads.children()` waits for the
+  branches this thread forked; `require not threads.descendants()` also
+  waits for the branches they forked, at any depth. A branch that crashed
+  counts as ended. A `require` doesn't yield: it guards the statement after
+  it, and the two run as one step.
+- A block of more than one statement inside `parallel` must state its
+  modifier (`serial:`, `atomic:`, `oneof:` or `parallel:`). That includes
+  the body of a `parallel for`.
+- A `require` inside a branch blocks only that branch.
+- `break`, `continue` or `return` that would leave a branch is an error, and
+  so is returning from a function while a branch it forked still runs.
+- With `crash_on_yield`, each thread crashes on its own, at any yield: only
+  that thread stops, and its branches run on. A branch can crash before its
+  first statement, which models a lost request. A role crash stops the
+  threads whose current frame is on that role.
+- An action holds its `max_concurrent_actions` slot until every thread it
+  forked has ended, not only its own. Forking in an action whose
+  `max_concurrent_actions` is `-1` is an error.
+- Inside an atomic context (an atomic action, function or block), parallel
+  keeps its older meaning: the branches run whole, one after another, in
+  every order, inside the one step.
+
+**Locals in branches**: state variables are always shared. For locals:
+- A name the action or function assigns *before* the block (parameters
+  included) is shared by every branch, as a variable, not a value: a write
+  in one branch is seen by the others and by the forking thread.
+- A name first assigned *inside* a branch is private to that branch, and so
+  is the loop variable of a `parallel for`. Reading it after the block is a
+  parse error.
+- To share a new name, list it on the block's first line. `nonlocal` is a
+  declaration, not a step, and is allowed only there:
+
+```python
+action Count:
+    acks = 0                      # shared: assigned before the loop
+    parallel for n in nodes:
+        serial:
+            ok = n.Ping()         # private: each branch has its own ok
+            if ok:
+                acks += 1
+    require acks > len(nodes) // 2 or not threads.children()
+```
+
+The semantics are specified step by step in
+`specs/semantics/parallel/walkthrough/`.
+
 **Use cases**:
-- Concurrent operations
-- Parallel threads
+- Concurrent operations, fan-out and quorums
+- Fire-and-forget work
 - Race condition detection
 
 ### Oneof
@@ -2620,6 +2678,8 @@ As in the textbook layout, the critical section includes neither the acquire nor
 | `g.cardinality()` | 0, 1 or MANY (two or more). Always right, even for capped threads, but MANY says nothing about how many |
 | `threads.current()` | A handle for the running thread (not in assertions) |
 | `threads.all()` | Handles for every live thread: threads that have finished their action are left out |
+| `threads.children()` | A group of the live branches the running thread forked with `parallel` (not in assertions) |
+| `threads.descendants()` | The same, with the branches those branches forked, at any depth, even after a thread in between has ended (not in assertions) |
 | `threads.of(state)` | In a transition assertion: the same `inside`, `at` and `all`, on the `before` or `after` side |
 | `t.inside(path)`, `t.at(path)` | True or False for one thread |
 | `t.copies` | ONE, or for a capped group ONE or MANY |

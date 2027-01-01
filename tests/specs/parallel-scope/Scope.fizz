@@ -1,0 +1,157 @@
+---
+# Which locals a parallel branch shares (FizzBee 2.0):
+#   - a name assigned before the block (parameters included) is shared;
+#   - so is a name on the block's leading `nonlocal` line;
+#   - any other name a branch assigns is private to that branch, and so is
+#     the loop variable of a parallel for.
+# Each action is one case; max_actions: 1 explores each on its own. Each
+# waits for its branches (parallel doesn't) before it reads what they set.
+deadlock_detection: false
+options:
+  max_actions: 1
+  crash_on_yield: false
+---
+
+import threads
+
+func Double(v):
+    t = v * 2       # a function's locals are private to its call
+    t = t + 1
+    return t
+
+action Init:
+    acks_out = -1
+    sum_out = -1
+    winner_out = -1
+    lock = -1
+    total_out = -1
+    last = 0
+    race = False
+    items_out = []
+    calls_out = -1
+    nested_out = -1
+
+# acks is assigned before the block: shared. ok is new: private per branch.
+action Counter:
+    acks = 0
+    parallel for n in range(2):
+        serial:
+            ok = n >= 0
+            if ok:
+                acks += 1
+    require not threads.children()
+    acks_out = acks
+
+# x and y are new, so the nonlocal line shares them with the action.
+action Collect:
+    parallel:
+        nonlocal x, y
+        x = 1
+        y = 2
+    require not threads.children()
+    sum_out = x + y
+
+# One branch takes the lock; winner is shared through nonlocal.
+action Winner:
+    parallel for n in range(2):
+        nonlocal winner
+        if lock == -1:
+            serial:
+                lock = n
+                winner = n
+    require not threads.children()
+    winner_out = winner
+
+# r is new in both branches: each has its own r, so total is always 11,
+# even when the branches interleave (last == 1 while the action runs).
+action Temporaries:
+    total = 0
+    parallel:
+        serial:
+            r = 1
+            last = r
+            total += r
+        serial:
+            r = 10
+            last = r
+            total += r
+    require not threads.children()
+    total_out = total
+
+# r is assigned before the block, so both branches share it: they race.
+action Reused:
+    r = 0
+    parallel:
+        serial:
+            r = 1
+            if r != 1:
+                race = True
+        serial:
+            r = 10
+            if r != 10:
+                race = True
+
+# Changing an object is not an assignment: items is shared.
+action Mutate:
+    items = []
+    parallel for n in range(2):
+        items.append(n)
+    require not threads.children()
+    items_out = sorted(items)
+
+action Calls:
+    total = 0
+    parallel for n in range(2):
+        serial:
+            t = Double(n)
+            total += t
+    require not threads.children()
+    calls_out = total
+
+# Nested: z is shared among the inner branches of one outer branch, which
+# owns it privately; c is shared with the action.
+action Nested:
+    parallel for i in range(2):
+        nonlocal c
+        serial:
+            parallel:
+                nonlocal z
+                z = i
+                q = 5
+            require not threads.children()
+            c = z
+    require not threads.descendants()
+    nested_out = c
+
+always assertion CounterCountsBoth:
+    return acks_out in [-1, 2]
+
+exists assertion CollectSeesBoth:
+    return sum_out == 3
+
+exists assertion EitherCanWin:
+    return winner_out == 0
+
+exists assertion OtherCanWin:
+    return winner_out == 1
+
+always assertion PrivateTemporaries:
+    return total_out in [-1, 11]
+
+exists assertion TemporariesInterleave:
+    return last == 1 and total_out == -1
+
+exists assertion SharedNameRaces:
+    return race
+
+exists assertion MutateSeesBoth:
+    return items_out == [0, 1]
+
+always assertion CallsArePrivate:
+    return calls_out in [-1, 4]
+
+exists assertion NestedFirst:
+    return nested_out == 0
+
+exists assertion NestedSecond:
+    return nested_out == 1

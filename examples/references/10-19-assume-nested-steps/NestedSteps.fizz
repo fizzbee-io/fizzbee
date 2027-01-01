@@ -11,6 +11,8 @@ options:
 # Demonstrates: @assume through function calls, role calls, nested and
 # parallel blocks, and fair choices
 
+import threads
+
 role Node:
     action Init:
         self.healthy = True
@@ -48,6 +50,9 @@ serial action ViaParallel:
         parallel:
             healthy = False
             healthy = True
+        # Parallel doesn't wait: without this, each round would fork
+        # again while the last round's branches still run.
+        require not threads.children()
 
 serial action ViaFairChoice:
     while True:

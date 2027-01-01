@@ -70,16 +70,18 @@ func (p *Processor) cappedCopies(action string, role *lib.Role) bool {
 	return many || p.config.GetOptions().GetMaxConcurrentActions() < 0
 }
 
-// ordinaryThreadsCount is the number of threads that count towards the
-// global max_concurrent_actions: groups of copies are unbounded by it.
+// ordinaryThreadsCount is the number of action runs that count towards the
+// global max_concurrent_actions: groups of copies are unbounded by it, and a
+// run with parallel branches counts once, until every one of its threads has
+// ended.
 func (p *Process) ordinaryThreadsCount() int {
-	n := 0
+	runs := make(map[int]bool)
 	for _, t := range p.Threads {
 		if t != nil && t.Copies == nil {
-			n++
+			runs[t.instanceId()] = true
 		}
 	}
-	return n
+	return len(runs)
 }
 
 // splitCopies forks a group of MANY in two before it runs: in each fork

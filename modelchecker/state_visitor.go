@@ -595,6 +595,7 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 	// the stored representative to the state the action produced, so each
 	// state prints in the run's values rather than the representative's.
 	var frame SymRenaming
+	var prev *Node
 	for _, link := range path {
 		if link == nil || link.Node == nil || link.Node.Process == nil {
 			continue
@@ -609,6 +610,12 @@ func WriteFailurePathStates(w io.Writer, path []*Link) {
 			frame = link.SymRename.then(frame)
 		}
 		node := link.Node
+		if prev != nil && strings.HasPrefix(link.Name, "thread-") {
+			if bl := prev.Process.branchLabel(link.ReqId); bl != "" {
+				label += " (" + bl + ")"
+			}
+		}
+		prev = node
 		fmt.Fprintf(w, "------\n%s\n", label)
 		perm := framePermutation(node.Process, frame, ordinalDisplayPermutation(node.Process, ranks))
 		refs := make(map[starlark.Value]starlark.Value)

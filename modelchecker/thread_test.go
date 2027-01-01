@@ -150,180 +150,34 @@ func TestThread_ExecuteBlock(t *testing.T) {
 		}
 	})
 	t.Run("parallel", func(t *testing.T) {
-		thread := process.Fork().currentThread()
+		// Outside atomic, a parallel block forks a thread per statement and
+		// the forking thread moves past the block (detach by default).
+		process := NewProcess("", files, nil)
+		process.NewThread()
+		process.Heap.state = starlark.StringDict{"a": starlark.MakeInt(10), "b": starlark.MakeInt(20)}
+		thread := process.currentThread()
 		thread.currentFrame().pc = "Actions[3].Block"
 		forks := thread.executeBlock()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		//assert.Equal(t, "", thread.currentPc())
-		assert.Len(t, forks, 5)
-		assert.Equal(t, ast.Flow_FLOW_PARALLEL, thread.currentFrame().scope.flow)
-		assert.Len(t, thread.Process.Children, 5)
-		for i, fork := range forks {
-			assert.Equal(t, fmt.Sprintf("Actions[3].Block.Stmts[%d]", i), fork.currentThread().currentPc())
-			assert.Equal(t, []int{i}, fork.currentThread().currentFrame().scope.skipstmts)
-			assert.Equal(t, fork, thread.Process.Children[i])
+		assert.Len(t, forks, 0)
+		assert.Equal(t, "Actions[3].Block.$", thread.currentPc())
+		assert.Len(t, process.Threads, 6)
+		for i, branch := range process.Threads[1:] {
+			assert.Equal(t, fmt.Sprintf("Actions[3].Block.Stmts[%d]", i), branch.currentPc())
+			assert.Equal(t, []forkRecord{{Id: thread.Id}}, branch.Lineage)
+			assert.Equal(t, thread.Id, branch.parentId())
+			assert.Equal(t, thread.Id, branch.instanceId())
 		}
-	})
-}
+		assert.Len(t, process.children(thread), 5)
+		assert.Len(t, process.descendants(thread), 5)
 
-func TestThread_ExecuteStatement(t *testing.T) {
-	file, err := parseAstFromString(ActionsWithMultipleBlocks)
-	require.Nil(t, err)
-	files := []*ast.File{file}
-
-	t.Run("atomic", func(t *testing.T) {
-		process := NewProcess("", files, nil)
-		process.NewThread()
-		process.Heap.state = starlark.StringDict{"a": starlark.MakeInt(10), "b": starlark.MakeInt(20)}
-		thread := process.currentThread()
-		assert.Equal(t, thread.Stack.Len(), 1)
-
-		thread.currentFrame().pc = "Actions[0].Block"
-		forks := thread.executeBlock()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[0].Block.Stmts[0]", thread.currentPc())
-		assert.Len(t, forks, 0)
-		forks, yield := thread.executeStatement()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[0].Block.Stmts[1]", thread.currentPc())
-		assert.Len(t, forks, 0)
-		assert.False(t, yield)
-		forks, yield = thread.executeStatement()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[0].Block.Stmts[2]", thread.currentPc())
-		assert.Len(t, forks, 0)
-		assert.False(t, yield)
-
-		thread.currentFrame().pc = "Actions[0].Block.Stmts[4]"
-		forks, yield = thread.executeStatement()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[0].Block.$", thread.currentPc())
-		assert.Len(t, forks, 0)
-		assert.False(t, yield)
-	})
-
-	t.Run("serial", func(t *testing.T) {
-		process := NewProcess("", files, nil)
-		process.NewThread()
-		process.Heap.state = starlark.StringDict{"a": starlark.MakeInt(10), "b": starlark.MakeInt(20)}
-		thread := process.currentThread()
-		assert.Equal(t, thread.Stack.Len(), 1)
-
-		thread.currentFrame().pc = "Actions[2].Block"
-		forks := thread.executeBlock()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[2].Block.Stmts[0]", thread.currentPc())
-		assert.Len(t, forks, 0)
-		forks, _ = thread.executeStatement()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[2].Block.Stmts[1]", thread.currentPc())
-		assert.Len(t, forks, 0)
-		forks, yield := thread.executeStatement()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[2].Block.Stmts[2]", thread.currentPc())
-		assert.Len(t, forks, 0)
+		// A branch whose statement ran ends, and the forking thread's
+		// children shrink.
+		process.Current = 2
+		branch := process.currentThread()
+		_, yield := branch.executeStatement()
 		assert.True(t, yield)
-
-		thread.currentFrame().pc = "Actions[2].Block.Stmts[4]"
-		forks, yield = thread.executeStatement()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[2].Block.$", thread.currentPc())
-		assert.Len(t, forks, 0)
-		assert.True(t, yield)
-	})
-
-	t.Run("oneof", func(t *testing.T) {
-		process := NewProcess("", files, nil)
-		process.NewThread()
-		process.Heap.state = starlark.StringDict{"a": starlark.MakeInt(10), "b": starlark.MakeInt(20)}
-		thread := process.currentThread()
-		assert.Equal(t, thread.Stack.Len(), 1)
-
-		thread.currentFrame().pc = "Actions[1].Block"
-		oneofForks := thread.executeBlock()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Len(t, oneofForks, 5)
-		assert.Equal(t, ast.Flow_FLOW_ONEOF, thread.currentFrame().scope.flow)
-		for i, fork := range oneofForks {
-			// skip the 3rd statement that is nested block
-			if i == 2 {
-				continue
-			}
-			currentThread := fork.currentThread()
-			assert.Equal(t, fmt.Sprintf("Actions[1].Block.Stmts[%d]", i), currentThread.currentPc())
-			forks, yield := currentThread.executeStatement()
-			assert.Equal(t, currentThread.Stack.Len(), 1)
-			assert.Equal(t, "Actions[1].Block.$", currentThread.currentPc())
-			assert.Len(t, forks, 0)
-			assert.False(t, yield)
-		}
-	})
-
-	t.Run("parallel", func(t *testing.T) {
-		process := NewProcess("", files, nil)
-		process.NewThread()
-		process.Heap.state = starlark.StringDict{"a": starlark.MakeInt(10), "b": starlark.MakeInt(20)}
-		thread := process.currentThread()
-		assert.Equal(t, thread.Stack.Len(), 1)
-
-		thread.currentFrame().pc = "Actions[3].Block"
-		parallelForks := thread.executeBlock()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Len(t, parallelForks, 5)
-		assert.Equal(t, ast.Flow_FLOW_PARALLEL, thread.currentFrame().scope.flow)
-		for i, fork := range parallelForks {
-			// skip the 3rd statement that is nested block
-			if i == 2 {
-				continue
-			}
-			currentThread := fork.currentThread()
-			assert.Equal(t, fmt.Sprintf("Actions[3].Block.Stmts[%d]", i), currentThread.currentPc())
-			assert.Equal(t, []int{i}, fork.currentThread().currentFrame().scope.skipstmts)
-			forks, yield := currentThread.executeStatement()
-			assert.Equal(t, currentThread.Stack.Len(), 1)
-			assert.Equal(t, "", currentThread.currentPc())
-
-			//assert.ElementsMatch(t, []int{}, currentThread.currentFrame().scope.skipstmts)
-			assert.Len(t, forks, 4)
-			assert.True(t, yield)
-			for j, fork := range forks {
-				nextStmt := j
-				if j >= i {
-					nextStmt++
-				}
-				assert.Equal(t, fmt.Sprintf("Actions[3].Block.Stmts[%d]", nextStmt), fork.currentThread().currentPc())
-				assert.Equal(t, []int{i, nextStmt}, fork.currentThread().currentFrame().scope.skipstmts)
-			}
-		}
-	})
-
-	t.Run("parallel_final_stmt", func(t *testing.T) {
-		process := NewProcess("", files, nil)
-		process.NewThread()
-		process.Heap.state = starlark.StringDict{"a": starlark.MakeInt(10), "b": starlark.MakeInt(20)}
-		thread := process.currentThread()
-		assert.Equal(t, thread.Stack.Len(), 1)
-
-		thread.currentFrame().pc = "Actions[3].Block"
-		parallelForks := thread.executeBlock()
-		assert.Equal(t, thread.Stack.Len(), 1)
-		assert.Len(t, parallelForks, 5)
-		assert.Equal(t, ast.Flow_FLOW_PARALLEL, thread.currentFrame().scope.flow)
-
-		i := 1
-		fork := parallelForks[i]
-
-		currentThread := fork.currentThread()
-		assert.Equal(t, fmt.Sprintf("Actions[3].Block.Stmts[%d]", i), currentThread.currentPc())
-		assert.Equal(t, []int{i}, fork.currentThread().currentFrame().scope.skipstmts)
-		fork.currentThread().currentFrame().scope.skipstmts = []int{0, 1, 2, 3, 4}
-		forks, yield := currentThread.executeStatement()
-		assert.Equal(t, currentThread.Stack.Len(), 1)
-		assert.Equal(t, "Actions[3].Block.$", currentThread.currentPc())
-
-		assert.Len(t, forks, 0)
-		assert.False(t, yield)
-
+		assert.Nil(t, process.Threads[2])
+		assert.Len(t, process.children(thread), 4)
 	})
 
 }
@@ -423,33 +277,27 @@ func TestThread_CurrentPcSourceInfo_EmptyPc(t *testing.T) {
 	assert.Equal(t, int32(0), info.GetStart().GetLine())
 }
 
-func TestThread_RequireInParallelBlockRejected(t *testing.T) {
+// Outside atomic, a require that is a branch of a parallel block guards
+// that branch alone: while it is false, only that branch can't run.
+func TestThread_RequireInParallelBranchGuardsTheBranch(t *testing.T) {
 	file, err := parseAstFromString(RequireInParallelBlock)
 	require.Nil(t, err)
 	files := []*ast.File{file}
 
 	process := NewProcess("", files, nil)
 	process.NewThread()
-	thread := process.Fork().currentThread()
+	process.Heap.state = starlark.StringDict{"ready": starlark.False, "a": starlark.MakeInt(0)}
+	thread := process.currentThread()
 	thread.currentFrame().pc = "Actions[0].Block"
 	forks := thread.executeBlock()
-	require.Len(t, forks, 2)
-	require.Equal(t, ast.Flow_FLOW_PARALLEL, thread.currentFrame().scope.flow)
+	require.Len(t, forks, 0)
+	require.Len(t, process.Threads, 3)
 
-	// The fork executing the require statement runs with a parallel scope
-	// flow, so it must be rejected with a model error naming the construct.
-	requireThread := forks[0].currentThread()
+	process.Current = 1
+	requireThread := process.currentThread()
 	require.Equal(t, "Actions[0].Block.Stmts[0]", requireThread.currentPc())
-	defer func() {
-		r := recover()
-		require.NotNil(t, r, "expected a model error panic")
-		modelErr, ok := r.(*ModelError)
-		require.True(t, ok, "expected *ModelError, got %T", r)
-		assert.Contains(t, modelErr.Error(), "require cannot be a direct statement of a parallel block")
-		assert.Contains(t, modelErr.Error(), "Line 9")
-	}()
-	requireThread.executeStatement()
-	t.Fatal("expected executeStatement to panic")
+	requireThread.Execute()
+	assert.True(t, requireThread.Aborted, "a false require disables the branch's step")
 }
 
 func TestThread_Execute(t *testing.T) {

@@ -1,15 +1,16 @@
 Model checking examples/references/02-03-parallel-block/Counter.json
 configFileName: examples/references/02-03-parallel-block/fizz.yaml
 fizz.yaml not found. Using default options
-StateSpaceOptions: options:{max_actions:100 max_concurrent_actions:2}
-Nodes: 51, queued: 0, elapsed: 2.034709ms
-Peak (new): queue=19 pendingActionStarts=3
-Time taken for model checking: 2.108049ms
-Writen graph dotfile: examples/references/02-03-parallel-block/out/run_2026-12-01_18-26-23/graph.dot
+StateSpaceOptions: options:{max_actions:100  max_concurrent_actions:2}
+Nodes: 109, queued: 0, elapsed: 5.705508ms
+Peak (new): queue=27 pendingActionStarts=4
+Time taken for model checking: 5.820797ms
+Writen graph dotfile: examples/references/02-03-parallel-block/out/run_2027-01-01_03-04-53/graph.dot
 To generate svg, run: 
-dot -Tsvg examples/references/02-03-parallel-block/out/run_2026-12-01_18-26-23/graph.dot -o graph.svg && open graph.svg
-Valid Nodes: 51 Unique states: 37
+dot -Tsvg examples/references/02-03-parallel-block/out/run_2027-01-01_03-04-53/graph.dot -o graph.svg && open graph.svg
+Valid Nodes: 109 Unique states: 85
 IsLive: true
-Time taken to check liveness: 1.730407ms
+Time taken to check liveness: 7.706791ms
 PASSED: Model checker completed successfully
-Writen 1 node files and 1 link files to dir examples/references/02-03-parallel-block/out/run_2026-12-01_18-26-23
+Writen 1 node files and 1 link files to dir examples/references/02-03-parallel-block/out/run_2027-01-01_03-04-53
+
