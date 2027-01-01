@@ -1,0 +1,328 @@
+---
+deadlock_detection: false
+---
+# Step 7: role crashes.
+#
+# main runs on the role Client. "remote" is a statement that runs on the role
+# Server: two in a row are one call, so between them the thread is in
+# Server's code. (Client and Server are only names here, not Fizz roles.)
+# A role crash crashes every thread running in that role's code, and no
+# other: a branch in a call to Server survives a Client crash only because
+# the safe-role rule, unchanged from 0.x, keeps Client from crashing then.
+
+# Fewer shapes than step 6, and no nesting: each shape adds many more crash
+# points now, and step 6 already checks nested crashes.
+FIRST_BRANCHES = [("atomic_step",), ("atomic_step", "require_fail")]
+SECOND_BRANCHES = [("atomic_step",), ("remote", "remote", "atomic_step")]
+
+# A statement that is a tuple is a parallel block: a tuple of branches.
+def is_parallel_block(stmt):
+    return type(stmt) == "tuple"
+
+# A join is a require. It has no step of its own: passing it and
+# running the statement after it are one step.
+def is_guard(stmt):
+    return stmt == "join"
+
+# Where main's parallel block sits in its program.
+def block_index(program):
+    return [i for i in range(len(program)) if is_parallel_block(program[i])][0]
+
+def can_run(thread, threads):
+    # The thread is running; at a join, it has no running branch left; and it is never at a
+    # require_fail.
+    if thread.done:
+        return False
+    stmt = thread.program[thread.pc]
+    if stmt == "join":
+        return all([t.done for t in threads if thread.name in t.ancestors])
+    if stmt == "require_fail":
+        return False
+    return True
+
+# A thread runs one program. name, program, parent, ancestors and home are
+# set when it is created; parent is the thread that forked it, or None for
+# main; ancestors lists every thread above it; and home is the role whose
+# action it runs.
+role Thread:
+    action Init:
+        self.pc = 0          # index of the next statement to run
+        self.done = False
+
+    # Crash on yield of this thread. Nothing it ran is undone, and nothing
+    # else stops.
+    atomic action Crash:
+        require not self.done
+        self.crash()
+
+    atomic func crash():
+        crashed.add(self.name)
+        self.done = True
+
+    # One step of this thread.
+    atomic fair action Step:
+        require can_run(self, threads)
+        self.go()
+
+    # Runs the thread's next statement, or forks if that is a parallel block.
+    atomic func go():
+        if is_guard(self.program[self.pc]):
+            self.pc += 1
+            if self.pc == len(self.program):
+                # A require at the end: once it holds, the thread ends.
+                self.done = True
+                return
+        if is_parallel_block(self.program[self.pc]):
+            self.fork()
+        else:
+            self.run()
+
+    atomic func run():
+        ran.append(self.name + ":s" + str(self.pc))
+        self.pc += 1
+        if self.pc == len(self.program):
+            self.done = True
+
+    # One thread per branch, each at its first statement. The parent moves
+    # past the block, and is done if nothing follows it.
+    atomic func fork():
+        block = self.program[self.pc]
+        branches = []
+        for i in range(len(block)):
+            branches.append(Thread(name=self.name + "/" + str(i), program=block[i], parent=self, ancestors=self.ancestors + [self.name], home=self.home))
+        threads.extend(branches)
+        self.pc += 1
+        if self.pc == len(self.program):
+            self.done = True
+        return branches
+
+action Init:
+    locals:  # choices that program records, kept out of the state
+        shape = oneof itertools.product(FIRST_BRANCHES, SECOND_BRANCHES)
+        before = oneof [(), ("atomic_step",)]
+        after = oneof [(), ("join", "atomic_step")]
+    program = before + (shape,) + after
+    crashed = set()
+    ran = []   # every statement that ran, in order, as "thread:s<index>"
+    crashed_roles = set()
+    threads = [Thread(name="main", program=program, parent=None, ancestors=[], home="Client")]
+
+def ended_at_guard(before, after):
+    for t in before.threads:
+        if t.done or t.pc + 1 != len(t.program) or not is_guard(t.program[t.pc]):
+            continue
+        if [x for x in after.threads if x.name == t.name][0].done:
+            return True
+    return False
+
+transition assertion OneStatementOrForkPerStep(before, after):
+    # Every step runs exactly one statement, or forks and runs none. A
+    # crash runs nothing and undoes nothing.
+    if len(after.crashed) > len(before.crashed) or len(after.crashed_roles) > len(before.crashed_roles):
+        return after.ran == before.ran
+    if len(after.threads) > len(before.threads):
+        return after.ran == before.ran
+    # A thread whose last statement is a require ends once it holds, and
+    # runs nothing.
+    if ended_at_guard(before, after):
+        return after.ran == before.ran
+    return len(after.ran) == len(before.ran) + 1
+
+def in_a_call(thread):
+    # The thread ran the first half of a call to Server and not the second.
+    return thread.pc > 0 and thread.program[thread.pc - 1] == "remote" and thread.program[thread.pc] == "remote"
+
+def frame_role(thread):
+    # The role whose code the thread is running: Server in the middle of a
+    # call, its own role otherwise.
+    return "Server" if in_a_call(thread) else thread.home
+
+atomic action RoleCrash:
+    crashing = oneof ["Client", "Server"]
+    require crashing not in crashed_roles
+    if crashing == "Client":
+        # The safe-role rule, unchanged from 0.x: Client doesn't crash while
+        # one of its threads is in the middle of a call to Server.
+        require all([frame_role(t) == "Client" for t in threads if not t.done and t.home == "Client"])
+    crashed_roles.add(crashing)
+    for t in threads:
+        if not t.done and frame_role(t) == crashing:
+            t.crash()
+
+# For the properties: thread t is in a call to Server when ran shows the
+# call's first "remote" and not its second. This reads ran, not pc, so it
+# doesn't share the model's in_a_call.
+def mid_call(t, ran):
+    p = t.program
+    return any([p[i] == "remote" and p[i + 1] == "remote" and t.name + ":s" + str(i) in ran and t.name + ":s" + str(i + 1) not in ran for i in range(len(p) - 1)])
+
+transition assertion RoleCrashStopsItsThreads(before, after):
+    # A role crash crashes every thread running on that role, and no other.
+    crashing = [r for r in after.crashed_roles if r not in before.crashed_roles]
+    if len(crashing) == 0:
+        return True
+    newly = sorted([name for name in after.crashed if name not in before.crashed])
+    running = sorted([t.name for t in before.threads if not t.done and ("Server" if mid_call(t, before.ran) else t.home) == crashing[0]])
+    return newly == running
+
+transition assertion SafeRoleRule(before, after):
+    # Client never crashes while a thread is in the middle of a call to Server.
+    if "Client" in before.crashed_roles or "Client" not in after.crashed_roles:
+        return True
+    return not any([mid_call(t, before.ran) for t in before.threads if not t.done])
+
+transition assertion CrashedThreadsStayStopped(before, after):
+    # Nothing runs in a thread that crashed.
+    return all([entry.split(":")[0] not in before.crashed for entry in after.ran[len(before.ran):]])
+
+# The running threads in the subtrees a thread forked, at any depth, found
+# by name, not by the ancestors field.
+def running_descendants(name, threads):
+    return [t.name for t in threads if not t.done and t.name.startswith(name + "/")]
+
+def running_children(name, threads):
+    return [t.name for t in threads if not t.done and t.name.startswith(name + "/") and "/" not in t.name[len(name) + 1:]]
+
+transition assertion JoinWaitsForAllDescendants(before, after):
+    # A thread passes a join only when nothing it forked, at any depth, is
+    # still running.
+    for t in before.threads:
+        if t.done or t.program[t.pc] != "join":
+            continue
+        now = [x for x in after.threads if x.name == t.name][0]
+        if now.pc != t.pc and running_descendants(t.name, before.threads):
+            return False
+    return True
+
+transition assertion RequireFailStopsTheThread(before, after):
+    # Nothing ever runs in a thread after a require_fail.
+    for t in before.threads:
+        if t.done or t.program[t.pc] != "require_fail":
+            continue
+        now = [x for x in after.threads if x.name == t.name][0]
+        if now.pc != t.pc or any([e.startswith(t.name + ":") for e in after.ran[len(before.ran):]]):
+            return False
+    return True
+
+always assertion DoneExactlyAtTheEnd:
+    # A thread is done exactly once it has passed its last statement or once it crashes.
+    # A thread stuck at a require_fail is not done.
+    return all([t.done == (t.pc == len(t.program) or t.name in crashed) for t in threads])
+
+always assertion EachStatementRunsOnce:
+    return len(set(ran)) == len(ran)
+
+always assertion EndsAfterEveryStatement:
+    # Once every thread is done, every thread that didn't crash has run all
+    # its statements and forked all its blocks. A crashed thread's branches
+    # are threads of their own, so they are checked too.
+    if not all([t.done for t in threads]):
+        return True
+    names = [t.name for t in threads]
+    for t in threads:
+        if t.name in crashed:
+            continue
+        for i in range(len(t.program)):
+            if is_parallel_block(t.program[i]):
+                if any([t.name + "/" + str(b) not in names for b in range(len(t.program[i]))]):
+                    return False
+            elif not is_guard(t.program[i]) and t.program[i] != "require_fail" and t.name + ":s" + str(i) not in ran:
+                return False
+    return True
+
+# Where thread t runs next: a join shares its step with the
+# statement after it.
+def next_index(t):
+    if is_guard(t.program[t.pc]):
+        return t.pc + 1
+    return t.pc
+
+def next_statements(t):
+    # What thread t runs next. At a parallel block, that is the fork, which
+    # runs no statement.
+    i = next_index(t)
+    if i == len(t.program) or is_parallel_block(t.program[i]):
+        return []
+    return [t.name + ":s" + str(i)]
+
+always assertion AnyThreadCanGoNext:
+    # Every running thread can take its next step (at a parallel block, the
+    # fork), unless it is at a join with a branch still running, or at a require_fail.
+    next_ran = []
+    next_threads = []
+    next_done = []
+    for n in next_states():
+        next_ran += n.state.ran[len(ran):]
+        next_threads += [x.name for x in n.state.threads]
+        next_done += [x.name for x in n.state.threads if x.done]
+    for t in threads:
+        if t.done or (t.program[t.pc] == "join" and running_descendants(t.name, threads)):
+            continue
+        if t.program[t.pc] == "require_fail":
+            continue
+        i = next_index(t)
+        if i == len(t.program) and t.name not in next_done:
+            return False
+        if i < len(t.program) and is_parallel_block(t.program[i]) and t.name + "/0" not in next_threads:
+            return False
+        if any([s not in next_ran for s in next_statements(t)]):
+            return False
+    return True
+
+exists assertion BranchRunsAfterItsParentIsDone:
+    # Detach: a branch can still be running after the thread that forked it
+    # is done.
+    return any([not t.done and t.parent != None and t.parent.done for t in threads])
+
+exists assertion ParentRunsBeforeItsBranches:
+    # Detach: main can run its statement after the block before any branch
+    # has run.
+    k = block_index(program) + 1
+    if k < len(program) and is_guard(program[k]):
+        k += 1
+    return "main:s" + str(k) in ran and not any([entry.startswith("main/") for entry in ran])
+
+exists assertion AllBranchesLost:
+    # Lost branches: main can pass its join with every branch crashed before
+    # its first statement.
+    lost = [t for t in threads if t.parent != None and t.parent.name == "main"]
+    join = block_index(program) + 1
+    if join >= len(program) or program[join] != "join":
+        return False
+    return "main:s" + str(join + 1) in ran and all([t.name in crashed and t.pc == 0 for t in lost])
+
+exists assertion BranchesRunOnAfterParentCrash:
+    return "main" in crashed and any([not t.done for t in threads])
+
+# Thread t can never go again: it is at a require_fail, or at a join that
+# waits on such a thread. This holds only because a require_fail is false in
+# every trace here; it is not a test for a require that might hold later.
+atomic func stuck_forever(t, threads):
+    stmt = t.program[t.pc]
+    if stmt == "require_fail":
+        return True
+    if stmt != "join" and stmt != "join_children":
+        return False
+    for x in threads:
+        if x.done or not x.name.startswith(t.name + "/"):
+            continue
+        if stmt == "join_children" and "/" in x.name[len(t.name) + 1:]:
+            continue
+        below = stuck_forever(x, threads)
+        if below:
+            return True
+    return False
+
+eventually always assertion Finishes:
+    # Every run ends, except for threads stuck forever.
+    for t in threads:
+        if t.done:
+            continue
+        stuck = stuck_forever(t, threads)
+        if not stuck:
+            return False
+    return True
+
+exists assertion ServerCrashStopsACaller:
+    # A Server crash takes a thread that is in the middle of a call to it.
+    return "Server" in crashed_roles and any([t.name in crashed and mid_call(t, ran) for t in threads])

@@ -1,0 +1,46 @@
+---
+deadlock_detection: false
+---
+# Step 1: each branch is a thread, so branches interleave.
+#
+# The action body is one parallel block of two branches. A branch is a
+# sequence of statements. "atomic_step" stands for anything that runs as one
+# step and enables the thread: a simple statement such as x = 1, or an
+# atomic: block. Init picks every pair of branches of 1 or 2 statements.
+# A pair and its mirror image behave the same, so each pair is listed once.
+
+BRANCHES = [("atomic_step",), ("atomic_step", "atomic_step")]
+SHAPES = list(itertools.combinations_with_replacement(BRANCHES, 2))
+
+# A thread runs one program. name and program are set when it is created.
+role Thread:
+    action Init:
+        self.pc = 0        # index of the next statement to run
+        self.done = False
+
+    # One step of this thread: it runs its next statement, and ends after
+    # its last one.
+    atomic fair action Step:
+        require not self.done
+        ran.append(self.name + ":s" + str(self.pc))
+        self.pc += 1
+        if self.pc == len(self.program):
+            self.done = True
+
+action Init:
+    locals:  # choices that program records, kept out of the state
+        shape = oneof SHAPES
+    ran = []   # every statement that ran, in order, as "thread:s<index>"
+    threads = []
+    for i in range(len(shape)):
+        threads.append(Thread(name="main/" + str(i), program=shape[i]))
+
+always assertion AnyThreadCanGoNext:
+    # Every running thread can run its next statement as the next step.
+    next_ran = []
+    for n in next_states():
+        next_ran += n.state.ran[len(ran):]
+    return all([t.name + ":s" + str(t.pc) in next_ran for t in threads if not t.done])
+
+eventually always assertion Finishes:
+    return all([t.done for t in threads])
