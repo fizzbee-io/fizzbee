@@ -203,7 +203,7 @@ MANY roles are fine. Each instance's actions keep their own fixed limits.
 | 5 | Quorum, late replies count | the same `require`, no cancel |
 | 6 | Pick a quorum | `oneof` over majorities, then fork and wait |
 | 7 | First success | shared result, `require`, `.cancel()` |
-| 8 | Timeout | timer branch, `require`, `.cancel()` |
+| 8 | Timeout | timeout branch, `require`, `.cancel()` |
 | 9 | Fire-and-forget | fork, no wait |
 | 10 | Bounded fan-out | an explicit semaphore |
 | 11 | Pipeline | two `serial:` branches that wait on a buffer |
@@ -342,7 +342,7 @@ The `atomic:` makes check-and-set one step, so the first answer is the one kept.
 
 ### 8. Timeout
 
-FizzBee has no clock, so a timeout is modeled as an event that can happen at any point: the timer branch can fire before the call starts, during it, or never before the reply. That covers every timeout duration at once.
+FizzBee has no clock, so the timeout can happen at any point: before the call starts, during it, or not before the reply. That covers every timeout duration at once.
 
 ```python
 func CallWithTimeout(server, req):
@@ -350,7 +350,7 @@ func CallWithTimeout(server, req):
     timed_out = False
     parallel:
         resp = server.Handle(req)
-        timed_out = True                 # the timer fires
+        timed_out = True
     require resp != None or timed_out
     threads.children().cancel()
     return resp
