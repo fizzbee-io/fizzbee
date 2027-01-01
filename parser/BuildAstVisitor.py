@@ -1368,6 +1368,14 @@ class BuildAstVisitor(FizzParserVisitor):
     def visitPass_stmt(self, ctx:FizzParser.Pass_stmtContext):
         return ast.PyStmt(code="pass", source_info=get_source_info(ctx))
 
+    # Visit a parse tree produced by FizzParser#nonlocal_stmt.
+    # `nonlocal x, y` is only allowed as the leading lines of a parallel
+    # block or a parallel for body. parallel_scope.strip_nonlocals moves the names
+    # to that block's nonlocals, and rejects it anywhere else.
+    def visitNonlocal_stmt(self, ctx:FizzParser.Nonlocal_stmtContext):
+        names = ", ".join(n.getText() for n in ctx.name())
+        return ast.PyStmt(code="nonlocal " + names, source_info=get_source_info(ctx))
+
     # Visit a parse tree produced by FizzParser#break_stmt.
     def visitBreak_stmt(self, ctx:FizzParser.Break_stmtContext):
         return ast.BreakStmt(source_info=get_source_info(ctx))
