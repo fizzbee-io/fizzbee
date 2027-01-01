@@ -138,6 +138,26 @@ def apply(src, edits, step):
     return src
 
 
+# The properties a run failed on, read from the checker's FAILED report: the
+# property on the FAILED line, or for unreached witnesses, the "Invariant N:
+# name" lines after it. Empty if the run passed or the checker crashed.
+def failed_properties(lines):
+    for i, l in enumerate(lines):
+        if "FAILED: " not in l:
+            continue
+        m = re.search(r"Invariant(?: \d+)?:\s+(\w+)", l[l.index("FAILED: "):])
+        if m:
+            return [m.group(1)]
+        names = []
+        for nxt in lines[i + 1:]:
+            m = re.match(r"Invariant(?: \d+)?:\s+(\w+)", nxt)
+            if not m:
+                break
+            names.append(m.group(1))
+        return names
+    return []
+
+
 def main():
     fizz = os.path.abspath(sys.argv[1])
     work = sys.argv[2] if len(sys.argv) > 2 else "/tmp/parallel-mutants"
@@ -168,14 +188,18 @@ def main():
                 f.write(mutated)
             out = subprocess.run([fizz, path], capture_output=True, text=True, cwd=d)
             text = out.stdout + out.stderr
-            caught = "FAILED" in text and any([e in text for e in expects])
-            missed += not caught
             lines = text.splitlines()
             got = "?"
             for i, l in enumerate(lines):
                 if "FAILED" in l or "PASSED" in l or "panic:" in l:
                     got = l + (" " + lines[i + 1] if i + 1 < len(lines) else "")
                     break
+            # Caught only if the checker reports a property violation and the
+            # property it names is one of those expected. A panic, a parse
+            # error, or a different property doesn't count.
+            failed = failed_properties(lines)
+            caught = any([p in expects for p in failed])
+            missed += not caught
             print(f"{'caught' if caught else 'MISSED'}  step {step}: {name}  [{got[:140]}]")
     print(f"{total - missed} of {total} caught")
     sys.exit(1 if missed else 0)
