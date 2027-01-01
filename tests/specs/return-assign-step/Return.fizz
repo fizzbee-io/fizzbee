@@ -9,8 +9,10 @@ options:
 #    there is a state with x == 2 and g still 0, and the next step stores 7.
 #  - ReturnInside: `return 7` is inside the atomic block, so y == 2 and
 #    h == 7 appear together.
-#  - Implicit: no return, so the step that runs the last atomic block also
-#    stores None: z == 2 and k == None appear together.
+#  - Implicit: no return, but the call is assigned, so storing None is a
+#    step of its own, as with ReturnAfter: there is a state with z == 2 and
+#    k still 0 (decided with JP: an assigned call steps like its body
+#    inlined followed by the assignment).
 
 action Init:
     x = 0
@@ -58,5 +60,8 @@ exists assertion ReturnAfterNotYetStored:
 always assertion ReturnInsideStoredWithLastBlock:
     return (y == 2) == (h == 7)
 
-always assertion ImplicitStoredWithLastBlock:
-    return (z == 2) == (k == None)
+always assertion ImplicitStoredByOwnStep:
+    return k == 0 or (k == None and z == 2)
+
+exists assertion ImplicitNotYetStored:
+    return z == 2 and k == 0

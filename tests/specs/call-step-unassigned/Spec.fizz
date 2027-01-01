@@ -1,0 +1,23 @@
+---
+deadlock_detection: false
+---
+# A call steps like its body inlined. An assigned call adds one step for
+# the assignment, however f ends; an unassigned call adds none. So this spec
+# has the same state count as INLINED below.
+
+action Init:
+    a = 0
+    b = 0
+    x = 0
+    y = 0
+
+# INLINED: a = 1; b = 2; y = 9 (12 states). The call is unassigned and f
+# has no return, so there is no step beyond f's body.
+serial action X:
+    require y == 0
+    f()
+    y = 9
+
+serial func f():
+    a = 1
+    b = 2

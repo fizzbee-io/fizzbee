@@ -612,12 +612,35 @@ func (t *Thread) drainEndOfBlocks(forks []*Process) []*Process {
 		return forks
 	}
 	for t.Stack.Len() > 0 && t.atEndOfBlock() {
+		if t.atImplicitAssignedReturn() {
+			// x = f() where f falls off its end: the assignment of None is
+			// a step of its own, as it is after an explicit return, so it
+			// is left for the next step instead of joining this one.
+			return forks
+		}
 		moreForks, _ := t.executeEndOfBlock()
 		if len(moreForks) > 0 {
 			return moreForks
 		}
 	}
 	return forks
+}
+
+// atImplicitAssignedReturn reports whether the current frame is a func
+// whose body just ended without a return statement, called as x = f().
+func (t *Thread) atImplicitAssignedReturn() bool {
+	frame := t.currentFrame()
+	if frame == nil || frame.scope == nil || frame.scope.parent != nil || len(frame.callerAssignVarNames) == 0 {
+		return false
+	}
+	pathComp := strings.Split(frame.pc, ".")
+	path := pathComp[0]
+	protobuf := GetProtoFieldByPath(t.currentFileAst(), path)
+	if _, ok := protobuf.(*ast.Role); ok && len(pathComp) > 1 {
+		protobuf = GetProtoFieldByPath(t.currentFileAst(), path+"."+pathComp[1])
+	}
+	_, ok := protobuf.(*ast.Function)
+	return ok
 }
 
 func (t *Thread) executeAction() {
