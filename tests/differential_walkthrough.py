@@ -25,7 +25,7 @@ every order of statements the semantics allow, and no other. With crashes
 statements that never ran. Step 8 adds a second action, Other, which may
 start only while no thread of the first is running.
 
-    FIZZBEE_BIN=/path/to/fizzbee python3 tests/differential_walkthrough.py [step ...]
+    python3 tests/differential_walkthrough.py [step ...]    (FIZZ overrides the wrapper)
 
 It prints each program that differs and exits non-zero if any does.
 """
@@ -42,7 +42,7 @@ sys.path.insert(0, str(HERE))
 from test_oneof_vs_constant import read_node_jsons  # noqa: E402
 
 ROOT = HERE.parent
-FIZZ = str(ROOT / "fizz")
+FIZZ = os.environ.get("FIZZ", str(ROOT / "fizz"))
 WALKTHROUGH = ROOT / "specs" / "semantics" / "parallel" / "walkthrough"
 
 # step: (spec, crash on yield, a second action Other)
