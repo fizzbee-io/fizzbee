@@ -75,9 +75,11 @@ func TestFoldChoiceStepsKeepsWhatLinksCarry(t *testing.T) {
 	end := &Node{}
 	path := []*Link{
 		{Name: "A", Type: "action", Action: "A", ReqId: 2, Fairness: ast.FairnessLevel_FAIRNESS_LEVEL_FAULT,
+			Prints: []string{"before"},
 			Labels: []string{"l1"}, Messages: []*ast.Message{msg1}, FailedInvariants: map[int][]int{0: {1}},
 			Returns: starlark.StringDict{"r": starlark.MakeInt(1), "s": starlark.MakeInt(1)}, Weight: 0.5},
 		{Name: "Any:x=1", Node: end, ThreadsMap: map[int]int{0: 9}, Labels: []string{"l2"}, Messages: []*ast.Message{msg2},
+			Prints:           []string{"after"},
 			FailedInvariants: map[int][]int{0: {2}}, Returns: starlark.StringDict{"r": starlark.MakeInt(2)}, Weight: 0.5},
 		{Name: "Any:y=1", Node: end, ThreadsMap: map[int]int{0: 1}},
 	}
@@ -96,6 +98,11 @@ func TestFoldChoiceStepsKeepsWhatLinksCarry(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Labels, []string{"l1", "l2"}) {
 		t.Errorf("Labels: got %v", got.Labels)
+	}
+	for _, link := range []*Link{got, mergeCollapsedLink(path[0], path[1])} {
+		if !reflect.DeepEqual(link.Prints, []string{"before", "after"}) {
+			t.Errorf("Prints: got %v", link.Prints)
+		}
 	}
 	if len(got.Messages) != 2 || got.Messages[0] != msg1 || got.Messages[1] != msg2 {
 		t.Errorf("Messages: got %v", got.Messages)

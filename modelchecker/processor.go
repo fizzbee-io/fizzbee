@@ -173,6 +173,10 @@ type Process struct {
 	Labels      []string               `json:"-"`
 	Messages    []*ast.Message         `json:"-"`
 
+	// Assertion clones write to the step or state being checked. Forks
+	// start a new step and must not inherit their parent's destination.
+	printTo *[]string
+
 	// Fairness is actually a property of the transition/link. But to determine whether
 	// the link is fair, we need to know if the process stepped through at least one
 	// fair statement. To determine that, each thread maintains the fairness level
@@ -452,6 +456,7 @@ func (p *Process) CloneForAssert(permutations map[*lib.SymmetricValue][]*lib.Sym
 
 func (p *Process) CloneWithRefs(permutations map[*lib.SymmetricValue][]*lib.SymmetricValue, alt int, refs map[starlark.Value]starlark.Value) *Process {
 	p2 := &Process{
+		printTo:   p.printTo,
 		Name:      p.Name,
 		Heap:      p.Heap.Clone(refs, permutations, alt),
 		Current:   p.Current,
@@ -1004,6 +1009,9 @@ type Node struct {
 	Inbound  []*Link `json:"-"`
 	Outbound []*Link `json:"-"`
 
+	Prints     []string  // safety and liveness assertions on this state
+	initPrints *[]string // only the root needs storage for its synthetic Init link
+
 	// The number of actions started until this node
 	// Note: This is the shorted path to this node from the root as we do BFS.
 	actionDepth int
@@ -1087,6 +1095,7 @@ func (n *Node) PathNames() []string {
 
 type Link struct {
 	Node           *Node
+	Prints         []string `json:"-"` // action and transition assertions
 	Type           string
 	Name           string
 	Labels         []string
@@ -1231,6 +1240,7 @@ func (n *Node) Duplicate(other *Node, yield bool) {
 	other.Inbound = append(other.Inbound, n.Inbound[0])
 	newOutLink := &Link{
 		Node:           other,
+		Prints:         n.Inbound[0].Prints,
 		Type:           n.Inbound[0].Type,
 		Name:           n.Inbound[0].Name,
 		Labels:         n.Inbound[0].Labels,
@@ -1306,6 +1316,7 @@ func (n *Node) Attach() {
 	}
 	newOutLink := &Link{
 		Node:           n,
+		Prints:         n.Inbound[0].Prints,
 		Type:           n.Inbound[0].Type,
 		Name:           n.Inbound[0].Name,
 		Labels:         n.Inbound[0].Labels,
@@ -1394,6 +1405,7 @@ func isFairChoiceForks(forks []*Process) bool {
 func mergeCollapsedLink(top *Link, cur *Link) *Link {
 	merged := &Link{
 		Node:           top.Node,
+		Prints:         slices.Concat(top.Prints, cur.Prints),
 		Type:           top.Type,
 		Name:           top.Name,
 		Fairness:       top.Fairness,
@@ -1908,7 +1920,7 @@ func (p *Processor) InitializeNode() (*Node, *Node, error) {
 		}
 		process.Enable()
 		process.Heap.state = globals
-		failed := CheckInvariantsWithProber(process, p.makeProber(process))
+		failed := p.Init.checkInvariants(p.makeProber(process))
 		p.accumulateExistsWitness(process)
 		if len(failed[0]) > 0 {
 			p.Init.Process.FailedInvariants = failed
@@ -2817,8 +2829,15 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 
 	}
 	node.CachedHashCode = ""
+	if len(node.Inbound) == 0 {
+		node.initPrints = new([]string)
+		node.printTo = node.initPrints
+	} else {
+		node.printTo = &node.Inbound[0].Prints
+	}
 	forks, yield := node.currentThread().ExecuteStep()
 	if len(forks) == 0 && !node.Enabled && !node.ThreadProgress {
+		node.printTo = nil
 		p.offerScratch(node.Process)
 		return false, false
 	}
@@ -2834,6 +2853,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 		}
 		p.normalizeRoleGroups(node.Process)
 	}
+	node.printTo = nil
 	if node.ThreadProgress {
 		node.Enable()
 	}
@@ -3000,7 +3020,7 @@ func (p *Processor) processNode(node *Node) (bool, bool) {
 	}
 	var failedInvariants map[int][]int
 	if yield {
-		failedInvariants = CheckInvariantsWithProber(node.Process, p.makeProber(node.Process))
+		failedInvariants = node.checkInvariants(p.makeProber(node.Process))
 		p.accumulateExistsWitness(node.Process)
 	}
 	if len(failedInvariants[0]) > 0 {
@@ -3181,7 +3201,7 @@ func (p *Processor) crashRole(node *Node, role *lib.Role) (*Node, *Node) {
 	// list, and their ids become free, as in processNode.
 	crashNode.Process.pruneDeadRoles()
 
-	failedInvariants := CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))
+	failedInvariants := crashNode.checkInvariants(p.makeProber(crashFork))
 	p.accumulateExistsWitness(crashFork)
 	if len(failedInvariants[0]) > 0 {
 		crashNode.Process.FailedInvariants = failedInvariants
@@ -3267,7 +3287,7 @@ func (p *Processor) attachCrashFork(node *Node, crashFork *Process) {
 	crashFork.pruneDeadRoles()
 	// TODO: We could just copy the failed invariants from the parent
 	// instead of checking again
-	CheckInvariantsWithProber(crashFork, p.makeProber(crashFork))
+	crashNode.checkInvariants(p.makeProber(crashFork))
 	p.accumulateExistsWitness(crashFork)
 	if node.Process.Enabled {
 		crashNode.Enable()

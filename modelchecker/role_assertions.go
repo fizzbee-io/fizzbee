@@ -118,7 +118,7 @@ func instancesOf(p *Process, name string) map[int64]*lib.Role {
 // roleAtoms evaluates the atoms of a role assertion in the state of process,
 // on a private copy of it. role is the instance in that state, or, when
 // deleted, its frozen snapshot, which is copied on its own.
-func roleAtoms(process *Process, ra roleAssertion, role *lib.Role, deleted bool) (atoms uint64, err error) {
+func roleAtoms(process *Process, ra roleAssertion, role *lib.Role, deleted bool, prints *[]string) (atoms uint64, err error) {
 	defer lib.RestoreGlobalRefs(lib.SnapshotGlobalRefs())
 	defer func() {
 		if r := recover(); r != nil {
@@ -127,6 +127,7 @@ func roleAtoms(process *Process, ra roleAssertion, role *lib.Role, deleted bool)
 	}()
 	refs := make(map[starlark.Value]starlark.Value)
 	cloned := assertionCloneWithRefs(process, nil, refs)
+	cloned.printTo = prints
 	var self *lib.Role
 	if deleted {
 		// Its own copy, apart from the state's: the snapshot reads the
@@ -275,6 +276,10 @@ func (s *sccGraph) checkRoleAssertion(ra roleAssertion) ([]*Link, string, roleTr
 		snap int
 	}
 	atomCache := map[atomKey]uint64{}
+	// The same state can be checked with different instances or snapshots.
+	// Keep their output separate until the failing instance is known.
+	rolePrints := map[atomKey][]string{}
+	var prints []string
 	var evalErr error
 	// atomsOf evaluates the assertion in state n on instance id, or, when
 	// dead, on its frozen snapshot snap.
@@ -288,7 +293,11 @@ func (s *sccGraph) checkRoleAssertion(ra roleAssertion) ([]*Link, string, roleTr
 			role = snaps[snap]
 		}
 		stats.evaluations++
-		a, err := roleAtoms(s.nodes[n].Process, ra, role, dead)
+		a, err := roleAtoms(s.nodes[n].Process, ra, role, dead, &prints)
+		if len(prints) > 0 {
+			rolePrints[k] = prints
+			prints = nil
+		}
 		if err != nil && evalErr == nil {
 			what := "in"
 			if dead {
@@ -405,6 +414,22 @@ func (s *sccGraph) checkRoleAssertion(ra roleAssertion) ([]*Link, string, roleTr
 	}
 	if l.Stutter {
 		path = append(path, &Link{Node: s.nodes[end.n], Name: "stutter"})
+	}
+	if len(rolePrints) > 0 {
+		// Copy only the trace entries with output. A path can revisit a
+		// state after the instance was created or deleted.
+		tracked := append([]trackKey{first}, steps...)
+		if l.Stutter {
+			tracked = append(tracked, end)
+		}
+		for i, k := range tracked {
+			if msgs := rolePrints[atomKey{k.n, k.id, k.dead, k.snap}]; len(msgs) > 0 {
+				l, n := *path[i], *path[i].Node
+				n.Prints = slices.Concat(n.Prints, msgs)
+				l.Node = &n
+				path[i] = &l
+			}
+		}
 	}
 	var snap *lib.Role
 	if end.dead {

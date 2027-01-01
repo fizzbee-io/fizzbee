@@ -150,6 +150,7 @@ func CheckTransitionInvariants(process *Process) map[int][]int {
 	}
 	return results
 }
+
 // NextStatesProber lazily computes the successor yield-states of the process
 // being checked, for the next_states() assertion builtin. nil means the
 // builtin is unavailable in this evaluation context (composition joins,
@@ -158,6 +159,12 @@ type NextStatesProber func() []*NextTransition
 
 func CheckInvariants(process *Process) map[int][]int {
 	return CheckInvariantsWithProber(process, nil)
+}
+
+func (n *Node) checkInvariants(prober NextStatesProber) map[int][]int {
+	n.printTo = &n.Prints
+	defer func() { n.printTo = nil }()
+	return CheckInvariantsWithProber(n.Process, prober)
 }
 
 func CheckInvariantsWithProber(process *Process, prober NextStatesProber) map[int][]int {
@@ -577,12 +584,16 @@ func pathToInit(nodes []*Node, closestDeadNode *Node) []*Link {
 }
 
 func InitNodeToLink(node *Node) *Link {
-	return &Link{
+	link := &Link{
 		Node:     node,
 		Name:     "Init",
 		Labels:   node.Labels,
 		Fairness: node.Fairness,
 	}
+	if node.initPrints != nil {
+		link.Prints = *node.initPrints
+	}
+	return link
 }
 
 func findCyclePath(startNode *Node, nodes map[*Node]bool) []*Link {

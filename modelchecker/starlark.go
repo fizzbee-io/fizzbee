@@ -73,7 +73,12 @@ func (e *Evaluator) evalExprProgram(filename string, expr *ast.Expr, prevState s
 
 func newEvalThread(symCtx *lib.SymmetryContext) *starlark.Thread {
 	thread := &starlark.Thread{
-		Print: func(_ *starlark.Thread, msg string) { fmt.Println(msg) },
+		Print: func(t *starlark.Thread, msg string) {
+			fmt.Println(msg)
+			if p, ok := t.Local(lib.ProcessKey).(*Process); ok && p.printTo != nil {
+				*p.printTo = append(*p.printTo, msg)
+			}
+		},
 	}
 	// Inject symmetry context if provided
 	if symCtx != nil {
