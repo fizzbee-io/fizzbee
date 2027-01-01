@@ -5,9 +5,9 @@ Status: accepted for FizzBee 2.0.
 A plain `parallel` forks and the parent moves on. Waiting is an ordinary `require`, and two queries in the `threads` module, `threads.children()` and `threads.descendants()`, let the parent ask about the threads it forked and cancel them. Every fan-out pattern below, including quorums, timeouts and first-success, is written with these three pieces and nothing else.
 
 - **Fork.** `parallel:` and `parallel for` start one thread per branch. The fork is a step of its own, and then the parent runs on beside its branches.
-- **Wait.** `require cond` blocks the parent until `cond` holds. The common forms are `require not threads.descendants()` for "everything I forked has ended, crashes included", and `require votes > N // 2 or not threads.children()` for a quorum with a crash fallback.
+- **Wait.** `require cond` is a guard: the parent's next step is enabled only in states where `cond` holds. The common forms are `require not threads.descendants()` for "everything I forked has ended, crashes included", and `require votes > N // 2 or not threads.children()` for a quorum with a crash fallback.
 - **Ask and cancel.** `threads.children()` is the live threads this thread forked. `threads.descendants()` also includes their forks, at any depth. An optional label path picks one fork. `.cancel()` on either stops those threads at their next yield. Nothing is cancelled implicitly.
-- **Slot.** An action keeps its `max_concurrent_actions` slot until every thread it forked has ended, so the state space stays finite even when nothing waits.
+- **Slot.** An action instance keeps its `max_concurrent_actions` slot until every thread it forked has ended. That bounds concurrent instances, not threads: a spec that forks in an unbounded loop is still unbounded.
 - **Crashes.** Each thread crashes on its own. A crashed branch counts as ended, a branch can be lost before its first statement, and branches run on if their parent crashes. A role crash stops every thread running that role's code.
 - **MANY.** Forking in an action with `max_concurrent_actions: -1` is a model error.
 
@@ -33,9 +33,9 @@ Inside an atomic context nothing can wait, because a false `require` disables th
 
 ### Wait
 
-A `require` in a non-atomic context disables only its own thread's step while its condition is false. The checker explores every order, so the thread runs in any later state where the condition holds. That is exactly an await. If the condition never holds, the thread never runs again, which deadlock detection or a liveness property reports.
+A `require` is a guard on its thread's next step. In a state where the condition is false, that step is disabled: the checker drops that interleaving, and the thread stays at its last yield. No wait or resume operation runs. In a later state where another thread has made the condition true, the same step is enabled. Since the checker explores every interleaving, this behaves like an await, and the rest of this doc says "waits" for it. If the condition never holds, the thread never makes progress, which deadlock detection or a liveness property reports.
 
-A `require` inside a branch blocks only that branch. The parent and the other branches run on. As in 0.x, a `require` can't be written directly as a branch of a `parallel:` block: put it under `serial:` with the statements it guards.
+A `require` inside a branch disables only that branch's step. The parent and the other branches run on. As in 0.x, a `require` can't be written directly as a branch of a `parallel:` block: put it under `serial:` with the statements it guards.
 
 ### Shared locals
 
@@ -114,19 +114,19 @@ With crash on yield on for the action, any thread can crash at any yield, and on
 
 - **A crashed branch counts as ended.** `require not threads.descendants()` never hangs on a crash. A wait on a counter does, so write the fallback: `require votes > N // 2 or not threads.children()`. For an RPC, "every call ended" stands for "every call returned or timed out".
 - **Lost branches.** A branch can crash before its first statement, which models a lost request. Every run where any subset of branches never starts is reachable.
-- **A parked parent can crash.** A parent blocked on `require` gets a crash at that yield, as any thread does.
-- **Branches outlive a crashed parent.** A thread dying doesn't kill the threads it started, as in Java or Go. Every outcome a cascading crash would give is still reachable, because each branch can crash on its own and thread crashes commute. The action's slot stays held until the orphans end. Nobody can cancel them, and a retry can't overlap with them.
+- **A waiting parent can crash.** A parent whose next step is a false `require` can still crash at its yield, as any thread can.
+- **Branches outlive a crashed parent.** A thread dying doesn't kill the threads it started, as in Java or Go. Every outcome a cascading crash would give is still reachable, because each branch can crash on its own and thread crashes commute. The action's slot stays held until the orphans end, and nobody can cancel them. With `max_concurrent_actions: 1`, a retry of the action can't overlap with them; with a larger limit, another instance can start in a free slot.
 - **A role crash** stops every thread running that role's code at once, including a parent waiting there. The safe-role rule is unchanged.
 - **`crash_on_yield`** stays one switch per action. It covers the parent and its branches alike. `crash_on_yield: false` turns off every branch crash, lost branches included.
 
-A branch that waits on its parent hangs for good if the parent crashes, and it holds the action's slot:
+A branch whose guard waits on its parent never makes progress if the parent crashes, and it holds the action's slot:
 
 ```python
 decision = None
 done = 0
 parallel for p in participants:
     done += 1
-    require decision != None        # hangs if the parent crashed
+    require decision != None        # never enabled if the parent crashed
     p.Commit(decision)
 require done == len(participants) or threads.children().crashed_count() > 0
 decision = "commit" if done == len(participants) else "abort"
@@ -136,9 +136,15 @@ That is the real behaviour, the 2PC blocking problem in miniature, so the checke
 
 ## The action slot
 
-An action instance keeps its `max_concurrent_actions` slot until every thread it forked, at any depth, has ended or crashed. The root thread reaching the end of the action doesn't free it. So in this example a second `Publish` can't start while the first one's publishes are in flight, and the state space stays finite:
+An action instance keeps its `max_concurrent_actions` slot until every thread it forked, at any depth, has ended or crashed. The root thread reaching the end of the action doesn't free it. So with a limit of 1, a second `Publish` can't start while the first one's publishes are in flight:
 
 ```python
+---
+action_options:
+  Publish:
+    max_concurrent_actions: 1
+---
+
 action Publish:
     parallel for n in nodes:
         n.publish()
@@ -148,13 +154,14 @@ action Publish:
 This is an implicit join at the end of the action, visible only through `threads` queries and the slot. A reply to a client is a state write, such as `self.acked = True`, and still happens before the publishes finish.
 
 - `max_actions` counts action starts, as today.
-- `max_concurrent_actions` counts action instances, not threads. A fan-out of five is one instance.
+- `max_concurrent_actions` counts action instances, not threads. A fan-out of five is one instance. The default is `min(2, max_actions)`.
+- The slot bounds how many instances run at once, not how many threads one instance forks. An instance that forks in a loop with no bound, and never waits, still makes the state space infinite.
 
 ### Forking in a MANY action
 
-With `max_concurrent_actions: -1` there is no slot to hold. The action can start again while the last run's branches still run, each start adds more threads, and the state space never closes. MANY copies don't help, because a thread that has forked, and its branches, stay out of copy groups. So forking in a MANY action is a model error, raised at the fork, so a fork inside a called function is caught too. The workarounds:
+With `max_concurrent_actions: -1` there is no slot to hold. The action can start again while the last run's branches still run, so the number of instances with live branches has no bound, each adds more threads, and the state space never closes. MANY copies don't help, because a thread that has forked, and its branches, stay out of copy groups. So forking in a MANY action is a model error, raised at the fork, so a fork inside a called function is caught too. The workarounds:
 
-- **A fixed limit**, such as `max_concurrent_actions: 2`, bounds the branches to that many starts' worth.
+- **A fixed limit**, such as `max_concurrent_actions: 2`, bounds the branches to that many instances' worth, as long as each instance forks a bounded number of times.
 - **An outbox hand-off.** The MANY action appends to a queue and ends. A separate action with a fixed limit takes items and fans out:
 
   ```python
@@ -194,7 +201,7 @@ MANY roles are fine. Each instance's actions keep their own fixed limits.
 | 3 | First failure | `require` on a failure or all ended, then `.cancel()` |
 | 4 | Quorum | `require` on the count or all ended, then `.cancel()` |
 | 5 | Quorum, late replies count | the same `require`, no cancel |
-| 6 | Pick a quorum | `any` over majorities, then fork and wait |
+| 6 | Pick a quorum | `oneof` over majorities, then fork and wait |
 | 7 | First success | shared result, `require`, `.cancel()` |
 | 8 | Timeout | timer branch, `require`, `.cancel()` |
 | 9 | Fire-and-forget | fork, no wait |
@@ -308,7 +315,7 @@ threads.children().cancel()       # or leave them running, if late promises matt
 That explores which majority answers first, and runs where the others get the request too. Choosing the quorum up front follows the paper's wording and checks fewer states, but in each run the acceptors outside the quorum never see the request:
 
 ```python
-quorum = any itertools.combinations(ACCEPTORS, MAJORITY)
+quorum = oneof itertools.combinations(ACCEPTORS, MAJORITY)
 promises = {}
 parallel for a in quorum:
     promise = a.Prepare(n)
@@ -335,13 +342,15 @@ The `atomic:` makes check-and-set one step, so the first answer is the one kept.
 
 ### 8. Timeout
 
+FizzBee has no clock, so a timeout is modeled as an event that can happen at any point: the timer branch can fire before the call starts, during it, or never before the reply. That covers every timeout duration at once.
+
 ```python
 func CallWithTimeout(server, req):
     resp = None
     timed_out = False
     parallel:
         resp = server.Handle(req)
-        timed_out = True
+        timed_out = True                 # the timer fires
     require resp != None or timed_out
     threads.children().cancel()
     return resp
@@ -372,6 +381,8 @@ parallel for job in jobs:
     active -= 1
 require not threads.descendants()
 ```
+
+A worker that crashes between the increment and the decrement never gives its slot back, so the pool shrinks. That is what happens to a real semaphore held by a dead worker. If the spec shouldn't model it, set `crash_on_yield: false` on the action.
 
 ### 11. Pipeline with back-pressure
 
@@ -408,6 +419,12 @@ require not threads.descendants()
 ### 13. Background worker
 
 ```python
+---
+action_options:
+  "Node.Start":
+    max_concurrent_actions: 1
+---
+
 role Node:
     action Start:
         parallel:
@@ -415,7 +432,7 @@ role Node:
                 self.RenewLease()
 ```
 
-`Start` holds its slot while the loop runs, so it can't start a second renewer.
+`Start` holds its only slot while the loop runs, so a second renewer can't start. With the default limit of 2, two renewers could run at once.
 
 ### 14. Quorum read, then repair (Dynamo)
 
@@ -433,6 +450,8 @@ func Get(key):
             r.Repair(key, latest)
     return latest
 ```
+
+This repairs only the stale replicas among the ones that answered, as Dynamo's read repair does. Replicas whose reads were cancelled aren't repaired; to repair every replica, wait for all reads with `require not threads.children()` before the second fork.
 
 ### 15. Start gate and finish latch (Java CountDownLatch)
 
@@ -453,12 +472,18 @@ A construct that waited for its branches at the end of the block would deadlock 
 
 ### 16. First failure cancels the rest (Go errgroup)
 
+An error that `Work` returns and a crashed branch are different failures, so the wait checks both:
+
 ```python
 done = 0
+failed = False
 parallel for p in ps:
-    Work(p)
-    done += 1
-require done == N or threads.children().crashed_count() > 0
+    err = Work(p)
+    if err != None:
+        failed = True
+    else:
+        done += 1
+require failed or done == N or threads.children().crashed_count() > 0
 threads.children().cancel()
 ok = done == N
 ```
