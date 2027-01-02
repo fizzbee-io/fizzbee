@@ -499,6 +499,7 @@ func ComposeTransitions(f *ast.File, joinHashes modelchecker.JoinHashes, roots [
 			if len(failedInvariants) > 0 && len(failedInvariants[0]) > 0 {
 				processTo.FailedInvariants = failedInvariants
 				fmt.Println("Composed state failed invariants:", failedInvariants)
+				printAssertionMessage(processTo, failedInvariants[0][0])
 				processTo.FailedInvariants = failedInvariants
 				return to, nil
 			}
@@ -511,6 +512,7 @@ func ComposeTransitions(f *ast.File, joinHashes modelchecker.JoinHashes, roots [
 				if len(failedTransitionInvariants) > 0 && len(failedTransitionInvariants[0]) > 0 {
 					//processTo.FailedInvariants = failedInvariants
 					fmt.Println("Composed transition failed invariants:", failedTransitionInvariants)
+					printAssertionMessage(processTo, failedTransitionInvariants[0][0])
 					link := &modelchecker.Link{
 						Node:             to.Node,
 						Name:             "composed-transition",
@@ -538,6 +540,12 @@ func ComposeTransitions(f *ast.File, joinHashes modelchecker.JoinHashes, roots [
 		}
 	}
 	return nil
+}
+
+func printAssertionMessage(process *modelchecker.Process, index int) {
+	if reason := process.AssertionMessage(index); reason != "" {
+		fmt.Println("Reason:", reason)
+	}
 }
 
 func printComposedTransition(composed *ComposedTransition) {
@@ -882,8 +890,10 @@ func modelCheckSingleSpec(f *ast.File, stateConfig *ast.StateSpaceOptions, dirPa
 			if failedNode != nil {
 				if failedNode.FailedInvariants != nil && len(failedNode.FailedInvariants) > 0 && len(failedNode.FailedInvariants[0]) > 0 {
 					fmt.Println("FAILED: Model checker failed. Invariant:", f.Invariants[failedNode.FailedInvariants[0][0]].Name)
+					printAssertionMessage(failedNode.Process, failedNode.FailedInvariants[0][0])
 				} else if len(failedNode.Inbound) > 0 && len(failedNode.Inbound[0].FailedInvariants[0]) > 0 {
 					fmt.Println("FAILED: Model checker failed. Transition Invariant:", f.Invariants[failedNode.Inbound[0].FailedInvariants[0][0]].Name)
+					printAssertionMessage(failedNode.Process, failedNode.Inbound[0].FailedInvariants[0][0])
 				} else {
 					fmt.Println("FAILED: Model checker failed")
 				}
@@ -1055,9 +1065,11 @@ func modelCheckSingleSpec(f *ast.File, stateConfig *ast.StateSpaceOptions, dirPa
 					fmt.Println("FAILED: Liveness check failed. Invariant:", invariant.Name)
 				} else {
 					fmt.Println("FAILED: Model checker failed. Invariant: ", invariant.Name)
+					printAssertionMessage(failedNode.Process, failedNode.FailedInvariants[0][0])
 				}
 			} else if len(failedNode.Inbound) > 0 && failedNode.Inbound[0].FailedInvariants != nil && len(failedNode.Inbound[0].FailedInvariants[0]) > 0 {
 				fmt.Println("FAILED: Model checker failed. Transition Invariant:", f.Invariants[failedNode.Inbound[0].FailedInvariants[0][0]].Name)
+				printAssertionMessage(failedNode.Process, failedNode.Inbound[0].FailedInvariants[0][0])
 			} else if simulation {
 				fmt.Println("FAILED: Model checker failed. Deadlock/stuttering detected")
 			} else {

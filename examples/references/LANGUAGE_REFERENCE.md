@@ -923,6 +923,17 @@ always assertion Invariant:
     return counter >= 0
 ```
 
+An `always` or `transition` assertion can return a pair of a boolean and a
+string. When the assertion fails, the CLI prints the message below its name.
+A successful assertion or an empty message adds no output. A false
+`exists` or liveness predicate in one state is not a failure on its own,
+so it does not print a message.
+
+```python
+always assertion Nonnegative:
+    return (counter >= 0, "counter is " + str(counter))
+```
+
 **Use cases**: Invariants, safety properties
 
 ### Exists
